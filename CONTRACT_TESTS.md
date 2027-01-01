@@ -44,27 +44,47 @@ scripts/validate-upstream-contract --ref <monorepo-tag-or-commit>
 
 Logs, source identity, live fixtures, and test output remain under
 `app/.codex-tmp/upstream-contract/` from the repository root. `--server-only`
-runs only the HTTP/SSE half; `--responses-output FILE` copies the recorded
-live responses. `scripts/test-validate-upstream-contract` tests the command.
+runs only the HTTP/SSE half. `scripts/test-validate-upstream-contract` tests the
+command.
+
+`contracts/fixtures/live-responses.json` holds the current Web's responses to the
+App. The command fails when the checked-out Web answers differently. After an
+intended change, update the fixture from the repository root and commit it:
+
+```bash
+app/scripts/validate-upstream-contract --server-only --update-fixture
+```
+
+The probe replaces what varies between runs and hosts (IDs, hashes, times, the
+Web version and the run directory) with fixed values of the same type and format,
+chosen by field name in `scripts/upstream-contract-probe`. A new field of that
+kind needs a rule there, or the next run differs. `--ref` probes another revision,
+so it neither compares nor updates the fixture.
 
 ## Where it runs
 
-`scripts/changed-components.py` selects the `contracts` suite for changes to root
-`contracts/`, the Web contracts package, server and sidecar, the App networking,
-model and Live Activity sources, Relay HTTP-facing Convex modules, and the
-contract scripts themselves. In `ci.yml`:
+`scripts/changed-components.py` selects two suites:
+
+- `contracts`, the Linux half, for changes to root `contracts/`, the Web contracts
+  package, server, sidecar and lockfile, the App networking, model and Live
+  Activity sources, and the contract scripts themselves.
+- `contract_decode`, the Mac half, for the same changes except those to Web's own
+  source and lockfile and to the contract scripts. A change there that alters a
+  response must update the fixture, which selects this suite (TAL-3626).
+
+In `ci.yml`:
 
 - The Linux `Web contract probe` job runs
-  `scripts/validate-upstream-contract --server-only --responses-output ...` and
-  uploads the live responses as the run's `contract-fixture` artifact.
-- The App package tests (`app-tests.yml`, called by `ci.yml`) wait for
-  the probe, download that artifact, and run the TalariaKit tests with `swift test`
-  on macOS, including every native contract class (`ContractReadinessTests`,
-  `SharedContractTests`, `APIClientAuthAndErrorTests`,
+  `scripts/validate-upstream-contract --server-only`, which fails when Web's
+  responses differ from `contracts/fixtures/live-responses.json`.
+- The App package tests (`app-tests.yml`, called by `ci.yml`) run the TalariaKit
+  tests with `swift test` on macOS, including every native contract class
+  (`ContractReadinessTests`, `SharedContractTests`, `APIClientAuthAndErrorTests`,
   `StreamReconnectContractTests`, and the API client and SSE classes) and
-  `APIClientSessionListTests/testLiveUpstreamContractResponsesDecodeWhenSupplied`
-  against the fixture. A missing fixture skips that test, so they require an
-  explicit pass.
+  `APIClientSessionListTests/testLiveUpstreamContractResponsesDecodeWhenSupplied`,
+  which decodes that fixture. `TALARIA_LIVE_CONTRACT_RESPONSES` names another
+  Web's responses to decode instead, as `scripts/validate-upstream-contract`
+  does.
 
 A release runs none of this: it builds and publishes the commit CI tested
 (TAL-2828).
@@ -79,6 +99,7 @@ A release runs none of this: it builds and publishes the commit CI tested
 | Synthetic workspace list/file/raw-file reads | `scripts/upstream-contract-probe` |
 | Disposable create, detail, status, rename, pin, archive, move, truncate, branch, delete, and cleanup | `scripts/upstream-contract-probe` |
 | SSE content type and controlled `initial`/`approval` events | `scripts/upstream-contract-probe` |
+| Web's responses unchanged since the App last decoded them | `contracts/fixtures/live-responses.json` through `scripts/validate-upstream-contract` |
 | Live response values decoded by Talaria's real `Codable` models | `TalariaKit/Tests/TalariaKitTests/APIClientSessionListTests.swift` through `scripts/validate-upstream-contract` |
 | Every app endpoint's URL path and query shape | `TalariaKit/Tests/TalariaKitTests/APIEndpointContractTests.swift` |
 | Every endpoint family's HTTP method, read off the `URLRequest` the client builds | `TalariaKit/Tests/TalariaKitTests/APIClient*Tests.swift` request-interception tests |

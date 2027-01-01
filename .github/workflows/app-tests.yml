@@ -13,8 +13,6 @@
 #       build: plus the App build for testing alone, beside the package tests: two macOS jobs. Other pull requests run
 #       it (TAL-1896).
 #       contracts: the package tests alone; a contract-only change leaves the App sources alone.
-#     contracts: true | false  - the package tests also wait for this run's "Web contract probe" job and run the
-#       live decoding test against its contract-fixture artifact.
 #     ref: optional commit to check out (default: the triggering commit).
 #     package_tests: false leaves out the full package suite (default true).
 #     package_lane, hosted_lane: full | explicit | empty (default full), and plan: the App test plan JSON of
@@ -51,9 +49,6 @@ on:
       mode:
         type: string
         required: true
-      contracts:
-        type: boolean
-        default: false
       ref:
         type: string
         default: ""
@@ -97,12 +92,10 @@ jobs:
     # beside it in their own job. A contract-only change leaves the App sources alone, so it needs no build.
     if: inputs.mode != 'contracts'
     runs-on: xcode-27
-    # The build's own limit, plus the package tests' and the probe wait's.
+    # The build's own limit, plus the package tests'.
     timeout-minutes: 75
     permissions:
       contents: read
-      # Reads this run's job list to wait for the Web contract probe.
-      actions: read
       # The package tests post each failing test as a commit status while they run (TAL-2395).
       statuses: write
     steps:
@@ -155,7 +148,6 @@ jobs:
         if: ${{ !cancelled() && inputs.mode == 'hosted' && inputs.hosted_lane == 'full' && inputs.package_tests }}
         uses: ./.github/actions/app-package-tests
         with:
-          contracts: ${{ inputs.contracts }}
           plan: ${{ inputs.package_lane == 'explicit' && inputs.plan || '' }}
           failure_status: ${{ inputs.package_lane == 'explicit' && 'App selected package test failures' || 'App package test failures' }}
 
@@ -170,8 +162,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      # Reads this run's job list to wait for the Web contract probe.
-      actions: read
       # The package tests post each failing test as a commit status while they run (TAL-2395).
       statuses: write
     steps:
@@ -183,7 +173,6 @@ jobs:
 
       - uses: ./.github/actions/app-package-tests
         with:
-          contracts: ${{ inputs.contracts }}
           plan: ${{ inputs.package_lane == 'explicit' && inputs.plan || '' }}
           failure_status: ${{ inputs.package_lane == 'explicit' && 'App selected package test failures' || 'App package test failures' }}
 

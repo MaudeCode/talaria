@@ -19,7 +19,7 @@ def record(outputs, suites, tree):
     """Only the successful PR gate calls this. The ordinary release checks always run, even without full tooling."""
     passed = {suite: "lean" for suite in suites if outputs[suite] == "true"}
     lanes = {}
-    if passed.keys() & {"app", "contracts"}:
+    if passed.keys() & {"app", "contract_decode"}:
         plan = json.loads(outputs["app_plan"])["lanes"]
         for target, output in LANES.items():
             if target == HOSTED and "app" not in passed:
@@ -79,11 +79,11 @@ def lookup(tree, suites):
     if receipt["tree"] != tree or receipt["run_id"] != run["id"] or receipt["attempt"] != run["run_attempt"]:
         return None
     passed, lanes = receipt["suites"], receipt["lanes"]
-    targets = {PACKAGE, HOSTED} if "app" in passed else {PACKAGE} if "contracts" in passed else set()
+    targets = {PACKAGE, HOSTED} if "app" in passed else {PACKAGE} if "contract_decode" in passed else set()
     if (not passed.keys() <= suites or not set(passed.values()) <= {"lean", "full"}
             or lanes.keys() != targets or not all(valid_lane(target, lane) for target, lane in lanes.items())):
         return None
-    if "contracts" in passed and lanes[PACKAGE]["mode"] == "empty":
+    if "contract_decode" in passed and lanes[PACKAGE]["mode"] == "empty":
         return None
     if "web_agent_image" in passed and not re.fullmatch("all|[a-f0-9]{40}", receipt["image_base"]):
         return None
@@ -116,13 +116,15 @@ def reuse(selected, plan, image_base, suites, tree):
         lane = plan["lanes"][target]
         if lane["mode"] == "empty" or not lane_covered(passed, lane):
             continue
-        # A package pass without the live fixture cannot cover the contract proof.
-        if target == PACKAGE and "contracts" in selected and "contracts" not in reused:
-            continue
         reused.add(LANES[target])
         lane.update(mode="empty", identifiers=[], reasons=[f"Passed in PR run {receipt['run_id']}."])
     if any(lane["mode"] != "empty" for lane in plan["lanes"].values()):
         reused.discard("app")
+    # The package lane is the whole decode check: every plan that selects it names the contract proof there.
+    if plan["lanes"][PACKAGE]["mode"] == "empty":
+        reused |= selected & {"contract_decode"}
+    else:
+        reused.discard("contract_decode")
     if reused:
         url = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{receipt['run_id']}"
         print(f"::notice title=Reused pull request checks::{url} ({', '.join(sorted(reused))})", file=sys.stderr)

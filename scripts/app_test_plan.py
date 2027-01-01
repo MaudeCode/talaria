@@ -34,8 +34,9 @@ HOSTED_DIR = "app/TalariaTests/"
 PROJECT = "app/Talaria.xcodeproj/project.pbxproj"
 OWNERSHIP = "app/ci/test-ownership.json"
 PRODUCTION_DIRS = ("app/Talaria/", "app/TalariaKit/Sources/", "app/TalariaLiveActivityWidget/", "app/TalariaShareExtension/")
-# The live Web contract proof (app-package-tests): the current fixture's decoding test, the fixture decode table
-# (TAL-2997) and SharedContractTests beside them. A selected contracts suite runs them whatever else the package lane holds.
+# The App's contract proof (app-package-tests): the decoding test of Web's recorded responses, the fixture decode table
+# (TAL-2997) and SharedContractTests beside them. A selected contract_decode suite runs them whatever else the package
+# lane holds.
 CONTRACT_PROOF = (f"{PACKAGE}/APIClientSessionListTests/testLiveUpstreamContractResponsesDecodeWhenSupplied",
                   f"{PACKAGE}/ContractFixtureDecodeTests", f"{PACKAGE}/SharedContractTests")
 # Members that run without their name at the call site; a change to one reaches every user of its type instead.
@@ -862,10 +863,10 @@ def plan(paths, base, head, tree, suites, path_suites, deleted=frozenset(), *, u
             for target in widened(path):
                 planner.lanes[target].widen(f"{path}: {error}.")
     lanes = planner.lanes
-    for target, suite in ((PACKAGE, "contracts"), (HOSTED, "app")):
+    for target, suite in ((PACKAGE, "contract_decode"), (HOSTED, "app")):
         planner.fixtures(target, {path.rsplit("/", 1)[1] for path, selected in fixtures.items() if suite in selected})
-    if "contracts" in suites and not lanes[PACKAGE].full:
-        lanes[PACKAGE].add(set(CONTRACT_PROOF), "The contracts suite is selected: the live Web contract proof runs.")
+    if "contract_decode" in suites and not lanes[PACKAGE].full:
+        lanes[PACKAGE].add(set(CONTRACT_PROOF), "The contract_decode suite is selected: the App's contract proof runs.")
     return {"version": 1, "base": base, "head": head or "working tree",
             "lanes": {target: lanes[target].result(unlabelled_pr) for target in TARGETS}}
 

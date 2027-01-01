@@ -43,12 +43,11 @@ final class APIClientSessionListTests: APIClientTestCase {
     }
 
     func testLiveUpstreamContractResponsesDecodeWhenSupplied() throws {
-        // CI and the contract runners supply the Linux probe's fixture at test time, so the build never waits for
-        // the probe; they require this test to pass rather than skip.
-        guard let path = ProcessInfo.processInfo.environment["TALARIA_LIVE_CONTRACT_RESPONSES"] else {
-            throw XCTSkip("No live upstream responses were supplied")
-        }
-        let manifestData = try Data(contentsOf: URL(fileURLWithPath: path))
+        // The committed fixture holds the current Web's responses: CI's Linux probe fails when they differ from it.
+        // `scripts/validate-upstream-contract` supplies another Web's responses here instead.
+        let supplied = ProcessInfo.processInfo.environment["TALARIA_LIVE_CONTRACT_RESPONSES"]
+        let manifestData = try supplied.map { try Data(contentsOf: URL(fileURLWithPath: $0)) }
+            ?? sharedContractFixture("live-responses")
         let manifest = try XCTUnwrap(
             JSONSerialization.jsonObject(with: manifestData) as? [String: Any]
         )

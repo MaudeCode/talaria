@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "$0")/.." && pwd)"
+# The physical path: the server and the probe must name the run directory the same way.
+repo_root="$(cd "$(dirname "$0")/.." && pwd -P)"
 candidate_ref=""
 run_swift_tests=1
-responses_output=""
+update_fixture=0
 
 usage() {
-  echo "usage: scripts/validate-upstream-contract [--ref MONOREPO_COMMIT_OR_TAG] [--server-only] [--responses-output FILE] [--print-interpreters]"
+  echo "usage: scripts/validate-upstream-contract [--ref MONOREPO_COMMIT_OR_TAG] [--server-only] [--update-fixture] [--print-interpreters]"
 }
 
 while (( $# )); do
@@ -21,10 +22,9 @@ while (( $# )); do
       run_swift_tests=0
       shift
       ;;
-    --responses-output)
-      [[ $# -ge 2 ]] || { usage >&2; exit 2; }
-      responses_output="$2"
-      shift 2
+    --update-fixture)
+      update_fixture=1
+      shift
       ;;
     --print-interpreters)
       print_interpreters=1
@@ -40,6 +40,8 @@ while (( $# )); do
       ;;
   esac
 done
+# The fixture holds this checkout's responses, never another revision's.
+if (( update_fixture )) && [[ -n "$candidate_ref" ]]; then usage >&2; exit 2; fi
 
 # Interpreters for the disposable server, which runs under `env -i` with a throwaway HOME.
 # Ask each interpreter for its own path: version-manager shims (e.g. mise) on PATH only
@@ -59,6 +61,8 @@ workspace_dir="$run_dir/workspace"
 hermes_home="$run_dir/hermes-home"
 state_dir="$run_dir/state"
 responses_file="$run_dir/live-responses.json"
+stable_file="$run_dir/stable-responses.json"
+fixture="$monorepo_root/contracts/fixtures/live-responses.json"
 mkdir -p "$workspace_dir" "$hermes_home" "$state_dir"
 printf 'talaria contract fixture\n' > "$workspace_dir/contract-fixture.txt"
 
@@ -71,7 +75,8 @@ finish() {
     wait "$server_pid" 2>/dev/null || true
   fi
   # CI keeps no run directory, so a failure must carry the disposable server's own account.
-  if (( exit_code != 0 )) && [[ -s "$run_dir/server.log" ]]; then
+  # A fixture difference already explains itself.
+  if (( exit_code != 0 )) && [[ -s "$run_dir/server.log" && ! -s "$run_dir/fixture.diff" ]]; then
     echo "Disposable server log (last 80 lines):" >&2
     tail -n 80 "$run_dir/server.log" >&2
   fi
@@ -96,18 +101,19 @@ printf '%s\n' "$candidate_sha" > "$run_dir/candidate-sha.txt"
 } > "$run_dir/source-identity.log"
 
 echo "Preparing the Node server (contracts + server workspaces)"
-if [[ -n "$candidate_ref" || ! -f "$upstream_dir/packages/server/dist/bin/talaria-web.js" ]]; then
-  (
-    cd "$upstream_dir"
-    npm ci --no-audit --no-fund --workspace packages/contracts --workspace packages/server --include=dev
-    npm run build --workspace packages/contracts
+# Always build: an earlier build would answer for source that has changed since.
+(
+  # Chained: `set -e` does not apply inside a subshell whose failure is handled.
+  cd "$upstream_dir" &&
+    { [[ -d node_modules ]] ||
+      npm ci --no-audit --no-fund --workspace packages/contracts --workspace packages/server --include=dev; } &&
+    npm run build --workspace packages/contracts &&
     npm run build --workspace packages/server
-  ) >"$run_dir/setup.log" 2>&1 || {
-    echo "Server fixture: Node workspace setup failed; see $run_dir/setup.log" >&2
-    tail -n 60 "$run_dir/setup.log" >&2
-    exit 1
-  }
-fi
+) >"$run_dir/setup.log" 2>&1 || {
+  echo "Server fixture: Node workspace setup failed; see $run_dir/setup.log" >&2
+  tail -n 60 "$run_dir/setup.log" >&2
+  exit 1
+}
 
 port="$(node -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
 password="talaria-contract-password"
@@ -122,6 +128,7 @@ if [[ -n "${LD_LIBRARY_PATH:-}" ]]; then loader_environment=("LD_LIBRARY_PATH=$L
   env -i ${loader_environment[@]+"${loader_environment[@]}"} \
     PATH="$(dirname "$node_bin"):$(dirname "$python_bin"):/usr/bin:/bin" \
     HOME="$run_dir/home" \
+    TZ=UTC \
     HERMES_HOME="$hermes_home" \
     TALARIA_WEB_STATE_DIR="$state_dir" \
     TALARIA_WEB_DEFAULT_WORKSPACE="$workspace_dir" \
@@ -158,7 +165,18 @@ echo "Running live HTTP/SSE probe at $candidate_sha"
   --password "$password" \
   --workspace "$workspace_dir" \
   --output "$responses_file" \
+  --stable-output "$stable_file" \
   2>&1 | tee "$run_dir/probe.log"
+
+if (( update_fixture )); then
+  cp "$stable_file" "$fixture"
+  echo "Updated contracts/fixtures/live-responses.json"
+elif [[ -z "$candidate_ref" ]] && ! diff -u "$fixture" "$stable_file" >"$run_dir/fixture.diff"; then
+  head -n 80 "$run_dir/fixture.diff" >&2
+  echo "Web's responses to the App differ from contracts/fixtures/live-responses.json. If the change is intended, run" \
+    "app/scripts/validate-upstream-contract --server-only --update-fixture and commit the fixture." >&2
+  exit 1
+fi
 
 if (( run_swift_tests )); then
   echo "Running Talaria request and SSE contract tests"
@@ -171,11 +189,6 @@ if (( run_swift_tests )); then
   ) 2>&1 | tee "$run_dir/swift-tests.log"
 else
   echo "Swift contract tests skipped by --server-only"
-fi
-
-if [[ -n "$responses_output" ]]; then
-  mkdir -p "$(dirname "$responses_output")"
-  cp "$responses_file" "$responses_output"
 fi
 
 echo "PASS local web/ at monorepo $candidate_sha"

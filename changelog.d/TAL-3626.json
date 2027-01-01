@@ -1,0 +1,1 @@
+{"skip": "CI and test tooling only: Web's responses to the App are checked against a committed fixture; no app, Web, or Relay behavior changes."}

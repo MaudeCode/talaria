@@ -374,6 +374,7 @@ final class ContractFixtureDecodeTests: XCTestCase {
         "feedback-report-agent": "report body the Agent sends; the App never decodes it",
         "group-disband-refusals": "App has no group disband route; Web/server only",
         "kanban-inspection": "Web-only Kanban inspection graph (nodes/edges/window); no App model or route consumer",
+        "live-responses": "Web's recorded responses, decoded by APIClientSessionListTests.testLiveUpstreamContractResponsesDecodeWhenSupplied",
         "managed-buffers": "Web-only managed buffer listing/content route; App has no model or endpoint",
         "mcp-cost-policy": "Web-only MCP cost-policy settings view; App has no model or endpoint",
         "mcp-package-servers": "sidecar mcp.package_servers result the Web server turns into McpServer.tool_filter; App has no MCP server model",
