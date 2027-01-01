@@ -1903,6 +1903,20 @@ final class ChatHostedTests: XCTestCase {
         try await checkTerminalExcerptTransfer(follows: true)
     }
 
+    /// Waits until the transcript has stopped resizing and moving while its position controller is idle. The controller
+    /// re-pins a resized transcript on a later main-actor turn, which a loaded runner delays past any fixed wait
+    /// (TAL-3283, TAL-3656).
+    private func awaitSettledTranscript(_ scroll: UIScrollView, _ controller: ChatScrollPositionController,
+                                        file: StaticString = #filePath, line: UInt = #line) async throws {
+        var busyReads: CGFloat = 0
+        let settled = await awaitQuiet {
+            if !controller.isIdle { busyReads += 1 }
+            return [scroll.contentSize.height, scroll.contentOffset.y, busyReads]
+        }
+        try requireTrue(settled != nil, "The transcript never settled: height \(scroll.contentSize.height), offset \(scroll.contentOffset.y), idle \(controller.isIdle)",
+                        file: file, line: line)
+    }
+
     private func checkTerminalExcerptTransfer(follows: Bool) async throws {
         let fixture = try FixtureApp(for: self)
         let stream = ScriptedSSEStreamingClient()
@@ -1942,15 +1956,18 @@ final class ChatHostedTests: XCTestCase {
         let scroll = try transcriptScrollView(in: window)
         let started = await viewModel.sendMessage("Question B")
         XCTAssertTrue(started)
+        let loadedHeight = scroll.contentSize.height
         stream.emit(.token(answerB))
-        settle(0.3)
+        let streamed = await awaitCondition { scroll.contentSize.height > loadedHeight + scroll.bounds.height }
+        XCTAssertTrue(streamed, "Answer B must stream into the transcript, which grew \(scroll.contentSize.height - loadedHeight) pt")
+        let coordinator = try XCTUnwrap(window.firstView(ofType: ChatScrollObserver.ObserverView.self)?.coordinator)
+        let controller = try XCTUnwrap(coordinator.scrollPositionController)
+        try await awaitSettledTranscript(scroll, controller)
         XCTAssertNil(viewModel.messages.first { $0.messageId == "a" }?.displayExcerpt)
         XCTAssertTrue(elements(named: "Show more", in: window).isEmpty)
-        settle(0.5)
+        let gap = { abs(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.contentOffset.y - scroll.bounds.height) }
         var before: CGFloat = 0
         if !follows {
-            let coordinator = try XCTUnwrap(window.firstView(ofType: ChatScrollObserver.ObserverView.self)?.coordinator)
-            let controller = try XCTUnwrap(coordinator.scrollPositionController)
             controller.userDidBeginDragging()
             coordinator.onFollowEvent(.userScrollBegin)
             let prompt = try XCTUnwrap(viewModel.displayedTranscriptMessages.first { $0.message.content == "Question B" })
@@ -1961,9 +1978,13 @@ final class ChatHostedTests: XCTestCase {
                 coordinator.reportMetrics(delivery: .immediate)
             }
             _ = try await requireElement(in: window, label: "Scroll to latest message")
+            try await awaitSettledTranscript(scroll, controller)
             before = try await requireElement(in: window, label: "Question B").accessibilityFrame.minY
             XCTAssertGreaterThan(before, 0)
             XCTAssertLessThan(before, 300)
+        } else {
+            let following = await awaitCondition { controller.isIdle && gap() < 5 }
+            XCTAssertTrue(following, "The chat must follow the streamed answer before the transfer, observed \(gap()) pt from the bottom")
         }
         attachHostedScreenshot(window, name: follows ? "newest-reply-before-follow" : "newest-reply-before-reader")
         let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -1974,19 +1995,12 @@ final class ChatHostedTests: XCTestCase {
         let transferred = await awaitCondition { viewModel.messages.first { $0.messageId == "a" }?.displayExcerpt == excerptA }
         XCTAssertTrue(transferred, "The terminal transcript must move answer A to its excerpt")
         await viewModel.loadMessages()
-        // The excerpt shrinks answer A above the reader, and the position controller re-pins on a later main-actor
-        // turn: wait for the layout and that turn, never a fixed sleep a loaded runner outlasts (TAL-3283).
-        let laidOut = await awaitQuiet { scroll.contentSize.height }
-        XCTAssertNotNil(laidOut, "The transcript kept resizing after the excerpt transfer")
-        let controller = try XCTUnwrap(window.firstView(ofType: ChatScrollObserver.ObserverView.self)?.coordinator?.scrollPositionController)
+        try await awaitSettledTranscript(scroll, controller)
         attachHostedScreenshot(window, name: follows ? "newest-reply-after-follow" : "newest-reply-after-reader")
         if follows {
-            let gap = { abs(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.contentOffset.y - scroll.bounds.height) }
             let pinned = await awaitCondition { controller.isIdle && gap() < 5 }
             XCTAssertTrue(pinned, "Bottom follow must re-pin after the excerpt transfer, observed \(gap()) pt from the bottom")
         } else {
-            let idle = await awaitCondition { controller.isIdle }
-            XCTAssertTrue(idle, "The position controller must finish holding the reader's anchor")
             let after = try await requireElement(in: window, label: "Question B")
             XCTAssertEqual(after.accessibilityFrame.minY, before, accuracy: 3, "Terminal excerpt transfer moved the visible anchor")
         }
