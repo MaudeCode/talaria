@@ -144,12 +144,24 @@ class ForkedProcess(subprocess.Popen):
         return self.returncode
 
 
-# The rest runs in the helper, on the Agent's interpreter.
-
 def prctl(option, *values):
     if ctypes.CDLL(None, use_errno=True).prctl(option, *map(ctypes.c_ulong, values), *[ctypes.c_ulong(0)] * (4 - len(values))):
         raise OSError(ctypes.get_errno(), f"prctl {option} failed")
 
+
+def supported() -> bool:
+    """Whether this is Linux with a kernel that lets ``rename`` work. Some containers deny it."""
+    if sys.platform != "linux":
+        return False
+    size = ctypes.c_uint()
+    try:
+        prctl(35, 15, ctypes.addressof(size))  # PR_SET_MM, PR_SET_MM_MAP_SIZE: changes nothing, and is denied with PR_SET_MM_MAP
+    except OSError:
+        return False
+    return True
+
+
+# The rest runs in the helper, on the Agent's interpreter.
 
 class RecordedEnviron(os._Environ):
     """``os.environ`` while ``PRELOAD`` loads: notes each variable read, and the module that read a home directory."""

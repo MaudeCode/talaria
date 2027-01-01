@@ -11,15 +11,15 @@ import sys
 import pytest
 
 import conftest
-from agent_fork import ForkedProcess, ForkHelper
+from agent_fork import ForkedProcess, ForkHelper, supported
 from conftest import isolated_env
 
 
 @pytest.fixture
 def library(tmp_path):
     """A directory standing in for the Agent's, with the module every helper here preloads."""
-    if sys.platform != "linux":
-        pytest.skip("Agent processes are forked on Linux only")
+    if not supported():
+        pytest.skip("this system cannot fork Agent processes")
     directory = tmp_path / "library"
     directory.mkdir()
     (directory / "shared_library.py").write_text("import os\nREGION = os.environ.get('REGION')\nseen = []\n")

@@ -11,7 +11,7 @@ import hashlib
 import json
 import pytest
 
-from agent_fork import ForkedProcess
+from agent_fork import ForkedProcess, supported
 from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent, run_agent, stub_agent_cli
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from talaria_sidecar.runtime import read_pin
@@ -442,7 +442,7 @@ def test_handshake_rejects_any_other_rpc_version():
 def test_handshake_reports_the_pinned_agent(hermes_home, real) -> None:
     with contextlib.closing(SidecarProcess(hermes_home, real=real)) as sidecar:
         # A helper that cannot start leaves every test passing on ordinary starts; only this fails.
-        assert isinstance(sidecar.proc, ForkedProcess) == (sys.platform == "linux" and not real)
+        assert isinstance(sidecar.proc, ForkedProcess) == (supported() and not real)
         result = sidecar.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})
     assert_matches("runtime.handshake", result)
     assert result["rpc_version"] == SIDECAR_RPC_VERSION

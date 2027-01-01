@@ -138,11 +138,12 @@ them. On Linux each worker keeps one helper process that loaded the Agent's libr
 is a fork of it, in its own session with the command, environment, directory and streams the test
 gave (`sidecar/tests/agent_fork.py`, TAL-3652). The sidecar and the Agent modules that read a home
 directory load after the fork. The helper refuses to fork when it has a second thread or when a
-preloaded module read a home directory: take the named module out of `PRELOAD`. macOS always starts
-a new interpreter. So does a command that could load other code than the helper did: an interpreter
-option, a variable the interpreter or C library reads first (`PYTHON*`, `LANG`, `LC_*`, `TZ`,
-`MALLOC_*`, `GLIBC_*`), another value for a variable a preloaded module read (`PATH` is one),
-another Agent directory, or a directory on its path that holds a stand-in for a preloaded module.
+preloaded module read a home directory: take the named module out of `PRELOAD`. macOS, and a
+container that denies `prctl(PR_SET_MM)`, always start a new interpreter. So does a command that
+could load other code than the helper did: an interpreter option, a variable the interpreter or C
+library reads first (`PYTHON*`, `LANG`, `LC_*`, `TZ`, `MALLOC_*`, `GLIBC_*`), another value for a
+variable a preloaded module read (`PATH` is one), another Agent directory, or a directory on its
+path that holds a stand-in for a preloaded module.
 A worker whose helper died warns and starts new interpreters from then on.
 
 A test that checks starting itself needs a real start. Pass `real="..."`, naming what it checks:

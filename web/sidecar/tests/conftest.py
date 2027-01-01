@@ -154,13 +154,14 @@ def fork_helper() -> ForkHelper | None:
 def start_agent(args: list[str], *, real: str = "", **options) -> subprocess.Popen:
     """Start the Agent's interpreter on ``args``; every test starts an Agent process here. ``options`` are ``Popen``'s.
 
-    On Linux the process is forked from a helper that already loaded the Agent's libraries. A test that checks starting
-    itself names what it checks in ``real`` and gets an ordinary start, as do macOS, a failed helper and a command whose environment or
-    directories would change what the helper loaded (``ForkHelper.can_run``). TESTING.md says when to use ``real``.
+    Where ``agent_fork.supported``, the process is forked from a helper that already loaded the Agent's libraries. A test
+    that checks starting itself names what it checks in ``real`` and gets an ordinary start. So does a command whose
+    environment or directories would change what the helper loaded (``ForkHelper.can_run``), and every command once the
+    helper failed. TESTING.md says when to use ``real``.
     """
     command = [str(AGENT_PYTHON), *map(str, args)]
     # A fixture process is no worker: it uses the helper it was forked from, or none.
-    if not real and sys.platform == "linux" and AGENT_DIR and (agent_fork.INHERITED or "PYTEST_CURRENT_TEST" in os.environ):
+    if not real and agent_fork.supported() and AGENT_DIR and (agent_fork.INHERITED or "PYTEST_CURRENT_TEST" in os.environ):
         env = dict(options.get("env") or os.environ)
         cwd = str(options.get("cwd") or os.getcwd())
         with _fork_lock:
