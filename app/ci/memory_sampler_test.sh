@@ -81,14 +81,21 @@ grep -q '^SimRenderServer: not running$' "$log"
 [ "$(grep '^#sample' "$log" | tail -n 1 | cut -f 3-)" = $'1024\t0\tnone\t0' ]
 [ "$("$script" summary /dev/null)" = "- Memory: no samples" ]
 
-# settle returns once the burst came and went, and gives up at its cap while the burst runs, has not come, or
-# SimRenderServer is not running yet (TAL-696).
+# settle returns once the burst came and went, drains an active burst past its cap, exits early when quiescent past
+# the quiescent floor, and skips idle runners in selective mode (TAL-696, TAL-3148, TAL-3260, TAL-3517).
 fixture 5 0.00M 300M 3221225472
 echo 5 > "$work/n"
-[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 600)" = "SimRenderServer settled after 20 s: 300 MB, lifetime peak 3072 MB" ]
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 600 240)" = "SimRenderServer settled after 20 s: 300 MB, lifetime peak 3072 MB" ]
 fixture 5 0.00M 2860M+ 3221225472
-[ "$(MEMORY_SETTLE_POLL_SECONDS=0 "$script" settle 0)" = "SimRenderServer had not settled after 0 s: 2860 MB, lifetime peak 3072 MB" ]
-[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 20)" = "SimRenderServer had not settled after 200 s: 2860 MB, lifetime peak 3072 MB" ]
+[ "$(MEMORY_SETTLE_POLL_SECONDS=0 MEMORY_SETTLE_DRAIN_SECONDS=0 "$script" settle 0 0)" = "SimRenderServer had not settled after 0 s: 2860 MB, lifetime peak 3072 MB" ]
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 20 20)" = "SimRenderServer had not settled after 200 s: 2860 MB, lifetime peak 3072 MB" ]
+# An active burst at launch drains up to MEMORY_SETTLE_DRAIN_SECONDS even when cap is 0 (build exceeded cap).
+fixture 19 0.00M 2744M 2940207104
+fixture 20 0.00M 111M 2940207104
+fixture 21 0.00M 111M 2940207104
+fixture 22 0.00M 111M 2940207104
+echo 19 > "$work/n"
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 MEMORY_SAMPLER_TEST_STEPS="$work/n" "$script" settle 0 0)" = "SimRenderServer settled after 30 s: 111 MB, lifetime peak 2804 MB" ]
 # An active burst when cap expires drains within the bounded drain grace instead of launching tests mid-burst (TAL-3148).
 fixture 9 0.00M 111M 134217728
 fixture 10 0.00M 425M 2940207104
@@ -97,28 +104,37 @@ fixture 12 0.00M 111M 2940207104
 fixture 13 0.00M 111M 2940207104
 fixture 14 0.00M 111M 2940207104
 echo 9 > "$work/n"
-[ "$(MEMORY_SETTLE_POLL_SECONDS=10 MEMORY_SAMPLER_TEST_STEPS="$work/n" "$script" settle 10)" = "SimRenderServer settled after 50 s: 111 MB, lifetime peak 2804 MB" ]
-echo 5 > "$work/n"
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 MEMORY_SAMPLER_TEST_STEPS="$work/n" "$script" settle 10 10)" = "SimRenderServer settled after 50 s: 111 MB, lifetime peak 2804 MB" ]
+# Quiescent early exit: a calm runner (< 300 MB footprint, < 512 MB swap, no > 1024 MB burst) proceeds once the
+# quiescent floor elapses instead of waiting out the full 450 s cap (TAL-3517).
+fixture 23 128.00M 180M 262144000
+echo 23 > "$work/n"
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 300 90)" = "SimRenderServer quiescent after 90 s: 180 MB, lifetime peak 250 MB, swap 128 MB" ]
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 150 0)" = "SimRenderServer quiescent after 0 s: 180 MB, lifetime peak 250 MB, swap 128 MB" ]
+# Elevated footprint (>= 300 MB) or elevated swap (>= 512 MB) does not take the quiescent early exit.
 fixture 5 0.00M 300M 734003200
-[ "$(MEMORY_SETTLE_POLL_SECONDS=0 "$script" settle 0)" = "SimRenderServer had not settled after 0 s: 300 MB, lifetime peak 700 MB" ]
-[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 20)" = "SimRenderServer had not settled after 20 s: 300 MB, lifetime peak 700 MB" ]
-printf 'PID    COMMAND          MEM\n1  launchd  12M\n' > "$work/top.5"
-[ "$(MEMORY_SETTLE_POLL_SECONDS=0 "$script" settle 0)" = "SimRenderServer had not settled after 0 s: 0 MB, lifetime peak 0 MB" ]
-# With `fresh`, a burst that came and went before the wait does not count: the Duo's render server bursts again 7 to
-# 15 minutes after its boot (TAL-2708). A burst the wait sees does, by its footprint or by its peak's rise.
-fixture 5 0.00M 300M 3221225472
 echo 5 > "$work/n"
-[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 20 fresh)" = "SimRenderServer had not settled after 20 s: 300 MB, lifetime peak 3072 MB" ]
-fixture 6 0.00M 300M 2516582400
-fixture 7 0.00M 2800M 3145728000
-fixture 8 0.00M 300M 3145728000
-fixture 9 0.00M 300M 3145728000
-fixture 10 0.00M 300M 3145728000
-echo 6 > "$work/n"
-[ "$(MEMORY_SETTLE_POLL_SECONDS=10 MEMORY_SAMPLER_TEST_STEPS="$work/n" "$script" settle 600 fresh)" = "SimRenderServer settled after 40 s: 300 MB, lifetime peak 3000 MB" ]
-fixture 7 0.00M 300M 3145728000
-echo 6 > "$work/n"
-[ "$(MEMORY_SETTLE_POLL_SECONDS=10 MEMORY_SAMPLER_TEST_STEPS="$work/n" "$script" settle 600 fresh)" = "SimRenderServer settled after 40 s: 300 MB, lifetime peak 3000 MB" ]
+[ "$(MEMORY_SETTLE_POLL_SECONDS=0 "$script" settle 0 0)" = "SimRenderServer had not settled after 0 s: 300 MB, lifetime peak 700 MB" ]
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 60 20)" = "SimRenderServer had not settled after 60 s: 300 MB, lifetime peak 700 MB" ]
+fixture 24 600.00M 180M 262144000
+echo 24 > "$work/n"
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 60 20)" = "SimRenderServer had not settled after 60 s: 180 MB, lifetime peak 250 MB" ]
+printf 'PID    COMMAND          MEM\n1  launchd  12M\n' > "$work/top.5"
+echo 5 > "$work/n"
+[ "$(MEMORY_SETTLE_POLL_SECONDS=0 "$script" settle 0 0)" = "SimRenderServer quiescent after 0 s: 0 MB, lifetime peak 0 MB, swap 0 MB" ]
+# Selective mode skips the fixed post-boot wait unless SimRenderServer is currently active (>= 400 MB), in which case
+# it drains until 3 consecutive samples < 400 MB with stable peak, capped at CAP_SECONDS (TAL-3517).
+fixture 25 0.00M 250M 2621440000
+echo 25 > "$work/n"
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 180 selective)" = "SimRenderServer idle after 0 s: 250 MB, lifetime peak 2500 MB, swap 0 MB" ]
+fixture 26 0.00M 550M 629145600
+fixture 27 0.00M 220M 629145600
+fixture 28 0.00M 220M 629145600
+fixture 29 0.00M 220M 629145600
+echo 26 > "$work/n"
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 MEMORY_SAMPLER_TEST_STEPS="$work/n" "$script" settle 180 selective)" = "SimRenderServer settled after 30 s: 220 MB, lifetime peak 600 MB" ]
+echo 26 > "$work/n"
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 "$script" settle 30 selective)" = "SimRenderServer had not settled after 30 s: 550 MB, lifetime peak 600 MB" ]
 # A dip between two peaks of one burst does not end the wait: settle needs three quiet samples in a row, each under
 # 400 MB with the lifetime peak unchanged. Main run 50003426183 read 164 MB mid-burst, launched into a host stall and
 # overran its step limit after the launch recovery (TAL-3260).
@@ -129,5 +145,5 @@ fixture 16 0.00M 135M 2852126720
 fixture 17 0.00M 111M 2852126720
 fixture 18 0.00M 111M 2852126720
 echo 13 > "$work/n"
-[ "$(MEMORY_SETTLE_POLL_SECONDS=10 MEMORY_SAMPLER_TEST_STEPS="$work/n" "$script" settle 600)" = "SimRenderServer settled after 50 s: 111 MB, lifetime peak 2720 MB" ]
+[ "$(MEMORY_SETTLE_POLL_SECONDS=10 MEMORY_SAMPLER_TEST_STEPS="$work/n" "$script" settle 600 240)" = "SimRenderServer settled after 50 s: 111 MB, lifetime peak 2720 MB" ]
 echo "memory-sampler tests passed"

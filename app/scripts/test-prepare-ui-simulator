@@ -496,6 +496,9 @@ read() {
         for options, steps, expected, failed_step in [
                 ([], ['keyboard', 'notifications', 'photo', 'documents'], 0, ''),
                 (['--keyboard-only'], ['keyboard'], 0, ''),
+                (['--without-photos'], ['keyboard', 'notifications', 'documents'], 0, ''),
+                (['--without-documents'], ['keyboard', 'notifications', 'photo'], 0, ''),
+                (['--without-notifications', '--without-photos', '--without-documents'], ['keyboard', 'notifications'], 0, ''),
                 # Shards without notification tests still unblock SpringBoard/dasd best-effort (TAL-3148),
                 # while preserving TAL-2352's non-fatal guarantee when the notification probe fails.
                 (['--without-notifications'], ['keyboard', 'notifications', 'photo', 'documents'], 0, ''),

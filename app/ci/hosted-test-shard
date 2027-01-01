@@ -5,6 +5,9 @@
                                               `scripts/changed-components.py --app-plan`
   ci/hosted-test-shard args SHARD             print one shard's xcodebuild selection, one argument per line
   ci/hosted-test-shard prepare-options SHARD  print scripts/prepare-ui-simulator's options for one shard
+  ci/hosted-test-shard warmup-scopes SHARD    print HostedTestBundle's comma-separated warm-up scopes (or `none`)
+  ci/hosted-test-shard warmup-scopes --identifiers IDENTIFIER...
+                                              print warm-up scopes for a direct test-ios selection
   ci/hosted-test-shard cases RESULTS          print the test cases an `xcresulttool get test-results tests` JSON or an
                                               XCTest log (swift test's output) ran, as Target/Class/method lines
   ci/hosted-test-shard check PLAN DIR         require DIR's shard-N.txt receipts to match PLAN: every planned identifier
@@ -56,10 +59,111 @@ TARGET = app_test_plan.HOSTED
 WEIGHTS = HERE / "hosted-test-weights.json"
 MAX_SHARDS = 4  # Five hosted macOS slots: one build and four simulators.
 WITHIN = 1.10  # The fewest shards predicted to finish within 10% of the fastest width.
-# Tests that await the simulator's notification server. Only a shard that runs one waits for the server in
-# preparation (TAL-2352); the catch-all shard always does.
+# Tests that await the simulator's notification server, seeded Photos library, or Files/document picker.
+# Only a shard that runs one prepares it (TAL-2352, TAL-3517); the catch-all shard always keeps all three.
 NOTIFICATION_CLASSES = ("NotificationAnswerTests", "ScreenGalleryHostedTests")
 NOTIFICATION_METHODS = ("ChatHostedTests/testNormalComposerSendPresentsTheNotificationOffer",)
+PHOTO_CLASSES = ()
+PHOTO_METHODS = ()
+DOCUMENT_CLASSES = ()
+DOCUMENT_METHODS = (
+    "AgentBackupHostedTests/testFileImporterStagesAnArchiveWithoutConfirmingIt",
+    "ChatHostedTests/testServerMediaRendersInsideTheMarkdownAroundIt",
+)
+ALL_WARMUP_SCOPES = ("chat", "sidebar", "companion", "push", "aux-models", "settings")
+# HostedTestBundle warm-up flows needed per concrete TalariaTests class (TAL-3517).
+# Empty tuple means no UI warm-up needed (`none`); unmapped classes fail safe to ALL_WARMUP_SCOPES.
+WARMUP_SCOPES = {
+    "AgentBackupHostedTests": ("settings",),
+    "AppIconAlternateTests": (),
+    "AppIntentActivityTests": (),
+    "AppIntentAskTalariaTests": (),
+    "AppIntentNewChatInProfileTests": (),
+    "AppIntentNewChatTests": (),
+    "AppLockHostedTests": ("sidebar",),
+    "AppScreenVisualReferenceTests": (),
+    "AppSidebarDragTakeoverTests": ("sidebar",),
+    "AppSidebarPresentationTests": (),
+    "AppSidebarSafeAreaTests": (),
+    "ApprovalRequestContentTests": ("chat",),
+    "AssistantVoiceHostedTests": ("settings",),
+    "CarPlayTemplateTests": (),
+    "CarPlayWidgetTests": (),
+    "ChatCodeBlockCopyConfirmationTests": (),
+    "ChatCodeBlockStreamingTests": ("chat",),
+    "ChatDraftFileProtectionTests": (),
+    "ChatHostedTests": ("chat", "sidebar", "push"),
+    "ChatMarkdownInlineStackDepthTests": (),
+    "ChatMarkdownLinkGeometryTests": (),
+    "ChatMarkdownTableEdgeFadeTests": ("chat",),
+    "ChatNavigationBackgroundTests": ("chat",),
+    "ChatOpenPerformanceTests": ("chat",),
+    "ChatScrollPositionControllerTests": ("chat",),
+    "ChatStreamTickPerformanceTests": ("chat",),
+    "ChatTranscriptRowCacheTests": (),
+    "ChatVerticalScrollAxisGuardTests": (),
+    "ChatViewModelCacheTests": (),
+    "ChatViewModelSendTests": ("chat",),
+    "ComposerChipLayoutTests": ("chat",),
+    "ComposerDropHostedTests": ("chat", "companion"),
+    "ComposerModelPickerHostedTests": ("chat", "settings"),
+    "ComposerTextViewMarkedTextTests": ("chat",),
+    "ComposerToolsetsHostedTests": ("chat", "settings"),
+    "ComposerVoiceDraftComposerTests": ("chat",),
+    "ConnectionOperationHostedTests": ("settings",),
+    "CustomHeaderAPIClientInjectionTests": (),
+    "DecisionReviewHostedTests": ("chat",),
+    "DuoFoldHostedTests": ("chat", "sidebar", "companion", "push"),
+    "DuoOuterLandscapeHostedTests": ("chat", "sidebar"),
+    "FeedbackHostedTests": ("settings",),
+    "FixtureTeardownTests": ("chat", "sidebar"),
+    "HostedViewTests": ("chat", "push"),
+    "HostedWindowFailureImageTests": (),
+    "HostedWindowTests": (),
+    "InAppSafariPageTests": (),
+    "InsightsHostedTests": ("sidebar", "settings"),
+    "KanbanFeatureStateTests": (),
+    "ListenOnDeviceSpeechTests": (),
+    "LiveActivityTests": (),
+    "LiveActivityVisualReferenceTests": (),
+    "MarkdownMathRendererTests": ("chat",),
+    "MarkdownPreviewDocumentTests": ("chat",),
+    "NeedsYouWidgetTests": (),
+    "NotificationAnswerTests": ("chat", "sidebar"),
+    "NotificationSettingsPermissionTests": (),
+    "OnboardingServerHostedTests": ("sidebar", "settings"),
+    "ProfileCreationHostedTests": ("settings",),
+    "ProposalHostedTests": ("chat",),
+    "ProviderQuotaWidgetTests": (),
+    "ProvidersViewTests": (),
+    "ReasoningBlockViewTests": (),
+    "RegularSplitHostedTests": ("chat", "sidebar", "companion", "push"),
+    "RemoteMarkdownImageTests": (),
+    "ScreenGalleryHostedTests": ("chat", "sidebar", "aux-models", "settings"),
+    "ScreenReadsHostedTests": (),
+    "SessionActionsHostedTests": ("chat", "sidebar", "companion"),
+    "SessionListHostedTests": ("chat", "sidebar", "companion", "push"),
+    "SessionSearchLandingHostedTests": ("chat", "sidebar"),
+    "SettingsPlacementHostedTests": ("sidebar", "aux-models", "settings"),
+    "SettingsRootHostedTests": ("sidebar", "settings"),
+    "ShowBlockHostedTests": ("chat",),
+    "SidebarEdgePanArbiterTests": (),
+    "StatusChipGroupTests": ("push",),
+    "StreamHostedTests": ("chat",),
+    "TalkModeHostedTests": ("chat", "companion"),
+    "TalkModeVisualReferenceTests": (),
+    "TasksHostedTests": ("sidebar",),
+    "TerminalHostedTests": ("chat", "sidebar"),
+    "ToolCallCardViewTests": (),
+    "ToolbarPriorityHostedTests": ("chat", "sidebar", "companion"),
+    "TranscriptHostedTests": ("chat", "companion", "push"),
+    "TranscriptMediaRenderingTests": ("chat",),
+    "UnknownMediaProbePerformanceTests": (),
+    "UpdateSummaryTests": ("settings",),
+    "VaultPromptSheetHostedTests": ("settings",),
+    "VisualReferenceSettleTests": (),
+    "WhatsNewHostedTests": ("settings",),
+}
 RESULT = re.compile(r"(?P<class>[A-Za-z_]\w*)/(?P<method>[A-Za-z_]\w*)(?:\(\))?$")
 LOGGED = re.compile(r"Test Case '-\[(\w+)\.(\w+) (\w+)\]' (?:passed|failed|skipped) \(")
 
@@ -146,11 +250,58 @@ def finish(loads, slots, timeline):
     return round(last, 1)
 
 
-def needs_notifications(identifiers):
+def matches_selection(identifiers, classes, methods):
     names = {identifier.removeprefix(f"{TARGET}/") for identifier in identifiers}
-    return any(name.partition("/")[0] in NOTIFICATION_CLASSES for name in names) or any(
-        method in names or method.partition("/")[0] in names for method in NOTIFICATION_METHODS
+    return any(name.partition("/")[0] in classes for name in names) or any(
+        method in names or method.partition("/")[0] in names for method in methods
     )
+
+
+def needs_notifications(identifiers):
+    return matches_selection(identifiers, NOTIFICATION_CLASSES, NOTIFICATION_METHODS)
+
+
+def needs_photos(identifiers):
+    return matches_selection(identifiers, PHOTO_CLASSES, PHOTO_METHODS)
+
+
+def needs_documents(identifiers):
+    return matches_selection(identifiers, DOCUMENT_CLASSES, DOCUMENT_METHODS)
+
+
+def warmup_scopes(identifiers, *, catch_all=False):
+    """Ordered HostedTestBundle warm-up scopes required by `identifiers` (empty means `none`)."""
+    if catch_all or not identifiers:
+        return list(ALL_WARMUP_SCOPES)
+    needed = set()
+    for identifier in identifiers:
+        parts = identifier.split("/")
+        if parts[0] != TARGET or len(parts) < 2:
+            return list(ALL_WARMUP_SCOPES)
+        cls = parts[1]
+        if cls not in WARMUP_SCOPES:
+            return list(ALL_WARMUP_SCOPES)
+        needed.update(WARMUP_SCOPES[cls])
+    return [scope for scope in ALL_WARMUP_SCOPES if scope in needed]
+
+
+def format_warmup_scopes(scopes):
+    return ",".join(scopes) if scopes else "none"
+
+
+def planned_test_count(identifiers, found_universe=None):
+    """Total test methods covered by `identifiers`, expanding whole-class entries when the checkout universe knows them."""
+    total = 0
+    for identifier in identifiers:
+        parts = identifier.split("/")
+        if len(parts) == 3:
+            total += 1
+        elif len(parts) == 2 and found_universe is not None:
+            methods = found_universe.all_methods(parts[1])
+            total += len(methods) if methods else 1
+        else:
+            total += 1
+    return total
 
 
 def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None):
@@ -192,6 +343,7 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
     # Longest first. A full lane's last and lightest shard runs every class the others do not, so a class the scanner
     # missed still runs.
     shards.sort(key=lambda shard: (-shard["load"], shard["classes"]))
+    found_universe = None if (classes is not None or native is not None) else universe()
     entries = []
     for index, shard in enumerate(shards, start=1):
         catch_all = full and index == len(shards)
@@ -200,16 +352,21 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
         skip = [f"{TARGET}/{cls}" for cls in others] if catch_all else []
         skip.extend(sorted(excluded))
         entries.append({
-            "shard": index, "target": TARGET, "planned": planned, "catch_all": catch_all,
+            "shard": index, "target": TARGET, "planned": planned,
+            "planned_tests": planned_test_count(planned, found_universe),
+            "catch_all": catch_all,
             "only": [TARGET] if catch_all else planned,
             "skip": skip,
             "notifications": catch_all or needs_notifications(planned),
+            "photos": catch_all or needs_photos(planned),
+            "documents": catch_all or needs_documents(planned),
+            "warmup_scopes": warmup_scopes(planned, catch_all=catch_all),
             "estimate": round(shard["load"], 1), "repetitions": repetitions,
         })
     if focused_duo:
         entries[0].update(duo=True, known_failures={})
     if duo_planned:
-        entries.append(duo_shard(duo_planned, duo_left_out, len(entries) + 1, table))
+        entries.append(duo_shard(duo_planned, duo_left_out, len(entries) + 1, table, found_universe))
         # GitHub starts a limited matrix in list order, so the Duo shard waits its turn by time (TAL-3641).
         entries.sort(key=lambda entry: -entry["estimate"])
     timeline = table["timeline"]
@@ -220,11 +377,16 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
                         "beyond_build": max(0, timeline["startup"] - timeline["artifact"] - timeline["download"])}}
 
 
-def duo_shard(identifiers, left_out, number, table):
+def duo_shard(identifiers, left_out, number, table, found_universe=None):
     """The sole owner of the selected native iPhone Duo tests."""
-    return {"shard": number, "target": TARGET, "planned": identifiers, "catch_all": False, "only": identifiers,
+    return {"shard": number, "target": TARGET, "planned": identifiers,
+            "planned_tests": planned_test_count(identifiers, found_universe),
+            "catch_all": False, "only": identifiers,
             "skip": sorted(left_out), "known_failures": left_out,
             "notifications": needs_notifications(identifiers),
+            "photos": needs_photos(identifiers),
+            "documents": needs_documents(identifiers),
+            "warmup_scopes": warmup_scopes(identifiers, catch_all=False),
             "estimate": round(sum(seconds for _, seconds, _ in groups(identifiers, table).values()), 1),
             "repetitions": 1, "duo": True}
 
@@ -259,7 +421,14 @@ def selection(shard):
 
 
 def prepare_options(shard):
-    return [] if shard["notifications"] else ["--without-notifications"]
+    options = []
+    if not shard["notifications"]:
+        options.append("--without-notifications")
+    if not shard.get("photos", True):
+        options.append("--without-photos")
+    if not shard.get("documents", True):
+        options.append("--without-documents")
+    return options
 
 
 def cases(path):
@@ -468,6 +637,15 @@ def main(argv):
         print("\n".join(selection(json.loads(Path(values[0]).read_text()))))
     elif command == "prepare-options":
         print("\n".join(prepare_options(json.loads(Path(values[0]).read_text()))))
+    elif command == "warmup-scopes":
+        if values and values[0] == "--identifiers":
+            print(format_warmup_scopes(warmup_scopes(values[1:])))
+        else:
+            entry = json.loads(Path(values[0]).read_text())
+            scopes = entry["warmup_scopes"] if "warmup_scopes" in entry else warmup_scopes(
+                entry.get("planned", []), catch_all=entry.get("catch_all", False)
+            )
+            print(format_warmup_scopes(scopes))
     elif command == "cases":
         print("\n".join(cases(values[0])))
     elif command == "check":

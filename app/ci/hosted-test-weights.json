@@ -11,12 +11,12 @@
   "method": 1.1
  },
  "timeline": {
-  "about": "Seconds, from the same runs' job steps. artifact: the build runner's start to its uploaded test build (build for testing, package, upload). download: that artifact onto a shard. startup: a shard's start to a booted, prepared simulator, which overlaps the build. launch: the test step beyond its suites' own time. post: reports and uploads after the tests.",
-  "artifact": 404,
-  "download": 66,
-  "startup": 271,
-  "launch": 477,
-  "post": 28
+  "about": "Seconds, from post-TAL-3517 runs 53095518117 (full) and 53092990760 (selected). artifact: the build runner's start to its uploaded test build (build for testing, package, upload). download: that artifact onto a shard. startup: a shard's start to a booted, prepared simulator, which overlaps the build. launch: the test step beyond its suites' own time (full hosted shards). post: reports and uploads after the tests.",
+  "artifact": 329,
+  "download": 54,
+  "startup": 284,
+  "launch": 290,
+  "post": 30
  },
  "classes": {
   "AgentBackupHostedTests": 16.7,

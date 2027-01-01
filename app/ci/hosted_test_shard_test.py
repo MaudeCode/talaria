@@ -87,15 +87,65 @@ class PlanTests(unittest.TestCase):
                 table = {**TABLE, "classes": {**TABLE["classes"], waiting: 300.0}}
                 result = shard.plan(lane("Heavy1", waiting), table=table)
                 options = {tuple(entry["planned"]): shard.prepare_options(entry) for entry in result["shards"]}
-                self.assertEqual(options, {("TalariaTests/Heavy1",): ["--without-notifications"],
-                                           (f"TalariaTests/{waiting}",): []})
+                self.assertEqual(options, {("TalariaTests/Heavy1",): ["--without-notifications", "--without-photos", "--without-documents"],
+                                           (f"TalariaTests/{waiting}",): ["--without-photos", "--without-documents"]})
         full = shard.plan({"mode": "full", "identifiers": ["TalariaTests"]}, table=TABLE, classes=["Heavy1", "Heavy2"])
-        self.assertEqual([shard.prepare_options(entry) for entry in full["shards"]], [["--without-notifications"], []])
+        self.assertEqual([shard.prepare_options(entry) for entry in full["shards"]],
+                         [["--without-notifications", "--without-photos", "--without-documents"], []])
 
     def test_composer_offer_prepares_notifications_in_a_focused_run(self):
         offer = "ChatHostedTests/testNormalComposerSendPresentsTheNotificationOffer"
         selected = shard.plan(lane(offer), table=TABLE)["shards"][0]
-        self.assertEqual(shard.prepare_options(selected), [])
+        self.assertEqual(shard.prepare_options(selected), ["--without-photos", "--without-documents"])
+
+    def test_photo_and_document_preparation_follow_shard_selection_and_catch_all(self):
+        # A shard with neither photos nor Files skips both; a shard holding a document or photo test keeps only what it
+        # needs; a full lane's catch-all shard keeps all three (TAL-3517).
+        doc_method = "AgentBackupHostedTests/testFileImporterStagesAnArchiveWithoutConfirmingIt"
+        export_method = "ChatHostedTests/testServerMediaRendersInsideTheMarkdownAroundIt"
+        for identifier in (doc_method, export_method, "AgentBackupHostedTests"):
+            with self.subTest(documents=identifier):
+                selected = shard.plan(lane(identifier), table=TABLE)["shards"][0]
+                self.assertTrue(selected["documents"])
+                self.assertFalse(selected["photos"])
+                self.assertEqual(shard.prepare_options(selected), ["--without-notifications", "--without-photos"])
+        other_chat = shard.plan(lane("ChatHostedTests/testChatLaysOutOnAPhoneStack"), table=TABLE)["shards"][0]
+        self.assertFalse(other_chat["documents"])
+        self.assertFalse(other_chat["photos"])
+        self.assertEqual(shard.prepare_options(other_chat),
+                         ["--without-notifications", "--without-photos", "--without-documents"])
+        with mock.patch.object(shard, "PHOTO_CLASSES", ("PhotoFixtureTests",)):
+            photo_shard = shard.plan(lane("PhotoFixtureTests"), table=TABLE)["shards"][0]
+            self.assertTrue(photo_shard["photos"])
+            self.assertFalse(photo_shard["documents"])
+            self.assertEqual(shard.prepare_options(photo_shard), ["--without-notifications", "--without-documents"])
+        full = shard.plan({"mode": "full", "identifiers": ["TalariaTests"]}, table=TABLE, classes=["Heavy1", "Heavy2"])
+        self.assertEqual([(e["photos"], e["documents"]) for e in full["shards"]], [(False, False), (True, True)])
+
+    def test_warmup_scopes_match_selected_classes_and_cover_every_hosted_class(self):
+        # Every concrete hosted test class is explicitly classified for HostedTestBundle warm-up scopes (TAL-3517).
+        self.assertEqual(set(shard.discover()) - shard.WARMUP_SCOPES.keys(), set())
+        self.assertEqual(shard.format_warmup_scopes(shard.warmup_scopes(["TalariaTests/ChatCodeBlockCopyConfirmationTests"])),
+                         "none")
+        self.assertEqual(shard.format_warmup_scopes(shard.warmup_scopes(["TalariaTests/SettingsPlacementHostedTests"])),
+                         "sidebar,aux-models,settings")
+        self.assertEqual(shard.format_warmup_scopes(shard.warmup_scopes(["TalariaTests/RegularSplitHostedTests"])),
+                         "chat,sidebar,companion,push")
+        self.assertEqual(shard.format_warmup_scopes(shard.warmup_scopes(["TalariaTests/ChatHostedTests"])),
+                         "chat,sidebar,push")
+        # Whole-target, catch-all, and unmapped classes fail safe to all six warm-up flows.
+        all_scopes = ",".join(shard.ALL_WARMUP_SCOPES)
+        self.assertEqual(shard.format_warmup_scopes(shard.warmup_scopes(["TalariaTests"])), all_scopes)
+        self.assertEqual(shard.format_warmup_scopes(shard.warmup_scopes(["TalariaTests/ChatCodeBlockCopyConfirmationTests"], catch_all=True)),
+                         all_scopes)
+        self.assertEqual(shard.format_warmup_scopes(shard.warmup_scopes(["TalariaTests/UnmappedFutureHostedTests"])),
+                         all_scopes)
+        # CLI subcommand supports both shard JSON and --identifiers (used by scripts/test-ios).
+        result = subprocess.run([sys.executable, str(SCRIPT), "warmup-scopes", "--identifiers",
+                                 "TalariaTests/ChatCodeBlockCopyConfirmationTests"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "none")
 
     def test_selection_arguments(self):
         selected = shard.plan(lane("Heavy1/testSlow"), table=TABLE, repetitions=3)["shards"][0]

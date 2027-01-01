@@ -366,6 +366,26 @@ final class FixtureTeardownTests: XCTestCase {
             "FixtureApp teardown must restore PlatformHooks.liveActivityManager"
         )
     }
+
+    func testWarmupScopeResolutionAndLightweightHostDetection() {
+        XCTAssertEqual(HostedWarmupScope.resolve(from: nil), HostedWarmupScope.all)
+        XCTAssertEqual(HostedWarmupScope.resolve(from: "   \n"), HostedWarmupScope.all)
+        XCTAssertEqual(HostedWarmupScope.resolve(from: "none\n"), [])
+        XCTAssertEqual(HostedWarmupScope.resolve(from: "chat,aux-models,settings"), [.chat, .auxModels, .settings])
+        XCTAssertEqual(HostedWarmupScope.resolve(from: "chat,unknown-scope"), HostedWarmupScope.all)
+
+        let xctestEnv = ["XCTestConfigurationFilePath": "/tmp/Test.xctestconfiguration"]
+        XCTAssertTrue(TalariaApp.isLightweightXCTestHost(environment: xctestEnv, arguments: []))
+        XCTAssertFalse(TalariaApp.isLightweightXCTestHost(environment: [:], arguments: []))
+        XCTAssertFalse(TalariaApp.isLightweightXCTestHost(
+            environment: xctestEnv.merging(["TALARIA_XCTEST_LIVE_APP": "1"]) { _, new in new },
+            arguments: []
+        ))
+        XCTAssertFalse(TalariaApp.isLightweightXCTestHost(
+            environment: xctestEnv,
+            arguments: [UITestFixtureEnvironment.launchArgument]
+        ))
+    }
 }
 
 /// Settings placement is a user-facing navigation contract, shared with the Web taxonomy.

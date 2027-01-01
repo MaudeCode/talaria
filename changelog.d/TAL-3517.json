@@ -1,0 +1,3 @@
+{
+  "skip": "CI and hosted test harness speedup only; no shipped app behavior changes."
+}
