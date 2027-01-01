@@ -1,1 +1,9 @@
-{"skip": "Hosted test fix only; no app behavior changes."}
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A file shown beside your chat reopens where you were reading, even if you scrolled as it loaded.",
+      "highlight": false
+    }
+  ]
+}

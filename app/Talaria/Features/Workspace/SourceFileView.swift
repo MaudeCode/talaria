@@ -131,19 +131,19 @@ private struct ScrollOffsetKeeping: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollPosition($position)
-            .onScrollGeometryChange(for: ScrollGeometry.self, of: { $0 }) { _, geometry in
-                guard restored else {
-                    // Lazily loaded rows arrive after the first layout; wait until the content reaches the kept place.
-                    // ponytail: a file that shrank below its kept place opens at its top and keeps no new place.
-                    if offset == .zero {
-                        restored = true
-                    } else if geometry.contentSize.height >= offset.y + geometry.containerSize.height {
-                        position.scrollTo(point: offset)
-                        restored = true
-                    }
-                    return
-                }
-                offset = geometry.contentOffset
+            // SwiftUI runs each of these only a few times per frame and drops the rest. Rows load over several layouts, so
+            // the reader's place is watched apart from the content's height, which would use up its turns (TAL-2706).
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                // Lazily loaded rows arrive after the first layout; wait until the content reaches the kept place.
+                // ponytail: a file that shrank below its kept place opens at its top and keeps no new place.
+                offset == .zero || geometry.contentSize.height >= offset.y + geometry.containerSize.height
+            } action: { _, reachesPlace in
+                guard reachesPlace, !restored else { return }
+                if offset != .zero { position.scrollTo(point: offset) }
+                restored = true
+            }
+            .onScrollGeometryChange(for: CGPoint.self, of: \.contentOffset) { _, place in
+                if restored { offset = place }
             }
     }
 }

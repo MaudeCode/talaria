@@ -2977,6 +2977,22 @@ extension RegularSplitHostedTests {
                       + "not the reader's \(reading)")
     }
 
+    /// A file's rows can still be loading in the frame the reader scrolls. SwiftUI runs a scroll observer only a few times
+    /// per frame, so one that also followed the content's height missed the scroll and the page came back at its top
+    /// (TAL-2706).
+    func testTheReadersPlaceIsKeptWhenTheFileGrowsInTheSameFrame() throws {
+        let file = GrowingFile()
+        let window = try hostWindow(GrowingFileView(file: file))
+        commitDisplay(of: window)
+        let scroll = try XCTUnwrap(window.firstView(ofType: UIScrollView.self))
+        file.height = 2000
+        RunLoop.current.run(until: Date())
+        scroll.setContentOffset(CGPoint(x: 0, y: 400), animated: false)
+        commitDisplay(of: window)
+        XCTAssertEqual(scroll.contentOffset.y, 400, "The file never scrolled")
+        XCTAssertEqual(file.place.y, 400, "The reader's place was lost")
+    }
+
     /// TAL-1540: a page the reader hid with its own button stays hidden as the Sidebar button closes and opens the column.
     /// Hiding the page gives the column its room back, so the first press closes it.
     func testSidebarPressesLeaveAHiddenCompanionPageHidden() async throws {
@@ -5122,5 +5138,26 @@ private final class DrawerDrag {
         XCTAssertTrue(HostedAccessibility.activate(close))
         let closed = await test.awaitCondition { self.sidebarIsHiddenFromVoiceOver && self.layout().items.isEmpty }
         XCTAssertTrue(closed, "The drawer did not close")
+    }
+}
+
+@MainActor
+@Observable
+private final class GrowingFile {
+    var height: CGFloat = 16
+    @ObservationIgnored var place = CGPoint.zero
+}
+
+/// Content that grows once more as its first growth lays out, as a file's lazy rows do.
+private struct GrowingFileView: View {
+    let file: GrowingFile
+    @State private var laterRows: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            Color.clear.frame(height: file.height + laterRows)
+                .onGeometryChange(for: Bool.self) { $0.size.height > 100 } action: { if $0 { laterRows = 1 } }
+        }
+        .keepsScrollOffset(Binding { file.place } set: { file.place = $0 })
     }
 }
