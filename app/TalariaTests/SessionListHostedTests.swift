@@ -2864,12 +2864,16 @@ extension RegularSplitHostedTests {
         return window
     }
 
-    /// Presses Companion Page and waits for the page to fade out, its controls with it.
+    /// Presses Companion Page and waits for the page to fade out, its controls with it, and for the sidebar column the
+    /// reader had open before the page took its room to come back on its own (TAL-2706).
     private func hideTheCompanionPage(in window: UIWindow, _ failure: String,
                                       file: StaticString = #filePath, line: UInt = #line) async throws {
         try await pressCompanionPageButton(in: window)
         let hidden = await awaitCondition { self.companionPage(in: window) == nil && !self.isBarButtonDrawn("Follow", in: window) }
         XCTAssertTrue(hidden, failure, file: file, line: line)
+        let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController), file: file, line: line)
+        let columnBack = await awaitCondition { split.displayMode == .oneBesideSecondary }
+        XCTAssertTrue(columnBack, "Hiding the page did not bring back the sidebar column", file: file, line: line)
     }
 
     /// The chat's bar is the one drawn, its Companion Page button reading whether the page shows, with the page's Follow
@@ -2899,16 +2903,9 @@ extension RegularSplitHostedTests {
         try requireArrangement()
         let window = try await openCompanionChat(["--ui-test-chat-companion"], size: HostedSize.duoInnerLandscape)
         let split = try await requireCompanionPageWithClosedSidebar(in: window)
-        func showsSidebar() -> Bool { split.displayMode == .oneBesideSecondary }
         window.endEditing(true)
 
-        func pressSidebar() async throws {
-            let button = await barButton("Sidebar", in: window) { window.bounds.contains($0) }
-            press(try XCTUnwrap(button, "The chat has no Sidebar button"))
-        }
-        try await pressSidebar()
-        let opened = await awaitCondition { showsSidebar() }
-        XCTAssertTrue(opened, "The Sidebar button did nothing beside the companion page")
+        try await pressSidebar(in: window, opens: true)
         let pageHid = await awaitCondition { self.companionPage(in: window) == nil }
         XCTAssertTrue(pageHid, "The sidebar column opened over the companion page")
         XCTAssertEqual(companionPageItem(in: window)?.isSelected, false, "The Companion Page button reads pressed")
@@ -2916,23 +2913,19 @@ extension RegularSplitHostedTests {
         try await pressCompanionPageButton(in: window)
         let shown = await companionTitle("Alpha.swift", in: window)
         XCTAssertNotNil(shown, "The Companion Page button did not bring the page back")
-        let closedForPage = await awaitCondition { !showsSidebar() }
+        let closedForPage = await awaitCondition { split.displayMode != .oneBesideSecondary }
         XCTAssertTrue(closedForPage, "The page came back without its room")
 
+        // Bringing the page back closed the column by the reader's choice, so hiding the page leaves it closed.
         try await pressCompanionPageButton(in: window)
         _ = await awaitCondition { self.companionPage(in: window) == nil }
-        for opens in [!showsSidebar(), showsSidebar()] {
-            try await pressSidebar()
-            let toggled = await awaitCondition { showsSidebar() == opens }
-            XCTAssertTrue(toggled, "After hiding the page the Sidebar button did not \(opens ? "open" : "close") the column")
-        }
+        for opens in [true, false] { try await pressSidebar(in: window, opens: opens) }
     }
 
     /// TAL-1540: the first Sidebar press suspends the page and the second brings it back as the reader left it, Changes
     /// on, the chat fitting its pane and keeping the reader's draft each time.
     func testTheSecondSidebarPressBringsBackTheSuspendedCompanionPage() async throws {
         let (window, split) = try await openChatBesideCompanionPage()
-        func showsSidebar() -> Bool { split.displayMode == .oneBesideSecondary }
         // The reader's draft survives both presses.
         let draft = "Keep this draft"
         try await typeIntoComposer(draft, in: window)
@@ -2944,10 +2937,9 @@ extension RegularSplitHostedTests {
         attachHostedScreenshot(window, name: "duo-companion-beside-chat")
         for opens in [true, false] {
             let moment = opens ? "opening the column" : "closing the column"
-            try await pressSidebar(in: window)
-            let settled = await awaitCondition { showsSidebar() == opens && (self.companionPage(in: window) == nil) == opens }
-            XCTAssertTrue(settled, "\(moment.capitalized) left the sidebar \(showsSidebar() ? "shown" : "hidden") and the page "
-                          + "\(companionPage(in: window) == nil ? "hidden" : "shown")")
+            try await pressSidebar(in: window, opens: opens)
+            let settled = await awaitCondition { (self.companionPage(in: window) == nil) == opens }
+            XCTAssertTrue(settled, "\(moment.capitalized) left the page \(opens ? "shown" : "hidden")")
             XCTAssertEqual(companionPageItem(in: window)?.isSelected, !opens, "After \(moment) the Companion Page button misreads")
             if !opens {
                 let keptChanges = await awaitCondition { self.detailBarItem("Changes", in: window)?.isSelected == true }
@@ -2966,7 +2958,6 @@ extension RegularSplitHostedTests {
         try requireArrangement()
         let window = try await openCompanionChat([UITestFixtureEnvironment.companionFocusArgument], size: HostedSize.duoInnerLandscape,
                                                  writes: false)
-        let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
         let gamma = await companionTitle("Gamma.swift", in: window)
         XCTAssertNotNil(gamma, "The companion page never showed")
         var file: UIScrollView?
@@ -2978,11 +2969,7 @@ extension RegularSplitHostedTests {
         let reading = try XCTUnwrap(file).contentOffset.y + 400
         file?.setContentOffset(CGPoint(x: 0, y: reading), animated: false)
         settle(window: window)
-        for opens in [true, false] {
-            try await pressSidebar(in: window)
-            let toggled = await awaitCondition { (split.displayMode == .oneBesideSecondary) == opens }
-            XCTAssertTrue(toggled, "The Sidebar button did not \(opens ? "open" : "close") the column")
-        }
+        for opens in [true, false] { try await pressSidebar(in: window, opens: opens) }
         let kept = await awaitCondition {
             abs((self.companionPageScrollView(in: window)?.contentOffset.y ?? 0) - reading) < 1
         }
@@ -2990,17 +2977,15 @@ extension RegularSplitHostedTests {
                       + "not the reader's \(reading)")
     }
 
-    /// TAL-1540: a page the reader hid with its own button stays hidden as the Sidebar button opens and closes the column.
+    /// TAL-1540: a page the reader hid with its own button stays hidden as the Sidebar button closes and opens the column.
+    /// Hiding the page gives the column its room back, so the first press closes it.
     func testSidebarPressesLeaveAHiddenCompanionPageHidden() async throws {
-        let (window, split) = try await openChatBesideCompanionPage()
-        try await pressCompanionPageButton(in: window)
-        let hidden = await awaitCondition { self.companionPage(in: window) == nil }
-        XCTAssertTrue(hidden, "The Companion Page button did not hide the page")
-        for opens in [true, false] {
-            try await pressSidebar(in: window)
-            let toggled = await awaitCondition { (split.displayMode == .oneBesideSecondary) == opens }
-            XCTAssertTrue(toggled, "Beside a hidden page the Sidebar button did not \(opens ? "open" : "close") the column")
-            settle(0.5)
+        let (window, _) = try await openChatBesideCompanionPage()
+        try await hideTheCompanionPage(in: window, "The Companion Page button did not hide the page")
+        for opens in [false, true] {
+            try await pressSidebar(in: window, opens: opens)
+            // A page the column brings back is on screen on the turn before the column moves.
+            commitDisplay(of: window)
             XCTAssertNil(companionPage(in: window), "A Sidebar press brought back the page the reader hid")
         }
     }
@@ -3040,9 +3025,16 @@ extension RegularSplitHostedTests {
         return (window, split)
     }
 
-    private func pressSidebar(in window: UIWindow) async throws {
+    /// Presses Sidebar with the column on the other side, then waits for it to move. A column already where the press
+    /// should take it would pass that wait on the state from before the press (TAL-2706).
+    private func pressSidebar(in window: UIWindow, opens: Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController), file: file, line: line)
+        let ready = await awaitCondition { (split.displayMode == .oneBesideSecondary) != opens }
+        XCTAssertTrue(ready, "The column was already \(opens ? "open" : "closed") before the Sidebar press", file: file, line: line)
         let button = await barButton("Sidebar", in: window) { window.bounds.contains($0) }
-        press(try XCTUnwrap(button, "The chat has no Sidebar button"))
+        press(try XCTUnwrap(button, "The chat has no Sidebar button", file: file, line: line))
+        let moved = await awaitCondition { (split.displayMode == .oneBesideSecondary) == opens }
+        XCTAssertTrue(moved, "The Sidebar button did not \(opens ? "open" : "close") the column", file: file, line: line)
     }
 
     /// The press `opening` or closing the column beside the page, sampled frame by frame in a window that animates; a
@@ -3053,8 +3045,8 @@ extension RegularSplitHostedTests {
         XCTAssertTrue(loaded, "The page shows no file")
         let pageWidth = try XCTUnwrap(companionPageScrollView(in: window)).bounds.width
         if !opening {
-            try await pressSidebar(in: window)
-            let opened = await awaitCondition { split.displayMode == .oneBesideSecondary && self.companionPage(in: window) == nil }
+            try await pressSidebar(in: window, opens: true)
+            let opened = await awaitCondition { self.companionPage(in: window) == nil }
             XCTAssertTrue(opened, "The column did not open in the page's room")
             _ = await awaitQuiet { self.transcriptScrollView(in: window)?.bounds.width }
         }
@@ -3206,13 +3198,7 @@ extension RegularSplitHostedTests {
         try requireArrangement()
         let window = try await openCompanionChat(["--ui-test-chat-companion"], size: HostedSize.duoInnerLandscape, writes: false)
         let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
-        func pressSidebar() async throws {
-            let button = await barButton("Sidebar", in: window) { window.bounds.contains($0) }
-            press(try XCTUnwrap(button, "The chat has no Sidebar button"))
-        }
-        try await pressSidebar()
-        let columnHidden = await awaitCondition { split.displayMode == .secondaryOnly }
-        XCTAssertTrue(columnHidden, "The Sidebar button did not hide the column")
+        try await pressSidebar(in: window, opens: false)
 
         // The page inserts while the chat still holds the split's full-width target; no frame may draw it clipped.
         var samples = 0
@@ -3233,9 +3219,9 @@ extension RegularSplitHostedTests {
         try await assertTheChatLiesInsideItsPane(in: window, split: split, paneMaxX: page.minX, "beside the page")
         attachHostedScreenshot(window, name: "duo-inner-landscape-companion-chat-in-pane")
 
-        try await pressSidebar()
-        let columnShown = await awaitCondition { split.displayMode == .oneBesideSecondary && self.companionPage(in: window) == nil }
-        XCTAssertTrue(columnShown, "The Sidebar button did not open the column in the page's room")
+        try await pressSidebar(in: window, opens: true)
+        let pageHidden = await awaitCondition { self.companionPage(in: window) == nil }
+        XCTAssertTrue(pageHidden, "The column opened without hiding the page")
         try await assertTheChatLiesInsideItsPane(in: window, split: split, paneMaxX: window.bounds.maxX, "with the column shown")
     }
 
