@@ -12,6 +12,7 @@ it. Narrowing is structural for test code and reviewed for production code:
 - Production code narrows only through a rule in app/ci/test-ownership.json: its files, every first-order consumer a
   reviewer checked, and the tests that cover them. A rule whose files gained an unlisted reference or a foreign extension,
   or whose tests are gone, is stale and widens.
+- Shared contract fixtures select their reader classes in each routed target. An unresolved reader widens that target.
 - An unlabelled PR that would select the full hosted target runs its changed hosted methods once.
 - Anything else, and anything the scanner cannot read, runs the affected target in full: the hosted target for the App,
   its extensions, resources and project; both targets for TalariaKit sources, the package manifest and shared CI.
@@ -567,6 +568,14 @@ def code_changes(before, after):
 
 # ----------------------------------------------------------------------------------------------------------------- Plan
 
+def fixture_references(text):
+    """Root fixture filenames and source lines, shared with the suite routing check."""
+    for match in re.finditer(r"contracts/fixtures/([\w.-]+\.json)|"
+                             r"""['"]contracts['"]\s*/\s*['"]fixtures['"]\s*/\s*['"]([\w.-]+\.json)['"]|"""
+                             r'\b(?:sharedContractFixture|fixture)\(\s*"([\w.-]+)"\s*\)', text):
+        yield match[1] or match[2] or f"{match[3]}.json", text.count("\n", 0, match.start()) + 1
+
+
 class Lane:
     def __init__(self, target):
         self.target, self.full, self.identifiers, self.reasons = target, False, set(), []
@@ -753,6 +762,38 @@ class Planner:
             lane.add(found, f"{path}: {len(found)} test identifier(s) reach its changed declarations{via}.")
             lane.written |= universe.written
 
+    def fixtures(self, target, names):
+        """A fixture can reach multiple classes, including through extensions and inherited tests."""
+        lane = self.lanes[target]
+        if not names or lane.full:
+            return
+        universe = self.universe(target)
+        if isinstance(universe, Uncertain):
+            lane.widen(f"Contract fixtures: {universe}.")
+            return
+        stems = {name.removesuffix(".json") for name in names}
+        resolved, readers = set(), set()
+        for path, text in self.tree.read(self.members[target]).items():
+            if text is None:
+                lane.widen(f"Cannot read fixture references in {path}.")
+                return
+            if not any(stem in text for stem in stems):
+                continue
+            for name, number in fixture_references(clean(text, strings=True)):
+                if name not in names:
+                    continue
+                chain = locate(universe.files[path], number)
+                found = universe.whole({universe.test_class_of(chain[0])}) if chain else set()
+                if not found:
+                    lane.widen(f"{name}: cannot identify the test class at {path}:{number}.")
+                    return
+                resolved.add(name)
+                readers.update(found)
+        if names - resolved:
+            lane.widen(f"No test class found for {', '.join(sorted(names - resolved))}.")
+        else:
+            lane.add(readers, f"Test classes reading {', '.join(sorted(names))}.")
+
     def other_file(self, path, deleted):
         readers = (self.ownership or {}).get("readers", {})
         reader = next((reader for prefix, reader in sorted(readers.items()) if path.startswith(prefix)), None)
@@ -787,7 +828,8 @@ def plan(paths, base, head, tree, suites, path_suites, deleted=frozenset(), *, u
     (None: the working tree), `tree` the tested tree, `suites` the selected suites and `path_suites` the router's
     per-path classification."""
     planner = Planner(base, head, tree)
-    app_paths = sorted(path for path in paths if "app" in path_suites(path))
+    fixtures = {path: path_suites(path) for path in paths if re.fullmatch(r"contracts/fixtures/[^/]+\.json", path)}
+    app_paths = sorted(path for path in paths if path not in fixtures and "app" in path_suites(path))
     swift = [path for path in app_paths if path.endswith(".swift")]
     try:
         before, after = {}, {}
@@ -820,6 +862,8 @@ def plan(paths, base, head, tree, suites, path_suites, deleted=frozenset(), *, u
             for target in widened(path):
                 planner.lanes[target].widen(f"{path}: {error}.")
     lanes = planner.lanes
+    for target, suite in ((PACKAGE, "contracts"), (HOSTED, "app")):
+        planner.fixtures(target, {path.rsplit("/", 1)[1] for path, selected in fixtures.items() if suite in selected})
     if "contracts" in suites and not lanes[PACKAGE].full:
         lanes[PACKAGE].add(set(CONTRACT_PROOF), "The contracts suite is selected: the live Web contract proof runs.")
     return {"version": 1, "base": base, "head": head or "working tree",
