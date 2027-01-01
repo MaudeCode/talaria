@@ -374,8 +374,10 @@ class TestIOSRunnerTest < Minitest::Test
     shard = jobs.fetch("app-test")
     # One to four simulator jobs share the one build, each running the classes "App build started" planned for it;
     # every shard runs to the end. A full run keeps the full-suite names; an explicit lane's are its own (TAL-2390).
-    assert_equal({ "fail-fast" => false, "matrix" => { "include" => "${{ fromJSON(needs.build-started.outputs.shards) }}" } },
-                 shard["strategy"])
+    # Someone waits for a pull request, so it keeps every shard at once (256 is GitHub's largest matrix). Any other run
+    # leaves macOS slots for pull requests (TAL-3641).
+    assert_equal({ "fail-fast" => false, "max-parallel" => "${{ github.event_name == 'pull_request' && 256 || 2 }}",
+                   "matrix" => { "include" => "${{ fromJSON(needs.build-started.outputs.shards) }}" } }, shard["strategy"])
     # The repeat shard runs a pull request's added and changed tests under its own name (TAL-2402), and so does the
     # native Duo shard (TAL-1456).
     assert_equal("${{ matrix.duo && 'App native Duo tests' || format('{0} {1}', inputs.hosted_lane == 'explicit' && 'App selected hosted tests' || 'App hosted tests', matrix.shard) }}",
