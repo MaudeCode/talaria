@@ -4,25 +4,30 @@ scripts/changed-components.py owns the diff and calls `plan()`. Each lane comes 
 (sorted target-qualified identifiers, `Target/Class` or `Target/Class/testMethod`) or `empty`, with the reasons that chose
 it. Narrowing is structural for test code and reviewed for production code:
 
-- A changed line inside one test method selects that method in its class and every subclass. A change anywhere else in a
-  test class (setUp, helpers, stored properties, its header) selects the whole class and its subclasses. A change in test
-  support selects every test that reaches the changed declaration by name, transitively through other declarations. A
-  declaration that runs without its name being written (init, body, overrides, members of a type with conformances)
-  reaches every user of its type as well. Comment and whitespace lines change nothing.
+- A changed line inside one test method selects that method in its class and every subclass. A changed helper, nested type
+  or stored property of a test class selects the tests of the class and its subclasses that name it, through other members
+  too. setUp, an override, the class header and anything else XCTest or the runtime runs without a name select the whole
+  class and its subclasses. A change in test support selects every test that reaches the changed declaration by name,
+  transitively through other declarations. A declaration that runs without its name being written (init, body, overrides,
+  members of a type with conformances) reaches every user of its type as well. Comment and whitespace lines change nothing.
 - Production code narrows only through a rule in app/ci/test-ownership.json: its files, every first-order consumer a
   reviewer checked, and the tests that cover them. A rule whose files gained an unlisted reference or a foreign extension,
   or whose tests are gone, is stale and widens.
+- A TalariaKit source without a rule runs the package tests in full, and the hosted tests only when something outside the
+  package names what it declares, members included, or when the scanner cannot list that (an extension of another
+  file's type).
 - A shared contract fixture selects the tests that read it in each routed target: a test method directly, a private helper
   through its file. Any other reader in a test class selects that class, and an unresolved reader widens the target.
 - An unlabelled PR that would select the full hosted target runs its changed hosted methods once.
 - Anything else, and anything the scanner cannot read, runs the affected target in full: the hosted target for the App,
-  its extensions, resources and project; both targets for TalariaKit sources, the package manifest and shared CI.
+  its extensions, resources and project; both targets for the package manifest and shared CI.
 
 Identifiers come from the tested tree, so a deleted or renamed test never runs under its old name.
 """
 
 from dataclasses import dataclass, field
 import difflib
+import functools
 import json
 import os
 import re
@@ -35,7 +40,8 @@ PACKAGE_DIR = f"{PACKAGE_TESTS}TalariaKitTests/"
 HOSTED_DIR = "app/TalariaTests/"
 PROJECT = "app/Talaria.xcodeproj/project.pbxproj"
 OWNERSHIP = "app/ci/test-ownership.json"
-PRODUCTION_DIRS = ("app/Talaria/", "app/TalariaKit/Sources/", "app/TalariaLiveActivityWidget/", "app/TalariaShareExtension/")
+KIT = "app/TalariaKit/Sources/"
+PRODUCTION_DIRS = ("app/Talaria/", KIT, "app/TalariaLiveActivityWidget/", "app/TalariaShareExtension/")
 # The App's contract proof (app-package-tests): the decoding test of Web's recorded responses, the fixture decode table
 # (TAL-2997) and SharedContractTests beside them. A selected contract_decode suite runs them whatever else the package
 # lane holds, unless only package tests selected it (TAL-3644): then they run when no other test reaches the change.
@@ -49,7 +55,9 @@ DECL = re.compile(r"\b(class|struct|enum|actor|protocol|extension|func|init|dein
 TYPES = {"class", "struct", "enum", "actor", "protocol", "extension"}
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 EMPTY_PARAMS = re.compile(r"\s*\(\s*\)")
-TOP_LEVEL_VALUE = re.compile(r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:\w+\s+)*?(?:let|var|func|typealias)\s+([A-Za-z_]\w*)")
+TOP_LEVEL_VALUE = re.compile(r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:\w+(?:\(\w+\))?\s+)*?(?:let|var|func|typealias|case)\s+([A-Za-z_]\w*)")
+DECLARES = re.compile(r"^\s*[@#]|\b(?:let|var|func|typealias|init|subscript|case|operator|import)\b")
+SETTER = re.compile(r"\b\w+\(set\)")  # `private(set)` hides the setter, not the name.
 
 
 class Uncertain(Exception):
@@ -127,6 +135,10 @@ def clean(text, strings=False):
     return "".join(out)
 
 
+def modifiers(prefix):
+    return set(IDENT.findall(SETTER.sub("", prefix)))
+
+
 @dataclass(eq=False)
 class Decl:
     kind: str
@@ -148,7 +160,7 @@ class Decl:
 
     @property
     def modifiers(self):
-        return set(IDENT.findall(self.prefix))
+        return modifiers(self.prefix)
 
     @property
     def refs(self):
@@ -230,15 +242,111 @@ def scan(text, path=""):
     return declare(0, len(code), None), lines
 
 
+PRIVATE = {"private", "fileprivate"}
+
+
+@dataclass
+class Member:
+    """What a class member or a file-scope value declares. Without a name, its code could run unnamed."""
+    name: str | None
+    hidden: bool  # Only its own file can name it.
+    start: int
+    end: int
+    refs: set
+    decl: Decl | None = None
+
+
+def values(lines, numbers, skipped):
+    """The declarations without braces among these lines, such as stored properties. `skipped` lines belong to a
+    declaration `scan` found. Code no single name covers becomes a Member without one."""
+    found, current, depth = [], None, 0
+    for number in numbers:
+        line = lines[number - 1]
+        if number in skipped:
+            current, depth = None, 0
+            continue
+        if not line.strip():
+            continue
+        if depth <= 0 and (current is None or DECLARES.search(line)):
+            value = TOP_LEVEL_VALUE.match(line)
+            current = Member(value and value.group(1), bool(value and PRIVATE & modifiers(line[:value.start(1)])), number, number, set())
+            depth = 0
+            found.append(current)
+        for ch in line:
+            depth += (ch in "([{") - (ch in ")]}")
+            if ch == "," and depth == 0:  # `let a = 1, b = 2` declares more than the pattern reads.
+                current.name = None
+        current.end = number
+        current.refs.update(IDENT.findall(line))
+    return found
+
+
+def members(decl, lines):
+    """Everything a test class's body or extension holds, its header and closing line included."""
+    def tokens(start, end):
+        return {name for line in lines[start - 1:end] for name in IDENT.findall(line)}
+
+    opened = decl.start
+    while "{" not in lines[opened - 1]:
+        opened += 1
+    found = [Member(None, False, decl.start, opened, tokens(decl.start, opened)),
+             Member(None, False, decl.end, decl.end, tokens(decl.end, decl.end))]
+    for child in decl.children:  # XCTest or the runtime can run an override or an Objective-C member by itself.
+        named = plain(child) and not {"override", "objc", "dynamic"} & child.modifiers
+        found.append(Member(child.name if named else None, bool(PRIVATE & child.modifiers), child.start, child.end,
+                            tokens(child.start, child.end), child))
+    inside = {number for child in decl.children for number in range(child.start, child.end + 1)}
+    return found + values(lines, range(opened + 1, decl.end), inside)
+
+
+def exposed(texts):
+    """(the names other files can write for what these files declare, why that is not all of it or None)."""
+    scans = {path: scan(text, path) for path, text in texts.items()}
+    own = {decl.name for decls, _ in scans.values() for decl in decls if decl.kind != "extension"}
+    names = set()
+    for path, (decls, lines) in scans.items():
+        for decl in decls:
+            if PRIVATE & decl.modifiers:
+                continue
+            if "objc" in decl.modifiers:
+                return names, f"{path} gives {decl.name} an Objective-C name"
+            if decl.kind != "extension":
+                names.add(decl.name)
+            elif decl.name.split(".")[0] not in own:
+                return names, f"{path} extends {decl.name}, so callers reach it without naming what it declares"
+        inside = {number for decl in decls for number in range(decl.start, decl.end + 1)}
+        for value in values(lines, range(1, len(lines) + 1), inside):
+            if value.name is None and not re.match(r"\s*(?:(?:@preconcurrency\s+|public\s+|internal\s+)*import\s|#)", lines[value.start - 1]):
+                return names, f"{path}:{value.start} declares something the scanner cannot name"
+            if value.name is not None and not value.hidden:
+                names.add(value.name)
+    return names, None
+
+
+@functools.cache  # Every changed TalariaKit source compares with all the others.
+def inner_names(text, path):
+    """The names a file's types give their members. Other files write those without the type: `outcome.didStart`."""
+    decls, lines = scan(text, path)
+    names, pending = set(), [decl for decl in decls if decl.is_type]
+    while pending:
+        decl = pending.pop()
+        if PRIVATE & decl.modifiers:
+            continue
+        for each in members(decl, lines)[2:]:  # After the header and the closing line.
+            if each.hidden:
+                continue
+            name = each.decl.name if each.decl else each.name
+            names |= {name} if name else each.refs - {"case", "let", "var"}
+        pending += [child for child in decl.children if child.is_type]
+    return names
+
+
 # ----------------------------------------------------------------------------------------------------------- Universe
 
 def walk(decls):
     for decl in decls:
         yield decl
         yield from walk(decl.children)
-
-
-PRIVATE = {"private", "fileprivate"}
 
 
 def is_test_method(decl):
@@ -281,9 +389,10 @@ class Universe:
             self.files[path], self.lines[path] = scan(text, path)
         self.units = [decl for decls in self.files.values() for decl in walk(decls)]
         self.trail = set()
-        self.scanned = {}  # Name set -> (tests, trail it added): see reached().
+        self.scanned = {}  # A scan's arguments -> (tests, trail it added): see once().
         self.written = set()  # Hosted methods whose own lines changed.
         self.declared = {decl.name for decl in self.units if decl.parent is None}  # What the tested revision still has.
+        self.parts = {}  # A test class's body or extension -> its members().
         self.superclass = {}
         for decl in self.units:
             if decl.kind == "class" and decl.inherits:
@@ -367,10 +476,12 @@ class Universe:
         """`reach`, scanned once per distinct name set: every changed line of one declaration seeds the same names, and
         a diff of hundreds of lines repeated the whole-universe fixpoint for each (TAL-2473). A repeat replays the trail
         the scan added, since the caller resets `trail` for each file it explains."""
-        key = frozenset(names)
+        return self.once(self.reach, frozenset(names))
+
+    def once(self, scanner, *key):
         if key not in self.scanned:
             trail, self.trail = self.trail, set()
-            self.scanned[key] = (self.reach(key), self.trail)
+            self.scanned[key] = (scanner(*key), self.trail)
             self.trail = trail
         found, added = self.scanned[key]
         self.trail |= added
@@ -380,6 +491,65 @@ class Universe:
         """Every test that a file's declarations hold or reach."""
         names = {decl.name for decl in decls}
         return self.reached(names) | self.whole(names)
+
+    def parts_of(self, top, lines):
+        if top not in self.parts:
+            self.parts[top] = members(top, lines)
+        return self.parts[top]
+
+    def every_test(self, cls):
+        return self.whole({cls}) | self.reached({cls})
+
+    def member_reach(self, cls, member, path):
+        """The tests a changed member of a test class reaches: those of the class and its subclasses that name it, through
+        other members too. `path` is the file that alone can name a private member, or None. The whole class runs once a
+        member without a name is reached, and when nothing names the member."""
+        lineage = self.lineage(cls)
+        tops = [unit for unit in self.units if unit.parent is None and unit.name.split(".")[0] in lineage]
+        for top in tops:
+            conforms = top.inherits[1:] if top.kind == "class" else top.inherits
+            if top.name not in lineage or set(conforms) - {"Sendable", "@unchecked Sendable"}:
+                return self.every_test(cls)  # A witness runs without its name.
+        remaining = [(top, each) for top in tops for each in self.parts_of(top, self.lines[top.path])]
+        declared = any(each.name == member for _, each in remaining)
+        names, result, pending = {member: path}, set(), True
+        while pending:
+            pending, rest = False, []
+            for top, each in remaining:
+                if not any(name in each.refs and only in (None, top.path) for name, only in names.items() if name != each.name):
+                    rest.append((top, each))
+                elif each.decl is not None and self.is_test(each.decl):
+                    result |= self.method(top.name, each.name)
+                elif each.name is None:
+                    return self.every_test(cls)
+                else:
+                    only = top.path if each.hidden else None
+                    names[each.name] = only if names.get(each.name, only) == only else None
+                    pending = True
+            remaining = rest
+        if not result and declared:
+            return self.every_test(cls)
+        for unit in self.units:  # Other code writes the class's name to reach a member.
+            if unit.refs & lineage and self.test_class_of(unit) not in lineage and \
+                    any(only in (None, unit.path) for only in names.values()):
+                result |= self.method(unit.parent.name, unit.name) if self.is_test(unit) else \
+                    self.reached({unit.name} if unit.is_type else runs_as(unit))
+        self.trail |= set(names) - {member}
+        return result
+
+    def class_reach(self, top, lines, touched):
+        """The tests reached by the members of a test class's body or extension that `touched` accepts."""
+        result = set()
+        for each in self.parts_of(top, lines):
+            if not touched(each):
+                continue
+            if each.decl is not None and self.is_test(each.decl):
+                result |= self.method(top.name, each.name)
+            elif each.name is None:
+                result |= self.every_test(top.name)
+            else:
+                result |= self.once(self.member_reach, top.name, each.name, top.path if each.hidden else None)
+        return result
 
     def private_reach(self, decls, lines, chain):
         """The tests a changed private or fileprivate declaration reaches. Only its own file can name it, so follow the
@@ -428,7 +598,11 @@ class Universe:
             if cls and self.is_test(unit):
                 result |= self.method(cls, unit.name)
             elif cls:
-                result |= self.whole({cls})
+                top = unit
+                while top.parent is not None:
+                    top = top.parent
+                result |= self.class_reach(top, lines, lambda each: each.refs & names if unit is top else
+                                           each.start <= unit.start and unit.end <= each.end)
             else:
                 result |= self.reached({unit.name} if unit.is_type else runs_as(unit))
         return result
@@ -451,10 +625,10 @@ class Universe:
                     result |= self.declares(decls)
                 continue
             top, deepest = chain[0], chain[-1]
-            if any(PRIVATE & decl.modifiers for decl in chain):
+            cls = top.name if top.is_type and top.name in self.test_classes else None
+            if cls is None and any(PRIVATE & decl.modifiers for decl in chain):
                 result |= self.private_reach(decls, lines, chain)
                 continue
-            cls = top.name if top.is_type and top.name in self.test_classes else None
             if cls is None and top.kind in ("class", "extension") and top.name.endswith(("Tests", "TestCase")) and \
                     top.name in self.superclass:  # Present at the tested revision, under a base this target lacks.
                 raise Uncertain(f"cannot tell whether {top.name} is a test class: its superclass is outside {self.target}")
@@ -463,9 +637,7 @@ class Universe:
                     self.written |= self.method(cls, deepest.name)
                 result |= self.method(cls, deepest.name) | self.reached({deepest.name})
             elif cls:
-                member = chain[1] if len(chain) > 1 else None
-                names = {cls} if member is None or implicit(member) else {cls, member.name}
-                result |= self.whole({cls}) | self.reached(names)
+                result |= self.class_reach(top, lines, lambda each: each.start <= number <= each.end)
             else:
                 owner = deepest if deepest.is_type else (deepest.parent or deepest)
                 if any(name.startswith("XCTest") and name != "XCTestCase" for name in owner.inherits):  # XCTestObservation
@@ -701,6 +873,7 @@ class Planner:
             self.ownership = None
         self.rules = {path: rule for rule in (self.ownership or {}).get("rules", []) for path in rule["paths"]}
         self.problems = {}
+        self.identifiers = {}  # Production path -> every identifier its code writes.
         self.universes = {}
         project = tree.read([PROJECT])[PROJECT]
         try:
@@ -742,13 +915,10 @@ class Planner:
         texts = self.tree.read(sorted(paths))
         if paths & deleted or any(text is None for text in texts.values()):
             return "one of its files is deleted or missing"
-        declared = [decl for path, text in texts.items() for decl in scan(text, path)[0]]
-        own = {decl.name for decl in declared if decl.kind != "extension"}
-        names = {decl.name for decl in declared if decl.kind != "extension" and not {"private", "fileprivate"} & decl.modifiers}
-        for decl in declared:
-            if decl.kind == "extension" and decl.name not in own and not {"private", "fileprivate"} & decl.modifiers:
-                return f"{decl.path} extends {decl.name}, so callers reach it without naming the rule's types"
-        listed = {}
+        names, problem = exposed(texts)
+        if problem:
+            return problem
+        listed, chosen = {}, set(rule["tests"])
         for identifier in rule["tests"]:
             target, cls, *method = identifier.split("/")
             universe = self.universe(target) if target in TARGETS else None
@@ -762,14 +932,50 @@ class Planner:
             if not isinstance(universe, Universe):
                 return str(universe)
             for decl in universe.units:
-                if decl.parent is None and decl.tokens & names and decl.path not in allowed and \
-                        decl.name not in listed.get(target, set()):
+                if decl.parent is not None or not decl.tokens & names or decl.path in allowed:
+                    continue
+                if decl.name not in listed.get(target, set()):
                     return f"{decl.name} in {decl.path} reaches it but is not a listed test or consumer"
-        sources = [path for path in self.tree.swift(PRODUCTION_DIRS) if path not in allowed]
-        for path, text in self.tree.read(sources).items():
-            if text is not None and names & set(IDENT.findall(clean(text))):
-                return f"{path} reaches it but is not a listed consumer"
-        return None
+                if f"{target}/{decl.name}" not in chosen:  # Listed by method: each method that reaches it must be.
+                    reached = universe.class_reach(decl, universe.lines[decl.path], lambda each: each.refs & names)
+                    missing = sorted(reached - chosen)
+                    if missing:
+                        return f"{missing[0]} reaches it but is not a listed test"
+        outside = [path for path in self.tree.swift(PRODUCTION_DIRS) if path not in allowed]
+        return next((f"{path} reaches it but is not a listed consumer" for path in self.naming(outside, names)), None)
+
+    def naming(self, paths, names):
+        """The paths whose code writes one of these names, in order."""
+        texts = self.tree.read(paths)  # One read for all of them: each read starts a git process.
+        for path in paths:
+            if path not in self.identifiers:
+                self.identifiers[path] = set(IDENT.findall(clean(texts[path] or "")))
+            if names & self.identifiers[path]:
+                yield path
+
+    def package_only(self, sides):
+        """Whether nothing outside TalariaKit names what either side of a changed source declares. A member counts while
+        no other TalariaKit file declares its name: `id` or `error` says nothing about this file. A hosted test can still
+        run the source through the package's own callers: the package tests, which run in full, own that behavior."""
+        sides = [(path, text) for path, text in sides if text is not None]
+        try:
+            exposures = [exposed({path: text}) for path, text in sides]
+            inner = set().union(*(inner_names(text, path) for path, text in sides))
+            hosted = self.hosted_members
+            if isinstance(hosted, Uncertain) or any(problem for _, problem in exposures):
+                return False
+            names = set().union(*(names for names, _ in exposures))
+            outside = [path for path in self.tree.paths if path.endswith(".swift") and
+                       (path in hosted or not path.startswith((KIT, PACKAGE_TESTS)))]
+            if any(self.naming(outside, names)):
+                return False
+            changed = {path for path, _ in sides}
+            others = self.tree.read([path for path in self.tree.swift((KIT,)) if path not in changed])
+            for path, text in others.items():
+                inner -= inner_names(text, path)
+            return not any(self.naming(outside, inner))
+        except Uncertain:
+            return False
 
     def test_file(self, path, sides):
         """`sides` pairs each side's text with its changed code lines; their names resolve at the tested tree."""
@@ -824,7 +1030,7 @@ class Planner:
         else:
             lane.add(readers, f"Tests reading {', '.join(sorted(names))}.")
 
-    def other_file(self, path, deleted):
+    def other_file(self, path, deleted, sides=()):
         readers = (self.ownership or {}).get("readers", {})
         reader = next((reader for prefix, reader in sorted(readers.items()) if path.startswith(prefix)), None)
         if reader is not None:
@@ -849,6 +1055,10 @@ class Planner:
             reason = f"{path}: {OWNERSHIP} is missing or unreadable."
         else:
             reason = f"{path}: no reviewed rule bounds its consumers."
+        if path.startswith(KIT) and path.endswith(".swift") and self.package_only([(path, text) for text in sides]):
+            self.lanes[PACKAGE].widen(reason)
+            self.lanes[HOSTED].reasons.append(f"{path}: nothing outside TalariaKit names what it declares.")
+            return
         for target in widened(path):
             self.lanes[target].widen(reason)
 
@@ -888,7 +1098,7 @@ def plan(paths, base, head, tree, suites, path_suites, deleted=frozenset(), *, u
             elif path.startswith((PACKAGE_DIR, HOSTED_DIR)):
                 planner.test_file(path, ((before[path], old_numbers), (after[path], new_numbers)))
             else:
-                planner.other_file(path, set(deleted))
+                planner.other_file(path, set(deleted), (before[path], after[path]))
         except Uncertain as error:
             for target in widened(path):
                 planner.lanes[target].widen(f"{path}: {error}.")

@@ -213,14 +213,23 @@ TalariaKit's package tests and the simulator-hosted `TalariaTests`, comes out
 full, as explicit `Target/Class` or `Target/Class/testMethod` identifiers, or
 empty, with the reasons:
 
-- A change inside one test method runs that method; a change elsewhere in a test
-  class (setup, helpers, properties) runs the class and its subclasses.
+- A change inside one test method runs that method. A changed helper or stored
+  property of a test class runs the tests that use it, in the class and its
+  subclasses. `setUp`, `tearDown`, overrides and the class header run the whole
+  class and its subclasses.
 - A change in test support runs every test that reaches the changed declaration,
   through other helpers too; the reasons name the helpers it went through.
-- Production code narrows only through a reviewed rule in
-  `ci/test-ownership.json`. Anything else runs the affected target in full: App,
-  extension, project and resource changes the hosted target; TalariaKit sources,
-  the package manifest and shared CI both. Comments and whitespace run nothing.
+- Production code narrows through a reviewed rule in `ci/test-ownership.json`. A
+  rule that lists single methods goes stale, and widens, once another method of
+  the class reaches its files.
+- A TalariaKit source without a rule always runs the package tests. It runs the
+  hosted tests only when code outside the package names what it declares, or when
+  the planner cannot tell (an extension of a type from another file). A member
+  counts unless another TalariaKit file declares the same name. A hosted test
+  that reaches the source only through other TalariaKit code does not run.
+- Anything else runs the affected target in full: App, extension, project and
+  resource changes the hosted target; the package manifest and shared CI both.
+  Comments and whitespace run nothing.
 
 `--dry-run` prints the plan and the hosted shard layout CI would use without
 running anything. Locally the hosted lane runs on one simulator lease. For

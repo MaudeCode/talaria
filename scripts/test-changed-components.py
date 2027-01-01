@@ -604,7 +604,8 @@ final class MathTests: XCTestCase {
 }
 """,
     "app/TalariaKit/Sources/TalariaKit/Unmapped.swift": "struct Unmapped {}\n",
-    "app/Talaria/View.swift": "struct View {}\n",
+    "app/TalariaKit/Sources/TalariaKit/Internal.swift": "struct Internal {\n    let value = 1\n}\n",
+    "app/Talaria/View.swift": "struct View {}\nlet shown = Unmapped.self\n",
     "app/ci/test-ownership.json": json.dumps({"version": 1, "readers": {}, "rules": [{
         "name": "formatter", "paths": ["app/TalariaKit/Sources/TalariaKit/Formatter.swift"],
         "consumers": ["app/TalariaKit/Sources/TalariaKit/Consumer.swift"],
@@ -1546,8 +1547,34 @@ class AppPlanTests(unittest.TestCase):
             ("a reviewed production rule runs its tests in both targets, qualified by target",
              [("app/TalariaKit/Sources/TalariaKit/Formatter.swift", '"x"', '"x" + ""')],
              {"TalariaKitTests": ("explicit", ["TalariaKitTests/MathTests"]), "TalariaTests": ("explicit", ["TalariaTests/MathTests"])}),
-            ("an unmapped TalariaKit source runs both targets",
+            ("an unmapped TalariaKit source the App names runs both targets",
              [("app/TalariaKit/Sources/TalariaKit/Unmapped.swift", "{}", "{ let x = 1 }")],
+             {"TalariaKitTests": ("full", ["TalariaKitTests"]), "TalariaTests": ("full", ["TalariaTests"])}),
+            ("a TalariaKit source nothing outside the package names runs no hosted test",
+             [("app/TalariaKit/Sources/TalariaKit/Internal.swift", "value = 1", "value = 2")],
+             {"TalariaKitTests": ("full", ["TalariaKitTests"]), "TalariaTests": empty}),
+            ("the same source runs both targets once a hosted test names it",
+             [("app/TalariaKit/Sources/TalariaKit/Internal.swift", "value = 1", "value = 2"),
+              ("app/TalariaTests/AlphaHostedTests.swift", "Hosted.other(), 2", "Hosted.other(), Internal().value")],
+             {"TalariaKitTests": ("full", ["TalariaKitTests"]), "TalariaTests": ("full", ["TalariaTests"])}),
+            ("a member the App names without its type runs both targets",
+             [("app/TalariaKit/Sources/TalariaKit/Internal.swift", "let value = 1", "let value = 1\n    let shown = 2")],
+             {"TalariaKitTests": ("full", ["TalariaKitTests"]), "TalariaTests": ("full", ["TalariaTests"])}),
+            ("an enum case the App names without its type runs both targets",
+             [("app/TalariaKit/Sources/TalariaKit/Internal.swift", "let value = 1", "enum State {\n        case hidden, shown\n    }")],
+             {"TalariaKitTests": ("full", ["TalariaKitTests"]), "TalariaTests": ("full", ["TalariaTests"])}),
+            ("a member another TalariaKit file declares too runs no hosted test",
+             [("app/TalariaKit/Sources/TalariaKit/Internal.swift", "let value = 1", "let shown = 2"),
+              ("app/TalariaKit/Sources/TalariaKit/Consumer.swift", "struct Consumer {", "struct Consumer {\n    let shown = 3")],
+             {"TalariaKitTests": ("full", ["TalariaKitTests"]), "TalariaTests": empty}),
+            ("a file-scope value the App names runs both targets",
+             [("app/TalariaKit/Sources/TalariaKit/Internal.swift", "struct Internal", "public let shown = 1\nstruct Internal")],
+             {"TalariaKitTests": ("full", ["TalariaKitTests"]), "TalariaTests": ("full", ["TalariaTests"])}),
+            ("an extension of another file's type runs both targets",
+             [("app/TalariaKit/Sources/TalariaKit/Internal.swift", "struct Internal", "extension Int {\n    var twice: Int { self * 2 }\n}\n\nstruct Internal")],
+             {"TalariaKitTests": ("full", ["TalariaKitTests"]), "TalariaTests": ("full", ["TalariaTests"])}),
+            ("a file-scope line the scanner cannot name runs both targets",
+             [("app/TalariaKit/Sources/TalariaKit/Internal.swift", "struct Internal", "infix operator <+>\n\nstruct Internal")],
              {"TalariaKitTests": ("full", ["TalariaKitTests"]), "TalariaTests": ("full", ["TalariaTests"])}),
             ("an App source runs only the hosted target",
              [("app/Talaria/View.swift", "{}", "{ let x = 1 }")],
@@ -1574,6 +1601,100 @@ class AppPlanTests(unittest.TestCase):
                 for path, old, new in edits:
                     self.edit(path, old, new)
                 self.assertEqual(self.lanes(self.committed()), expected)
+
+    def test_a_test_class_member_reaches_the_tests_that_use_it(self):
+        gamma, delta = "app/TalariaTests/GammaHostedTests.swift", "app/TalariaTests/DeltaHostedTests.swift"
+        self.write(gamma, """import XCTest
+
+class GammaHostedTests: XCTestCase {
+    private let size = 3
+    private(set) var title = "gamma"
+    let first = 1, second = 2
+    private var state = 0
+
+    override func setUp() {
+        state = reset()
+    }
+
+    func reset() -> Int {
+        4
+    }
+
+    func render() -> Int {
+        measure() + 5
+    }
+
+    private func measure() -> Int {
+        size + 6
+    }
+
+    func orphan() -> Int {
+        7
+    }
+
+    static func shared() -> Int {
+        8
+    }
+
+    func testDraws() {
+        XCTAssertEqual(render(), 14)
+    }
+
+    func testMeasures() {
+        XCTAssertEqual(measure(), 9)
+    }
+
+    func testTitle() {
+        XCTAssertEqual(title, "gamma")
+    }
+
+    func testPlain() {}
+}
+""")
+        self.write(delta, """import XCTest
+
+final class DeltaHostedTests: GammaHostedTests {
+    func testInheritedDraw() {
+        XCTAssertEqual(render(), 14)
+    }
+}
+
+final class EpsilonHostedTests: XCTestCase {
+    func testShared() {
+        XCTAssertEqual(GammaHostedTests.shared(), 8)
+    }
+
+    func testAlone() {
+        func render() {}
+    }
+}
+""")
+        self.write("app/Talaria.xcodeproj/project.pbxproj",
+                   self.project([*HOSTED_SOURCES, "GammaHostedTests.swift", "DeltaHostedTests.swift"]))
+        self.base = self.commit("helpers")
+        both = lambda *names: [f"{cls}/{name}" for cls in ("DeltaHostedTests", "GammaHostedTests") for name in names]
+        drawn = sorted([*both("testDraws", "testMeasures"), "DeltaHostedTests/testInheritedDraw"])
+        # A test that names the class can reach any member other files can name.
+        outside = "EpsilonHostedTests/testShared"
+        whole = ["DeltaHostedTests", outside, "GammaHostedTests"]
+        cases = [
+            ("a helper", "measure() + 5", "measure() + 2 + 3",
+             sorted([*both("testDraws"), "DeltaHostedTests/testInheritedDraw", outside])),
+            ("a private helper behind another helper", "size + 6", "size + 2 + 4", sorted([*drawn, outside])),
+            ("a stored property behind both", "size = 3", "size = 1 + 2", sorted([*drawn, outside])),
+            ("a property with a private setter", '"gamma"', '"gam" + "ma"', sorted([*both("testTitle"), outside])),
+            ("a helper setUp uses", "        4\n", "        2 + 2\n", whole),
+            ("setUp itself", "state = reset()", "state = reset() + 0", whole),
+            ("a helper nothing uses", "        7\n", "        3 + 4\n", whole),
+            ("a line that declares two properties", "second = 2", "second = 1 + 1", whole),
+            ("a conformance that could call any member", "measure() + 5\n    }\n", "measure() + 6\n    }\n}\n\nextension GammaHostedTests: Drawing {\n", whole),
+        ]
+        for name, old, new, expected in cases:
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", self.base)
+                self.edit(gamma, old, new)
+                self.assertEqual(self.lanes(self.committed()), {
+                    "TalariaKitTests": ("empty", []), "TalariaTests": ("explicit", [f"TalariaTests/{test}" for test in expected])})
 
     def test_a_private_declaration_reaches_tests_only_through_its_own_file(self):
         # Swift lets only its own file name a private declaration: a member named like a shared helper's selects only
@@ -1727,6 +1848,22 @@ final class DeltaHostedTests: XCTestCase {
         unavailable = self.plan("--base=0123456789012345678901234567890123456789", "--head=HEAD")
         self.assertEqual({lane["mode"] for lane in unavailable["lanes"].values()}, {"full"})
 
+    def test_a_rule_that_lists_a_method_is_stale_once_another_method_reaches_its_files(self):
+        ownership = json.loads(SOURCES[app_plan.OWNERSHIP])
+        ownership["rules"][0]["tests"] = ["TalariaKitTests/MathTests", "TalariaTests/MathTests/testRenders"]
+        self.write(app_plan.OWNERSHIP, json.dumps(ownership))
+        self.base = self.commit("a rule by method")
+        self.edit("app/TalariaKit/Sources/TalariaKit/Formatter.swift", '"x"', '"y"')
+        listed = self.committed()
+        self.assertEqual(self.lanes(listed), {"TalariaKitTests": ("explicit", ["TalariaKitTests/MathTests"]),
+                                              "TalariaTests": ("explicit", ["TalariaTests/MathTests/testRenders"])})
+        self.edit("app/TalariaTests/MathTests.swift", "    func testRenders() {",
+                  "    private func text() -> String { Formatter().format() }\n\n"
+                  "    func testText() { XCTAssertEqual(text(), \"y\") }\n\n    func testRenders() {")
+        late = self.committed()
+        self.assertEqual(self.lanes(late)["TalariaTests"], ("full", ["TalariaTests"]))
+        self.assertIn("TalariaTests/MathTests/testText reaches it but is not a listed test", " ".join(late["lanes"]["TalariaTests"]["reasons"]))
+
     def test_fixture_decode_references_select_the_package_decoder_only(self):
         root = SCRIPT.resolve().parent.parent
         for path in (app_plan.OWNERSHIP, "app/TalariaKit/Tests/TalariaKitTests/ContractFixtureDecodeTests.swift"):
@@ -1760,10 +1897,10 @@ final class OtherHostedTests: XCTestCase {
             ("a private type behind another", f"    func testServes() throws {{ _ = try Server() }}\n{plain}",
              f"private struct Server {{\n    init() throws {{ _ = try Recorded() }}\n}}\n\n"
              f"private struct Recorded {{\n    init() throws {{ _ = try {read} }}\n}}\n", ["ReaderHostedTests/testServes"]),
-            # The class's own line uses the helper, so any of its tests can read the property.
             ("a private helper behind a stored property",
              f"    private static func load() -> Data? {{ try? {read} }}\n    private let session = load()\n"
-             f"    func testUses() {{ _ = session }}\n    func testLoads() {{ _ = Self.load() }}\n{plain}", "", ["ReaderHostedTests"]),
+             f"    func testUses() {{ _ = session }}\n    func testLoads() {{ _ = Self.load() }}\n{plain}", "",
+             ["ReaderHostedTests/testLoads", "ReaderHostedTests/testUses"]),
             ("a private helper behind a file-scope value",
              f"    func testUses() {{ _ = recorded }}\n    func testLoads() {{ _ = load() }}\n{plain}",
              f"private let recorded = load()\n\nprivate func load() -> Data? {{ try? {read} }}\n", ["ReaderHostedTests"]),

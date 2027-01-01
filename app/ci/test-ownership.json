@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Reviewed App test ownership for scripts/app_test_plan.py (TAL-2390). A rule narrows a production change to its tests only while its files declare nothing other files reach without naming it, and only its listed consumers and tests reference what it declares; the planner checks both on every run and runs the affected targets in full when either fails. Add a rule only after reading every consumer and the tests that cover it. A reader maps test resources to the Swift file that loads them.",
+  "about": "Reviewed App test ownership for scripts/app_test_plan.py (TAL-2390). A rule narrows a production change to its tests only while its files declare nothing other files reach without naming it, and only its listed consumers and tests reference what it declares (a class listed by method needs every method that reaches it); the planner checks both on every run and runs the affected targets in full when either fails. Add a rule only after reading every consumer and the tests that cover it. A reader maps test resources to the Swift file that loads them.",
   "readers": {
     "app/TalariaKit/Tests/FixtureDecodeReferences/": "app/TalariaKit/Tests/TalariaKitTests/ContractFixtureDecodeTests.swift",
     "app/TalariaTests/VisualReferences/": "app/TalariaTests/VisualReference.swift"
@@ -17,7 +17,8 @@
         "app/TalariaKit/Sources/TalariaKit/Features/Chat/MarkdownMathSegmenter.swift",
         "app/Talaria/Features/Chat/ChatMessageLinkRegions.swift",
         "app/Talaria/Features/Chat/DisplayMathView.swift",
-        "app/Talaria/Features/Chat/TranscriptMediaContentView.swift"
+        "app/Talaria/Features/Chat/TranscriptMediaContentView.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/MarkdownMathRendererTests.swift"
       ],
       "tests": [
         "TalariaKitTests/MarkdownMathFormattingBudgetTests",
@@ -26,6 +27,643 @@
         "TalariaTests/MarkdownMathRendererTests"
       ],
       "review": "The formatter reaches the App through two consumers. MarkdownMathSegmenter calls mayContainMath and replacingInlineMath for every message and feeds MarkdownMathLayoutCache; the package renderer, formatting-budget and layout-cache tests drive both through the segmenter. DisplayMathView falls back to renderedText for LaTeX SwiftMath cannot parse. Inline math reaches the App as InlineMathReference images: ChatMessageLinkRegions draws a paragraph holding them through DisplayMathView's InlineMathParagraphText and TranscriptMediaContentView's inline image provider draws them in headings and table cells; the hosted MarkdownMathRendererTests render both."
+    },
+    {
+      "name": "talk-mode",
+      "paths": [
+        "app/Talaria/Features/Chat/TalkModeStrip.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/TalkMode/CarPlayTalk.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/TalkMode/TalkAudio.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/TalkMode/TalkBargeInDetector.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/TalkMode/TalkInputMonitor.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/TalkMode/TalkModeController.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/TalkMode/TalkModeControls.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/TalkMode/TalkModeLayout.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/TalkMode/TalkModeRing.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/TalkMode/TalkModeSeams.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/TalkMode/TalkStreamPlayer.swift"
+      ],
+      "consumers": [
+        "app/Talaria/CarPlayScene.swift",
+        "app/Talaria/Config/UITestFixture+Talk.swift",
+        "app/Talaria/Features/Chat/ChatComposerView.swift",
+        "app/Talaria/Features/Chat/ChatView.swift",
+        "app/Talaria/Features/Chat/TalkModeFullScreen.swift",
+        "app/Talaria/Features/Chat/TalkModeRingView.swift",
+        "app/Talaria/Features/SessionList/SessionListView.swift",
+        "app/Talaria/LiveActivities/AgentLiveActivityManager.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Chat/ChatViewModel.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Chat/ComposerVoiceInputController.swift",
+        "app/TalariaKit/Sources/TalariaKit/LiveActivities/AgentLiveActivityManaging.swift",
+        "app/TalariaKit/Sources/TalariaKit/LiveActivities/AgentRunActivityAttributes.swift",
+        "app/TalariaKit/Sources/TalariaKit/Models/ServerSettingsUpdates.swift",
+        "app/TalariaKit/Sources/TalariaKit/Networking/APIClient+SpeechStream.swift",
+        "app/TalariaKit/Sources/TalariaKit/Networking/APIClient+TTS.swift",
+        "app/TalariaKit/Sources/TalariaKit/Networking/SessionEventStreamClient.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/CarPlayTalkTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/Support/ChatViewModelSendTests+Support.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/Support/TalkModeFakes.swift",
+        "app/TalariaLiveActivityWidget/AgentRunLockScreenView.swift",
+        "app/TalariaLiveActivityWidget/LiveActivityActions.swift",
+        "app/TalariaTests/LiveActivityVisualReferenceTests.swift",
+        "app/TalariaTests/TalkModeHostedDoubles.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/APIClientTTSTests",
+        "TalariaKitTests/CarPlayServerChatsTests",
+        "TalariaKitTests/CarPlayTalkTests",
+        "TalariaKitTests/ChatViewModelSendTests",
+        "TalariaKitTests/ComposerVoiceSTTWarmTests",
+        "TalariaKitTests/ComposerVoiceServerRecordingTests",
+        "TalariaKitTests/ContractFixtureDecodeTests",
+        "TalariaKitTests/LiveActivityTests",
+        "TalariaKitTests/LiveTranscriptionStreamTests",
+        "TalariaKitTests/MP3PacketParserTests",
+        "TalariaKitTests/ServerSettingsStoreTests",
+        "TalariaKitTests/SessionEventFrameDecoderTests",
+        "TalariaKitTests/TalkBargeInDetectorTests",
+        "TalariaKitTests/TalkInputTapTests",
+        "TalariaKitTests/TalkModeControllerTests",
+        "TalariaKitTests/TalkModeLayoutTests",
+        "TalariaKitTests/TalkModeRingTests",
+        "TalariaKitTests/TalkStreamPlayerTests",
+        "TalariaTests/CarPlayTemplateTests",
+        "TalariaTests/ComposerVoiceDraftComposerTests",
+        "TalariaTests/LiveActivityTests",
+        "TalariaTests/LiveActivityVisualReferenceTests/testTalkModeListeningLockScreenReference",
+        "TalariaTests/LiveActivityVisualReferenceTests/testTalkModeMutedLockScreenReference",
+        "TalariaTests/LiveActivityVisualReferenceTests/testTalkModeMutedReplyLockScreenReference",
+        "TalariaTests/LiveActivityVisualReferenceTests/testTalkModeSpeakingLockScreenReference",
+        "TalariaTests/LiveActivityVisualReferenceTests/testTalkModeThinkingLockScreenReference",
+        "TalariaTests/TalkModeHostedTests",
+        "TalariaTests/TalkModeVisualReferenceTests"
+      ],
+      "review": "Talk mode's controller, audio, layout and car flow. ChatViewModel speaks and sends its turns, ComposerVoiceInputController records them and hands the engine over, and the two Live Activity types carry its state to the lock screen; each has its own package tests here. ChatView, the composer strip and the full screen draw it (TalkModeHostedTests and the visual references). SessionListView only asks whether the full screen is up. TalkModeFullScreen and TalkModeRingView extend shared SwiftUI types, so they stay unbounded."
+    },
+    {
+      "name": "kanban",
+      "paths": [
+        "app/Talaria/Features/Kanban/KanbanBoardEditorView.swift",
+        "app/Talaria/Features/Kanban/KanbanBoardManagementView.swift",
+        "app/Talaria/Features/Kanban/KanbanBulkActionsView.swift",
+        "app/Talaria/Features/Kanban/KanbanCardDetailView.swift",
+        "app/Talaria/Features/Kanban/KanbanCardEditorView.swift",
+        "app/Talaria/Features/Kanban/KanbanCardSummaryView.swift",
+        "app/Talaria/Features/Kanban/KanbanFiltersView.swift",
+        "app/Talaria/Features/Kanban/KanbanStatusFocusView.swift",
+        "app/Talaria/Features/Kanban/KanbanView.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanAccessibility.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanBoardEditorMode.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanBoardToolbarLayout.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanCardDetailState.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanCardEditorState.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanCardInteraction.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanDispatcherPresentation.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanFeatureState.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanFeatureStateModels.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanFiltersDraft.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanFormatters.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanLinkPresentation.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Kanban/KanbanStatusPresentation.swift",
+        "app/TalariaKit/Sources/TalariaKit/Models/Kanban.swift",
+        "app/TalariaKit/Sources/TalariaKit/Models/KanbanBoardValidator.swift",
+        "app/TalariaKit/Sources/TalariaKit/Models/KanbanCardDetails.swift",
+        "app/TalariaKit/Sources/TalariaKit/Models/KanbanRequests.swift",
+        "app/TalariaKit/Sources/TalariaKit/Networking/KanbanEventStreamClient.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Kanban/KanbanCardDetailContent.swift",
+        "app/Talaria/Features/SessionList/SessionListView.swift",
+        "app/TalariaKit/Sources/TalariaKit/Auth/AuthManager.swift",
+        "app/TalariaKit/Sources/TalariaKit/Networking/APIClient+Kanban.swift",
+        "app/TalariaKit/Sources/TalariaKit/Networking/Endpoints.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/KanbanBoardViewContractTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/KanbanCardDetailStateTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/KanbanCardEditorStateTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/KanbanFeatureStateBoardManagementTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/KanbanFeatureStateBulkActionTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/KanbanFeatureStateCacheTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/KanbanFeatureStateCardMutationTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/KanbanFeatureStateDispatcherTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/KanbanFeatureStateLoadTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/KanbanLiveUpdateTests.swift",
+        "app/TalariaKit/Tests/TalariaKitTests/Support/KanbanFeatureStateTests.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/APIClientAuthAndErrorTests",
+        "TalariaKitTests/APIClientKanbanTests",
+        "TalariaKitTests/ContractFixtureDecodeTests",
+        "TalariaKitTests/KanbanBoardToolbarLayoutTests",
+        "TalariaKitTests/KanbanCardDetailStateTests",
+        "TalariaKitTests/KanbanCardEditorStateTests",
+        "TalariaKitTests/KanbanEventStreamClientTests",
+        "TalariaKitTests/KanbanFeatureStateTests",
+        "TalariaKitTests/KanbanLiveUpdateTests",
+        "TalariaTests/ChatHostedTests/testExpandedKanbanCardDrawsItsTasksAndOpensTheCard",
+        "TalariaTests/KanbanFeatureStateTests",
+        "TalariaTests/RegularSplitHostedTests/testKanbanErrorStaysInTheBookPane",
+        "TalariaTests/RegularSplitHostedTests/testKanbanErrorStaysInTheTabletopPane",
+        "TalariaTests/RegularSplitHostedTests/testKanbanLoadingStaysInTheBookPane",
+        "TalariaTests/RegularSplitHostedTests/testKanbanLoadingStaysInTheTabletopPane",
+        "TalariaTests/ScreenGalleryHostedTests/testKanban",
+        "TalariaTests/ScreenGalleryHostedTests/testKanbanBoardEditorAndManager",
+        "TalariaTests/ScreenGalleryHostedTests/testKanbanCardEditor",
+        "TalariaTests/ScreenGalleryHostedTests/testKanbanCardLinkSelectsItsBoardAndShowsTheCard"
+      ],
+      "review": "The board's state, models, event stream and screens. APIClient+Kanban and Endpoints only encode the requests (APIClientKanbanTests). AuthManager clears the browsed board on sign-out (APIClientAuthAndErrorTests). SessionListView opens the board and a linked card; the gallery and the split section states draw them. The chat's Kanban tool card shares the vocabulary, so its one hosted test runs too. KanbanCardDetailContent extends View and stays unbounded."
+    },
+    {
+      "name": "insights",
+      "paths": [
+        "app/Talaria/Features/Insights/InsightsActivityCharts.swift",
+        "app/Talaria/Features/Insights/InsightsDailyChart.swift",
+        "app/Talaria/Features/Insights/InsightsStatGrid.swift",
+        "app/Talaria/Features/Insights/InsightsView.swift",
+        "app/Talaria/Features/Insights/ModelBreakdownRow.swift",
+        "app/Talaria/Features/Insights/ProviderQuotaAccountRow.swift",
+        "app/Talaria/Features/Insights/ProviderQuotaDetailView.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Chat/ShowBlockResultSection.swift",
+        "app/Talaria/Features/SessionList/SessionListView.swift"
+      ],
+      "tests": [
+        "TalariaTests/AppScreenVisualReferenceTests/testInsightsDailyChartReferences",
+        "TalariaTests/ComposerModelPickerHostedTests",
+        "TalariaTests/DuoOuterLandscapeHostedTests/testADrawerSectionReplacesTheChatAndTheChatReturnsWithItsDraft",
+        "TalariaTests/InsightsHostedTests",
+        "TalariaTests/RegularSplitHostedTests/testInsightsErrorStaysInTheBookPane",
+        "TalariaTests/RegularSplitHostedTests/testInsightsErrorStaysInTheTabletopPane",
+        "TalariaTests/RegularSplitHostedTests/testInsightsLoadingStaysInTheBookPane",
+        "TalariaTests/RegularSplitHostedTests/testInsightsLoadingStaysInTheTabletopPane",
+        "TalariaTests/ScreenGalleryHostedTests/testInsights",
+        "TalariaTests/ScreenGalleryHostedTests/testInsightsCustomRange",
+        "TalariaTests/ShowBlockHostedTests"
+      ],
+      "review": "The Insights screens and quota detail. SessionListView opens them as a section and as a pushed detail (InsightsHostedTests, the split section states and the Duo drawer test). ShowBlockResultSection borrows only the chart's grid stroke, which ShowBlockHostedTests draws. The model picker shows the quota windows. InsightsViewModel and InsightsRows in TalariaKit extend shared types, so they stay unbounded."
+    },
+    {
+      "name": "memory",
+      "paths": [
+        "app/Talaria/Features/Memory/MemoryEditSheet.swift",
+        "app/Talaria/Features/Memory/MemorySectionContent.swift",
+        "app/Talaria/Features/Memory/MemorySectionHeader.swift",
+        "app/Talaria/Features/Memory/ProjectContextSectionFooter.swift",
+        "app/Talaria/Features/Memory/ProjectContextSectionHeader.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Memory/MemoryViewModel.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Memory/MemoryView.swift",
+        "app/Talaria/Features/SessionList/SessionListView.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/MemoryViewModelTests",
+        "TalariaKitTests/PanelResponseCacheTests",
+        "TalariaKitTests/ScreenLoadStateTests",
+        "TalariaTests/ScreenGalleryHostedTests/testMemory"
+      ],
+      "review": "The Memory section's model and rows. MemoryView composes them and SessionListView owns the model and opens the section; the gallery draws the page and the package tests drive the model."
+    },
+    {
+      "name": "tasks",
+      "paths": [
+        "app/Talaria/Features/Tasks/CronJobMetadataRow.swift",
+        "app/Talaria/Features/Tasks/CronJobRowView.swift",
+        "app/Talaria/Features/Tasks/CronJobSkillsPickerSheet.swift",
+        "app/Talaria/Features/Tasks/StatusBadge.swift",
+        "app/Talaria/Features/Tasks/TaskDetailView.swift",
+        "app/Talaria/Features/Tasks/TasksView.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Tasks/CronJobEditorCatalogs.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Tasks/CronJobSkillsSelection.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Tasks/TaskDetailViewModel.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Tasks/TasksViewModel.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Config/UITestFixture.swift",
+        "app/Talaria/Features/Decisions/DecisionReviewView.swift",
+        "app/Talaria/Features/SessionList/SessionListView.swift",
+        "app/Talaria/Features/Tasks/CronJobEditorSheet.swift",
+        "app/Talaria/Features/Tasks/TaskRunHistoryViews.swift",
+        "app/TalariaTests/TasksHostedTests.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/ContractReadinessTests",
+        "TalariaKitTests/CronManagementModelTests",
+        "TalariaKitTests/CronManagementViewModelTests",
+        "TalariaKitTests/PanelResponseCacheTests",
+        "TalariaKitTests/ScreenLoadStateTests",
+        "TalariaTests/DecisionReviewHostedTests",
+        "TalariaTests/ScreenGalleryHostedTests/testDecisions",
+        "TalariaTests/ScreenGalleryHostedTests/testTaskEditor",
+        "TalariaTests/ScreenGalleryHostedTests/testTaskResponseWrappingEditor",
+        "TalariaTests/ScreenGalleryHostedTests/testTasks",
+        "TalariaTests/TasksHostedTests"
+      ],
+      "review": "Scheduled tasks: models, rows and detail. SessionListView opens the list, a task and a missing task's history. DecisionReviewView borrows StatusBadge, so the decision screens run too. UITestFixture clears two disclosure keys. CronJobEditorSheet and TaskRunHistoryViews extend shared types and stay unbounded, but consume the catalogs and the detail model, which the editor and TasksHostedTests cover."
+    },
+    {
+      "name": "git-changes",
+      "paths": [
+        "app/Talaria/Features/Workspace/DiffCountsLabel.swift",
+        "app/Talaria/Features/Workspace/DiffLineRow.swift",
+        "app/Talaria/Features/Workspace/GitFileCard.swift",
+        "app/Talaria/Features/Workspace/GitStatusChip.swift",
+        "app/Talaria/Features/Workspace/GitTurnChangesCard.swift",
+        "app/Talaria/Features/Workspace/GitTurnDiffSheet.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Chat/ChatCompanionPage.swift",
+        "app/Talaria/Features/Chat/ChatTranscriptView.swift",
+        "app/Talaria/Features/Chat/ChatView.swift",
+        "app/Talaria/Features/Chat/ToolCallCardView.swift",
+        "app/Talaria/Features/Workspace/GitCommitFileRow.swift",
+        "app/Talaria/Features/Workspace/GitDiffView.swift",
+        "app/Talaria/Features/Workspace/GitWorkspaceView.swift"
+      ],
+      "tests": [
+        "TalariaTests/ProposalHostedTests",
+        "TalariaTests/RegularSplitHostedTests/testAFileInTheCompanionPagesToolResultOpensOnThePage",
+        "TalariaTests/RegularSplitHostedTests/testATappedToolCardShowsItsWholeResultOnTheCompanionPage",
+        "TalariaTests/RegularSplitHostedTests/testDuoInnerPortraitOpensToolDetailsInlineAndChangesInASheet",
+        "TalariaTests/RegularSplitHostedTests/testFoldingKeepsTheCompanionPagesToolResult",
+        "TalariaTests/RegularSplitHostedTests/testTheTurnsChangesOpenOnTheCompanionPage",
+        "TalariaTests/StreamHostedTests/testChatStreamPreservesChronologyAndSettlesWithoutDuplication",
+        "TalariaTests/ToolCallCardViewTests"
+      ],
+      "review": "The changed-files card, its diff sheet and the shared diff rows. ChatTranscriptView shows the card and ChatView and ChatCompanionPage open the sheet; the companion-page tests drive both. ToolCallCardView draws the counts and hunks of an edit and of a proposal. The workspace screens reuse the same rows and have no hosted test of their own."
+    },
+    {
+      "name": "git-workspace",
+      "paths": [
+        "app/TalariaKit/Sources/TalariaKit/Features/Workspace/GitActionToastState.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Workspace/GitWorkspaceViewModel.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Chat/ChatComposerView.swift",
+        "app/Talaria/Features/Chat/ChatView.swift",
+        "app/Talaria/Features/Chat/RetainedChats.swift",
+        "app/Talaria/Features/Settings/FeedbackSheet.swift",
+        "app/Talaria/Features/Workspace/GitActionToastOverlay.swift",
+        "app/Talaria/Features/Workspace/GitActionsMenuButton.swift",
+        "app/Talaria/Features/Workspace/GitCommitView.swift",
+        "app/Talaria/Features/Workspace/GitInlineCommitButton.swift",
+        "app/Talaria/Features/Workspace/GitWorkspaceView.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/FeedbackComposer.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/GitWorkspaceViewModelTests",
+        "TalariaKitTests/ScreenLoadStateTests",
+        "TalariaTests/FeedbackHostedTests",
+        "TalariaTests/RegularSplitHostedTests/testDuoInnerPortraitOpensToolDetailsInlineAndChangesInASheet",
+        "TalariaTests/RegularSplitHostedTests/testTheTurnsChangesOpenOnTheCompanionPage"
+      ],
+      "review": "Git state and the action toast. ChatView, the composer and RetainedChats read availability and status for the turn's changes, which the two companion-page tests drive with a fixture repository. FeedbackSheet reuses the toast. The commit, branch and workspace screens render this model without logic of their own; GitWorkspaceViewModelTests covers it."
+    },
+    {
+      "name": "workspace-registry",
+      "paths": [
+        "app/Talaria/Features/Workspace/WorkspaceAddSheet.swift",
+        "app/Talaria/Features/Workspace/WorkspaceManagerView.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Workspace/WorkspaceRegistryViewModel.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Chat/ComposerWorkspacePickerSheet.swift",
+        "app/Talaria/Features/Settings/SettingsView.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/WorkspaceRegistryViewModelTests",
+        "TalariaTests/ScreenGalleryHostedTests/testWorkspaceManagerAndAddSheet",
+        "TalariaTests/ScreenGalleryHostedTests/testWorkspacePicker",
+        "TalariaTests/ScreenGalleryHostedTests/testWorkspacesSettingsPage",
+        "TalariaTests/SettingsPlacementHostedTests"
+      ],
+      "review": "The workspace list, its add sheet and their model. Settings shows it as the Workspaces page and the composer as a picker; both have a gallery page."
+    },
+    {
+      "name": "feedback",
+      "paths": [
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/FeedbackComposer.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/FeedbackVideoEncoder.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/SessionList/SessionListView.swift",
+        "app/Talaria/Features/Settings/FeedbackSheet.swift",
+        "app/Talaria/Features/Settings/ServerUpdateSettingsSection.swift",
+        "app/Talaria/Features/Settings/SettingsView.swift",
+        "app/Talaria/Features/Settings/SystemSettingsViews.swift",
+        "app/TalariaKit/Sources/TalariaKit/Auth/AuthManager.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/APIClientFeedbackTests",
+        "TalariaKitTests/FeedbackComposerTests",
+        "TalariaKitTests/FeedbackDiagnosticStoreTests",
+        "TalariaKitTests/FeedbackVideoEncoderTests",
+        "TalariaTests/FeedbackHostedTests",
+        "TalariaTests/ScreenGalleryHostedTests/testAboutSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testAppearanceSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testChatsSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testDataAndStorageSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testDeveloperSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testLiveActivitiesAndWidgetsSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testLogsSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testNavigationSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testNotificationsAndHapticsSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testProfileSettings",
+        "TalariaTests/ScreenGalleryHostedTests/testProfilesSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testServersSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testSiriAndShortcutsSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testSpeechSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testSystemSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testWorkspacesSettingsPage",
+        "TalariaTests/SessionListHostedTests/testSidebarFeedbackIsOptInAndControlledByTheNavigationToggle",
+        "TalariaTests/SessionListHostedTests/testSidebarFeedbackKeepsItsToolbarLayoutUntilTheDrawerFinishesClosing",
+        "TalariaTests/SessionListHostedTests/testSidebarFeedbackOpensTheSharedFormOverTheOpenSidebarOnDuoInner",
+        "TalariaTests/SessionListHostedTests/testSidebarFeedbackOpensTheSharedFormOverTheOpenSidebarOnPhone"
+      ],
+      "review": "The feedback draft and its video encoder. AuthManager discards a server's draft on removal and FeedbackComposerTests covers that. The sidebar, About, System and the update section open the one shared form (FeedbackHostedTests and the sidebar feedback tests); every Settings gallery page is built with the same helper."
+    },
+    {
+      "name": "onboarding",
+      "paths": [
+        "app/Talaria/Features/Onboarding/HeroBadge.swift",
+        "app/Talaria/Features/Onboarding/OnboardingAgentPromptCard.swift",
+        "app/Talaria/Features/Onboarding/OnboardingAgentPromptPage.swift",
+        "app/Talaria/Features/Onboarding/OnboardingFeatureRow.swift",
+        "app/Talaria/Features/Onboarding/OnboardingFeaturesPage.swift",
+        "app/Talaria/Features/Onboarding/OnboardingPageIndicator.swift",
+        "app/Talaria/Features/Onboarding/OnboardingStepHeader.swift",
+        "app/Talaria/Features/Onboarding/OnboardingTailscalePage.swift",
+        "app/Talaria/Features/Onboarding/OnboardingView.swift",
+        "app/Talaria/Features/Onboarding/OnboardingWelcomePage.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Onboarding/OnboardingFlowPolicy.swift"
+      ],
+      "consumers": [
+        "app/Talaria/ContentView.swift",
+        "app/Talaria/Features/Settings/WhatsNewSheet.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/OnboardingFlowTests",
+        "TalariaTests/AppLockHostedTests",
+        "TalariaTests/WhatsNewHostedTests"
+      ],
+      "review": "The first-run pages and their flow policy. ContentView shows them when no server is configured (AppLockHostedTests and WhatsNewHostedTests launch that way). WhatsNewSheet borrows the feature row and the page dots. OnboardingComponents extends View and stays unbounded."
+    },
+    {
+      "name": "live-activity-views",
+      "paths": [
+        "app/TalariaKit/Sources/TalariaKit/LiveActivities/LiveActivityPalette.swift",
+        "app/TalariaLiveActivityWidget/AgentRunElapsedTimerText.swift",
+        "app/TalariaLiveActivityWidget/AgentRunExpandedIslandBottomView.swift",
+        "app/TalariaLiveActivityWidget/AgentRunIslandBadge.swift",
+        "app/TalariaLiveActivityWidget/AgentRunIslandCompactMark.swift",
+        "app/TalariaLiveActivityWidget/AgentRunIslandCompactTrailing.swift",
+        "app/TalariaLiveActivityWidget/AgentRunIslandStatusView.swift",
+        "app/TalariaLiveActivityWidget/AgentRunLockScreenView.swift",
+        "app/TalariaLiveActivityWidget/AgentRunStatusDot.swift",
+        "app/TalariaLiveActivityWidget/AgentRunTimerPill.swift",
+        "app/TalariaLiveActivityWidget/AggregateStatusLabel.swift"
+      ],
+      "consumers": [
+        "app/TalariaLiveActivityWidget/AgentRunLiveActivityStyle.swift",
+        "app/TalariaLiveActivityWidget/AgentRunLiveActivityWidget.swift",
+        "app/TalariaLiveActivityWidget/NeedsYouWidget.swift",
+        "app/TalariaLiveActivityWidget/TalariaAggregateRows.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/LiveActivityTests",
+        "TalariaTests/CarPlayWidgetTests",
+        "TalariaTests/LiveActivityTests/testARefusedAnswersErrorShowsInTheExpandedIsland",
+        "TalariaTests/LiveActivityTests/testDenyReadsDeniedUndoForTheWindowThenLeavesTheWaitingState",
+        "TalariaTests/LiveActivityTests/testWaitingRunsOfferAllowAndDenyOrOpenAndRunningOffersNothing",
+        "TalariaTests/LiveActivityVisualReferenceTests",
+        "TalariaTests/NeedsYouWidgetTests"
+      ],
+      "review": "What a run's Live Activity and the lock screen draw. The widget bundle and the aggregate rows compose these views and NeedsYouWidget borrows the status label; the visual references draw each and LiveActivityTests reads their actions. SandalMark is left out: chat messages draw it too."
+    },
+    {
+      "name": "live-activity-state",
+      "paths": [
+        "app/Talaria/LiveActivities/PerSessionRelayActivityRegistration.swift",
+        "app/TalariaKit/Sources/TalariaKit/LiveActivities/LiveActivityReconciler.swift",
+        "app/TalariaKit/Sources/TalariaKit/LiveActivities/TalariaAggregateActivitySeed.swift",
+        "app/TalariaKit/Sources/TalariaKit/LiveActivities/TalariaCompletionStore.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Chat/ChatView.swift",
+        "app/Talaria/LiveActivities/AgentLiveActivityManager.swift",
+        "app/Talaria/LiveActivities/LiveActivityReconciler+App.swift",
+        "app/Talaria/LiveActivities/TalariaAggregateLiveActivityManager.swift",
+        "app/Talaria/TalariaApp.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Chat/ChatStreamCoordinator.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/LiveActivityTests",
+        "TalariaKitTests/SharedContractTests",
+        "TalariaTests/LiveActivityTests",
+        "TalariaTests/StreamHostedTests/testRunEndingOnScreenAcknowledgesItsCompletion"
+      ],
+      "review": "How run activities are reconciled, seeded, registered with Relay and marked viewed. The two App managers and the launch path call it, as does ChatStreamCoordinator at a run's end. Both LiveActivityTests drive those, and a stream test proves that ChatView acknowledges a completion it showed."
+    },
+    {
+      "name": "new-chat-widgets",
+      "paths": [
+        "app/TalariaLiveActivityWidget/NewChatControls.swift",
+        "app/TalariaLiveActivityWidget/NewChatWidget.swift"
+      ],
+      "consumers": [
+        "app/Talaria/AppIntents/TalariaAppIntents.swift",
+        "app/TalariaLiveActivityWidget/AgentRunLiveActivityWidget.swift"
+      ],
+      "tests": [
+        "TalariaTests/AppIntentAskTalariaTests",
+        "TalariaTests/AppIntentNewChatInProfileTests",
+        "TalariaTests/AppIntentNewChatTests",
+        "TalariaTests/CarPlayWidgetTests"
+      ],
+      "review": "The New Chat widget, control and intents. TalariaAppIntents registers the same intents as shortcuts (AppIntentAskTalariaTests reads that list) and the widget bundle only lists them."
+    },
+    {
+      "name": "quota-widgets",
+      "paths": [
+        "app/TalariaLiveActivityWidget/ProviderQuotaAccessoryView.swift",
+        "app/TalariaLiveActivityWidget/ProviderQuotaPaceWidgetView.swift",
+        "app/TalariaLiveActivityWidget/ProviderQuotaWidget.swift",
+        "app/TalariaLiveActivityWidget/ProviderQuotaWidgetPrompt.swift",
+        "app/TalariaLiveActivityWidget/ProviderQuotaWidgetSourceView.swift",
+        "app/TalariaLiveActivityWidget/ProviderQuotaWidgetView.swift"
+      ],
+      "consumers": [
+        "app/TalariaLiveActivityWidget/AgentRunLiveActivityWidget.swift"
+      ],
+      "tests": [
+        "TalariaTests/CarPlayWidgetTests",
+        "TalariaTests/ProviderQuotaWidgetTests"
+      ],
+      "review": "The provider quota widgets' timeline and views. Only the widget bundle names them. Their presentation rules live in TalariaKit, which this rule does not bound."
+    },
+    {
+      "name": "settings-models",
+      "paths": [
+        "app/Talaria/Features/Settings/AuxiliaryModelsSettingsView.swift",
+        "app/Talaria/Features/Settings/ModelsSettingsView.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/AuxiliaryModelsViewModel.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/DefaultModelPickerSelection.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/ModelsSettingsViewModel.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Settings/SettingsView.swift",
+        "app/TalariaTests/FixtureApp.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/AuxiliaryModelsTests",
+        "TalariaKitTests/ModelCatalogTests",
+        "TalariaKitTests/ModelsSettingsViewModelTests",
+        "TalariaTests/HostedWindowFailureImageTests",
+        "TalariaTests/ScreenGalleryHostedTests/testAuxiliaryModelPickerOnDuoInner",
+        "TalariaTests/ScreenGalleryHostedTests/testAuxiliaryModelPickerOnDuoOuter",
+        "TalariaTests/ScreenGalleryHostedTests/testAuxiliaryModelPickerOnPhoneAX5",
+        "TalariaTests/ScreenGalleryHostedTests/testAuxiliaryModelPickerOnPhoneDark",
+        "TalariaTests/ScreenGalleryHostedTests/testAuxiliaryModelPickerOnPhoneLight",
+        "TalariaTests/ScreenGalleryHostedTests/testAuxiliaryModels",
+        "TalariaTests/ScreenGalleryHostedTests/testAuxiliaryTaskEditor",
+        "TalariaTests/ScreenGalleryHostedTests/testDefaultModelPicker",
+        "TalariaTests/ScreenGalleryHostedTests/testFallbackModelsRenderTheServersVerdicts",
+        "TalariaTests/ScreenGalleryHostedTests/testMissingFallbackChainShowsTheConfirmedEmptyState",
+        "TalariaTests/ScreenGalleryHostedTests/testModelsThinkingChoicePersistsFromTheVisibleControl",
+        "TalariaTests/ScreenGalleryHostedTests/testProfileSettings",
+        "TalariaTests/SettingsPlacementHostedTests"
+      ],
+      "review": "The Models and auxiliary model pages and their models. SettingsView routes to them; the hosted bundle's warm-up builds one. The gallery drives every control and SettingsPlacementHostedTests checks the pages' rows and chrome."
+    },
+    {
+      "name": "settings-profiles",
+      "paths": [
+        "app/Talaria/Features/Settings/CreateProfileSheet.swift",
+        "app/Talaria/Features/Settings/DefaultProfilePickerView.swift",
+        "app/Talaria/Features/Settings/ProfileDetailView.swift",
+        "app/Talaria/Features/Settings/ProfileStatusBadge.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/ProfilesSettingsModel.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Settings/SettingsView.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/ProfilesSettingsModelTests",
+        "TalariaTests/ProfileCreationHostedTests",
+        "TalariaTests/ScreenGalleryHostedTests/testProfileDeletionConfirmsBeforeRemovingAndReturnsToList",
+        "TalariaTests/ScreenGalleryHostedTests/testProfileDetailDismissesWhenARefreshFindsItMissing",
+        "TalariaTests/ScreenGalleryHostedTests/testProfileDetailDisplaysServerModelAndProviderLabels",
+        "TalariaTests/ScreenGalleryHostedTests/testProfileEditSheetSavesAndNonDefaultHasNoAssistantName",
+        "TalariaTests/ScreenGalleryHostedTests/testProfileSettings",
+        "TalariaTests/ScreenGalleryHostedTests/testProfilesOpenDetailAndEditFromTheList",
+        "TalariaTests/ScreenGalleryHostedTests/testProfilesSearchMatchesTheDisplayedModelName",
+        "TalariaTests/ScreenGalleryHostedTests/testProfilesSettingsPage",
+        "TalariaTests/SettingsPlacementHostedTests"
+      ],
+      "review": "The profile picker, detail, editor and creation sheet with their model. SettingsView routes to the picker. The gallery drives list, search, detail, edit and delete; ProfileCreationHostedTests drives creation."
+    },
+    {
+      "name": "settings-providers",
+      "paths": [
+        "app/Talaria/Features/Settings/ProviderRow.swift",
+        "app/Talaria/Features/Settings/ProvidersView.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Settings/ServersProvidersSettingsViews.swift"
+      ],
+      "tests": [
+        "TalariaTests/ProvidersViewTests",
+        "TalariaTests/ScreenGalleryHostedTests/testProfileSettings",
+        "TalariaTests/SettingsPlacementHostedTests"
+      ],
+      "review": "The provider key list. ServersProvidersSettingsViews opens it from the Providers page. Its view model also feeds Insights and quota alerts, so it is not part of the rule."
+    },
+    {
+      "name": "settings-logs",
+      "paths": [
+        "app/Talaria/Features/Settings/LogsSettingsView.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/LogsSettingsModel.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Settings/SettingsView.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/LogsSettingsModelTests",
+        "TalariaTests/ScreenGalleryHostedTests/testLogsEmptyHintAndRefusalRetry",
+        "TalariaTests/ScreenGalleryHostedTests/testLogsSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testLogsShowsServerTailAndControls",
+        "TalariaTests/SettingsPlacementHostedTests"
+      ],
+      "review": "The Logs page and its model. SettingsView routes to it; the gallery drives the tail, the filters and a refusal."
+    },
+    {
+      "name": "settings-servers",
+      "paths": [
+        "app/Talaria/Features/Settings/AddServerView.swift",
+        "app/Talaria/Features/Settings/CustomHeadersSettingsView.swift",
+        "app/Talaria/Features/Settings/ServerDetailView.swift",
+        "app/Talaria/Features/Settings/SettingsServerRow.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/AddServerViewModel.swift"
+      ],
+      "consumers": [
+        "app/Talaria/ContentView.swift",
+        "app/Talaria/Features/Onboarding/OnboardingView.swift",
+        "app/Talaria/Features/SessionList/SessionListView.swift",
+        "app/Talaria/Features/Settings/ServersProvidersSettingsViews.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/APIClientAuthAndErrorTests",
+        "TalariaKitTests/OnboardingFlowTests",
+        "TalariaTests/AppLockHostedTests",
+        "TalariaTests/OnboardingServerHostedTests",
+        "TalariaTests/ScreenGalleryHostedTests/testAddServerConnectionOptionsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testAddServerSheet",
+        "TalariaTests/ScreenGalleryHostedTests/testServersSettingsPage",
+        "TalariaTests/SettingsPlacementHostedTests"
+      ],
+      "review": "Adding a server, a server's detail, its custom headers and its row. ContentView and onboarding present the add form for links and first runs (AppLockHostedTests), the sidebar and the Servers page present the rest (OnboardingServerHostedTests)."
+    },
+    {
+      "name": "settings-updates",
+      "paths": [
+        "app/Talaria/Features/Settings/AgentBackupSettings.swift",
+        "app/Talaria/Features/Settings/AgentRestoreSettings.swift",
+        "app/Talaria/Features/Settings/ServerUpdateSettingsSection.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/ServerUpdateModel.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Settings/SettingsView.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/ServerUpdateModelTests",
+        "TalariaTests/AgentBackupHostedTests",
+        "TalariaTests/ScreenGalleryHostedTests/testSystemSettingsPage",
+        "TalariaTests/ScreenGalleryHostedTests/testUpdatingSheetDone",
+        "TalariaTests/ScreenGalleryHostedTests/testUpdatingSheetFailed",
+        "TalariaTests/ScreenGalleryHostedTests/testUpdatingSheetInstalling",
+        "TalariaTests/ScreenGalleryHostedTests/testUpdatingSheetWaitingToRestart",
+        "TalariaTests/SettingsPlacementHostedTests",
+        "TalariaTests/UpdateSummaryTests"
+      ],
+      "review": "The System page's update, backup and restore rows and the update model. SettingsView routes to the page. UpdateSummaryTests, AgentBackupHostedTests and the gallery's updating sheets drive it."
+    },
+    {
+      "name": "settings-speech",
+      "paths": [
+        "app/Talaria/Features/Settings/AssistantVoiceSettings.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/SpeechAudition.swift",
+        "app/TalariaKit/Sources/TalariaKit/Features/Settings/SpeechVoicePicker.swift"
+      ],
+      "consumers": [
+        "app/Talaria/Features/Settings/NavigationSettingsViews.swift"
+      ],
+      "tests": [
+        "TalariaKitTests/SpeechVoiceSettingsTests",
+        "TalariaTests/AssistantVoiceHostedTests",
+        "TalariaTests/ScreenGalleryHostedTests/testSpeechSettingsPage",
+        "TalariaTests/SettingsPlacementHostedTests"
+      ],
+      "review": "The assistant voice rows, the voice picker and the audition player. The Speech page in NavigationSettingsViews shows them."
     }
   ]
 }
