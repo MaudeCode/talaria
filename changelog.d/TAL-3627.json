@@ -1,1 +1,1 @@
-{"skip": "CI runs the Sidecar tests of pull requests and main pushes in eight shards. No user-visible changes."}
+{"skip": "CI runs the Sidecar tests of pull requests and main pushes in eight shards and combines Docker smoke and changed browser test jobs. No user-visible changes."}

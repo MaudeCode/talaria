@@ -76,14 +76,16 @@ jobs:
       - *build
 
   smoke:
-    name: Smoke Compose variant ${{ matrix.variant }} and container identity
+    name: Smoke Compose variants ${{ matrix.variants }} and container identity
     needs: build-image
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
-        variant: [single, two-container, three-container, auto-uid, explicit-uid]
+        # Two jobs, not one per variant, to leave job slots free (TAL-3627). check-docker.py runs a job's variants at
+        # once, and the two that need the Agent image share its pull.
+        variants: [single auto-uid explicit-uid, two-container three-container]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -93,10 +95,12 @@ jobs:
         with:
           name: web-smoke
           path: ${{ runner.temp }}
-      - name: Check the isolated container variant
+      - name: Check the isolated container variants
         env:
-          VARIANT: ${{ matrix.variant }}
-        run: python3 scripts/check-docker.py --image-archive "$RUNNER_TEMP/web-smoke.tar.zst" "$VARIANT"
+          VARIANTS: ${{ matrix.variants }}
+        run: |
+          read -ra variants <<< "$VARIANTS"
+          python3 scripts/check-docker.py --image-archive "$RUNNER_TEMP/web-smoke.tar.zst" "${variants[@]}"
 
   agent-upgrade:
     name: Smoke Agent upgrades

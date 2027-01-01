@@ -170,12 +170,12 @@ class ReportTests(unittest.TestCase):
                     image = "agent_image_base" in definition.get("if", "")
                     if image != ("agent_image_base" in inputs):
                         continue
-                variants = definition.get("strategy", {}).get("matrix", {}).get("variant", [None])
-                for variant in variants:
+                variants = definition.get("strategy", {}).get("matrix", {}).get("variants", [None])
+                for group in variants:
                     for hosted, package, duo in (("full", "explicit", False), ("explicit", "full", False),
                                                   ("explicit", "full", True)):
                         context = {"inputs": {"mode": "hosted", "hosted_lane": hosted, "package_lane": package},
-                                   "matrix": {"duo": duo, "storage": "json", "variant": variant, "batch": "1/2",
+                                   "matrix": {"duo": duo, "storage": "json", "variants": group, "batch": "1/2",
                                               "release": "v1.2.3",
                                               "shard": {"server": "1/4", "frontend-unit": "1/3"}.get(key, 1)},
                                    "needs": {"agent-releases": {"outputs": {"shard-count": 8}}}}
@@ -197,12 +197,14 @@ class ReportTests(unittest.TestCase):
                           f"v0.22.{patch} --shard 1/1`.", decision["message"])
         self.assertNotIn("] CI Gate (", decision["message"])
 
-    def test_app_check_failures_reproduce_only_the_failed_job(self):
+    def test_check_failures_reproduce_only_the_failed_job(self):
         for name, command in (
             ("App static checks", "node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json && cd app && "
              "node --test ci/ui-rules.test.mjs && ci/check-string-catalogs && python3 ci/check_string_catalogs_test.py && scripts/test-benchmark-display-phases"),
             ("App simulator tooling", "cd app && scripts/test-test-ios 20 && scripts/test-ios-simulator-pool && "
              "scripts/test-ios-simulator-doctor"),
+            ("web-docker / Smoke Compose variants single auto-uid explicit-uid and container identity",
+             "python3 scripts/check-docker.py single auto-uid explicit-uid"),
         ):
             with self.subTest(job=name):
                 report = self.report(jobs=[job(4, name, "failure")])

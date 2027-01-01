@@ -556,8 +556,9 @@ REPRODUCE = [
     (r"web-docker / Build the Node stage for arm64 on amd64", None,
      "docker buildx build --platform linux/arm64 --target node-build web", None),
     (r"web-docker / Smoke Agent upgrades", None, "python3 scripts/check-docker.py agent-upgrade", None),
-    (r"web-docker / Smoke Compose variant (single|two-container|three-container|auto-uid|explicit-uid|agent-upgrade)"
-     r" and container identity",
+    # One job runs several variants (TAL-3627); a repair can still refer to a run with one variant a job.
+    (r"web-docker / Smoke Compose variants? "
+     r"((?: ?\b(?:single|two-container|three-container|auto-uid|explicit-uid|agent-upgrade)\b)+) and container identity",
      None, "python3 scripts/check-docker.py {0}", None),
     (r"web / frontend / e2e \((\d+)/(\d+)\)", "playwright", "scripts/check-web-browser --shard={0}/{1}",
      "frontend-e2e-test-results-{0}-{attempt}"),

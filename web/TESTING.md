@@ -62,8 +62,9 @@ the selected job to pass.
 
 A pull request's Playwright jobs follow its browser plan (`scripts/web_browser_plan.py`). A diff whose only
 frontend changes are Vitest tests (`src/**/*.test.ts(x)`) starts no Playwright job. Any changed spec files under
-`e2e/` that remain in the tested tree run on desktop and mobile in consecutive batches of at most ten specs (sorted),
-each in its own `frontend / changed e2e specs (N/M)` job (TAL-3053), which fails unless every selected file in that
+`e2e/` that remain in the tested tree run on desktop and mobile in batches of up to ten specs, or four
+larger ones of up to 24 when more than 40 changed, each in its own
+`frontend / changed e2e specs (N/M)` job (TAL-3053), which fails unless every selected file in that
 batch reported test cases on both projects and no other file did. This also holds when other browser inputs
 (application code, e2e helpers, fixtures, global setup, configuration, lockfiles, contracts, or server code) change in
 the same pull request; a pull request or `main` push with no changed spec files starts no Playwright job, and the daily

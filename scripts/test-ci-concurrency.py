@@ -210,7 +210,8 @@ class DockerSmokeConcurrencyTests(unittest.TestCase):
         smoke = jobs["smoke"]
         self.assertEqual(smoke.get("needs"), "build-image")
         self.assertNotIn("matrix", jobs["build-image"].get("strategy", {}))
-        self.assertCountEqual(smoke["strategy"]["matrix"]["variant"],
+        # One job runs several variants at once on one host (TAL-3627); each variant runs in exactly one.
+        self.assertCountEqual(" ".join(smoke["strategy"]["matrix"]["variants"]).split(),
                               ["single", "two-container", "three-container", "auto-uid", "explicit-uid"])
         self.assertFalse(jobs["agent-upgrade"].get("needs"))
 
