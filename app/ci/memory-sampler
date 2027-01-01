@@ -74,7 +74,8 @@ capture_burst() {
   (( number <= ${MEMORY_BURST_CAPTURES:-3} )) || return 0
   # Two minutes of lead-in: whatever asked for the rendering did so before the footprint showed it.
   printf '%d %d\n' "$((since - 120))" "$(date +%s)" > "${evidence}/${number}.window"
-  ps -Ao pid,ppid,pcpu,rss,etime,command -r | head -n 40 | cut -c 1-400 > "${evidence}/${number}-processes.txt" || true
+  # Paths without arguments: the log is public, and the build download passes its token to curl as one.
+  ps -Ao pid,ppid,pcpu,rss,etime,comm -r | head -n 40 > "${evidence}/${number}-processes.txt" || true
   pid=$(awk '$2 == "SimRenderServer" { print $1; exit }' <<< "$3")
   [[ -z "${pid}" ]] ||
     bounded 20 sample "${pid}" 2 -file "${evidence}/${number}-SimRenderServer.txt" > /dev/null 2>&1 || true

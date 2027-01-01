@@ -85,8 +85,9 @@ grep -q '^SimRenderServer: not running$' "$log"
 # processes, a SimRenderServer stack, and a window from two minutes before the sample that preceded it. A burst that came
 # and went between two samples shows only in the lifetime peak. Main run 53134022939 went 222 to 1741 MB like that.
 burst_log="$work/burst.log" evidence="$work/burst-burst"
-printf '#!/usr/bin/env bash\necho "PID COMMAND"\n' > "$work/bin/ps"
 # shellcheck disable=SC2016 # The fakes expand their arguments when they run.
+printf '#!/usr/bin/env bash\necho "$*"\n' > "$work/bin/ps"
+# shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\necho "stack of $1" > "${@: -1}"\n' > "$work/bin/sample"
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\necho "$*"\n' > "$work/bin/xcrun"
@@ -102,7 +103,8 @@ burst_sample 31
 burst_sample 32 # Still the same burst.
 expect_eq "$(windows)" 1
 expect_eq "$(cat "$evidence/1-SimRenderServer.txt")" "stack of 3800"
-expect_eq "$(cat "$evidence/1-processes.txt")" "PID COMMAND"
+# Never the processes' arguments: the artifact is public, and one of them was a job token.
+expect_eq "$(cat "$evidence/1-processes.txt")" "-Ao pid,ppid,pcpu,rss,etime,comm -r"
 before=$(awk -F '\t' '$1 == "#sample" { print $2; exit }' "$burst_log")
 read -r start end < "$evidence/1.window"
 expect_eq "$start" "$((before - 120))"
