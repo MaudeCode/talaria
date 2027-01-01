@@ -362,7 +362,8 @@ class TestIOSRunnerTest < Minitest::Test
     report, upload = steps.values_at("Report memory", "Upload memory samples")
     assert_equal(["always()"] * 2, [report, upload].map { |step| step["if"] })
     assert_includes(report["run"], 'ci/memory-sampler summary "${MEMORY_LOG}" | tee -a "${GITHUB_STEP_SUMMARY}"')
-    assert_equal("app/${{ env.MEMORY_LOG }}", upload["with"]["path"])
+    assert_includes(report["run"], 'ci/memory-sampler burst-logs "${MEMORY_LOG}"')
+    assert_equal(["app/${{ env.MEMORY_LOG }}", "app/memory-burst/"], upload["with"]["path"].lines(chomp: true))
   end
 
   def test_package_tests_run_without_a_simulator_in_each_mode
