@@ -3,8 +3,6 @@ import { showToast } from '../features/toast/toast'
 import { m } from '../paraglide/messages.js'
 import { copyText, copyWithToast, installClipboardShim } from './clipboard'
 
-vi.mock('../features/toast/toast', () => ({ showToast: vi.fn() }))
-
 // jsdom implements neither API, so each test installs the ones its browser would have.
 const execCommand = vi.fn<(command: string) => boolean>()
 const setClipboard = (value: unknown) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value })
@@ -15,7 +13,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  Reflect.deleteProperty(navigator, 'clipboard')
   Reflect.deleteProperty(document, 'execCommand')
 })
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -20,26 +20,22 @@ const waiting: ConnectorOperationView = { op_id: 'op-page', settled: false, outc
   { name: 'gmail', title: 'Gmail', kind: 'connector', state: 'initiated', detail: '', connect_url: 'https://vendor.example.test/authorize/conn-1', launch: null, actions: ['skip'], env_fields: [] },
 ] }
 let operation = waiting
-vi.mock(import('../../api/endpoints'), () => ({
-  fetchConnectors: vi.fn(() => Promise.resolve(shared.page)),
-  fetchConnectorTools: vi.fn(),
-  dismissConnectorOffer: vi.fn(),
-  onboardingOauthStart: vi.fn(),
-  onboardingOauthPoll: vi.fn(),
-  onboardingOauthCancel: vi.fn(),
-  setConnectorRule: vi.fn(() => Promise.resolve(contractOutput('connectors.setPolicy', { ok: true, revision: 'rev-8' }))),
-  connectConnector: vi.fn(() => Promise.resolve(waiting)),
-  fetchConnectorOperation: vi.fn(() => Promise.resolve(operation)),
-  respondConnectorOperation: vi.fn(({ action }: { action: string }) => { operation = { ...operation, settled: action === 'continue' }; return Promise.resolve(operation) }),
-  removeConnectorAccount: vi.fn(() => Promise.resolve(contractOutput('connectors.removeAccount', { ok: true }))),
-}))
-vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { showToast } from '../toast/toast'
 import { ConnectorsSection } from './ConnectorsSection'
 import { ConnectCard } from './ConnectCard'
 import { testQueryClient } from '../../test/fixtures'
 import { contractOutput } from '../../test/responses'
+import { replaceEndpoints } from '../../test/endpoints'
+
+beforeEach(() => { replaceEndpoints({
+  fetchConnectors: () => Promise.resolve(shared.page),
+  setConnectorRule: () => Promise.resolve(contractOutput('connectors.setPolicy', { ok: true, revision: 'rev-8' })),
+  connectConnector: () => Promise.resolve(waiting),
+  fetchConnectorOperation: () => Promise.resolve(operation),
+  respondConnectorOperation: ({ action }: { action: string }) => { operation = { ...operation, settled: action === 'continue' }; return Promise.resolve(operation) },
+  removeConnectorAccount: () => Promise.resolve(contractOutput('connectors.removeAccount', { ok: true })),
+}) })
 
 function renderWith(ui: React.ReactNode) {
   const qc = testQueryClient()

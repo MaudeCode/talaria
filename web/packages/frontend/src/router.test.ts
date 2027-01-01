@@ -1,10 +1,12 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it } from 'vitest'
 import { configureClient, resetClientForTests } from './api/client'
 import { createMemoryAdapter, DEFAULT_BOOTSTRAP, makeSession } from './schemas/adapters/memory'
 import { getRouter } from './router'
 import { testQueryClient } from './test/fixtures'
+import { callRealEndpoints } from './test/endpoints'
 
+beforeEach(() => callRealEndpoints())
 afterEach(resetClientForTests)
 
 it.each([

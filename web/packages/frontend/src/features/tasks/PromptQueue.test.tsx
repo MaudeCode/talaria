@@ -9,10 +9,6 @@ import { ApiError } from '../../schemas/common'
 import { teardownAll } from '../../stream/connection'
 import { useTasksWorkbench } from './TasksPage'
 
-vi.mock(import('../../api/endpoints'), async (original) => ({
-  ...await original(), fetchPromptQueues: vi.fn(), promptQueueAction: vi.fn(), editPromptQueue: vi.fn(), createPromptQueue: vi.fn(), fetchCrons: vi.fn(), fetchCronStatus: vi.fn(), fetchSessions: vi.fn(),
-}))
-vi.mock(import('../toast/errorToast'), async (original) => ({ ...await original(), showErrorToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { testQueryClient } from '../../test/fixtures'
 

@@ -16,9 +16,6 @@ import { showToast } from '../toast/toast'
 import { onReturnToComposer } from '../composer/composerReturn'
 import { ApiError } from '../../schemas/common'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), withdrawSteer: vi.fn(), sendSteerNow: vi.fn(), fetchSession: vi.fn(), fetchSettings: vi.fn() }))
-vi.mock(import('../toast/toast'), async (importOriginal) => ({ ...(await importOriginal()), showToast: vi.fn() }))
-
 const render = (ui: ReactElement) => renderView(ui, { wrapper: queryWrapper() })
 
 beforeEach(() => { resetStreamStoreForTests(); vi.mocked(api.fetchSettings).mockResolvedValue({ show_tps: true }) })

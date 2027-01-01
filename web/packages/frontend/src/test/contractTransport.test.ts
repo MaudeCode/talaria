@@ -3,9 +3,11 @@ import { configureClient, resetClientForTests } from '../api/client'
 import { checkExternalLink } from '../api/endpoints'
 import { resetAppRootForTests } from '../lib/appRoot'
 import { contractTransport, type ContractRoutes } from './contractTransport'
+import { callRealEndpoints } from './endpoints'
 
 const answer: ContractRoutes = { 'settings.linkCheck': ({ url }) => ({ opens_directly: false, host: new URL(url).hostname }) }
 
+beforeEach(() => callRealEndpoints())
 beforeEach(() => {
   resetAppRootForTests()
   resetClientForTests()

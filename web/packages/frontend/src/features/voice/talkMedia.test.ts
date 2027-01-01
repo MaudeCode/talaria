@@ -4,8 +4,6 @@ import { exchange, FakeAudioContext, FakeRecorder, FakeSocket } from '../../test
 import { TalkSession } from './talk'
 import { createTalkMedia } from './talkMedia'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), transcribeRecording: vi.fn(), synthesizeSpeech: vi.fn() }))
-
 /** `talk.end_of_speech_ms`: the silence that ends a turn whose stream was lost before any words. */
 const END_OF_SPEECH_MS = 1000
 const SPOKEN = 0.8

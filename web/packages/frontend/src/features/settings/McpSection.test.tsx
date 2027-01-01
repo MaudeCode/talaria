@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { McpCostPolicySchema, type McpEventsSchema, type McpParallelCallsSchema, type McpToolFilterSchema } from '@maudecode/talaria-web-contracts'
 import type { z } from 'zod'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -10,24 +10,19 @@ import { QueryClientProvider } from '@tanstack/react-query'
 // A stateful stand-in for the server: the PATCH flips config, and the next GET reports the server's new status.
 const enabled: Record<string, boolean> = { github: true }
 const TOOLS = [{ name: 'create_issue', server: 'github', description: 'Open an issue', status: 'active' as const }, { name: 'list_pulls', server: 'github', description: 'List pull requests', status: 'active' as const }]
-vi.mock(import('../../api/endpoints'), async () => {
-  const { contractOutput } = await import('../../test/responses')
-  return {
-  saveMcpCostPolicy: vi.fn(),
-  saveMcpEvents: vi.fn(),
-  saveMcpToolFilter: vi.fn(),
-  saveMcpParallelCalls: vi.fn(),
-  fetchMcpServers: vi.fn(() => Promise.resolve(contractOutput('mcp.servers', { toggle_supported: true, reload_required: true, servers: Object.entries(enabled).map(([name, on]) => ({ name, transport: 'stdio', enabled: on, status: on ? 'active' : 'disabled', can_toggle: true, health: on ? 'unhealthy' : 'not_checked', tool_count: on ? 2 : null })) }))),
-  fetchMcpTools: vi.fn((q: string) => Promise.resolve(contractOutput('mcp.tools', { tools: TOOLS.filter((t) => !q || t.name.includes(q)), total: TOOLS.length }))),
-  toggleMcpServer: vi.fn((name: string, on: boolean) => { enabled[name] = on; return Promise.resolve(contractOutput('mcp.toggle', { ok: true, name, enabled: on })) }),
-  }
-})
-vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { applyLocale } from '../../i18n/runtime'
 import { showToast } from '../toast/toast'
 import { McpSection } from './McpSection'
 import { testQueryClient } from '../../test/fixtures'
+import { replaceEndpoints } from '../../test/endpoints'
+import { contractOutput } from '../../test/responses'
+
+beforeEach(() => { replaceEndpoints({
+  fetchMcpServers: () => Promise.resolve(contractOutput('mcp.servers', { toggle_supported: true, reload_required: true, servers: Object.entries(enabled).map(([name, on]) => ({ name, transport: 'stdio', enabled: on, status: on ? 'active' : 'disabled', can_toggle: true, health: on ? 'unhealthy' : 'not_checked', tool_count: on ? 2 : null })) })),
+  fetchMcpTools: (q: string) => Promise.resolve(contractOutput('mcp.tools', { tools: TOOLS.filter((t) => !q || t.name.includes(q)), total: TOOLS.length })),
+  toggleMcpServer: (name: string, on: boolean) => { enabled[name] = on; return Promise.resolve(contractOutput('mcp.toggle', { ok: true, name, enabled: on })) },
+}) })
 
 function renderMcp() {
   const qc = testQueryClient()

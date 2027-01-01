@@ -666,6 +666,18 @@
       ],
       "message": "test-audit heavy: check what the report does at its owners (its navigation delegate with synthetic navigation actions, its injected script in JavaScriptCore) instead of loading the document outside a screenshot run (docs/testing.md)"
     },
+    "heavy-endpoint-mock": {
+      "paths": [
+        "web/packages/frontend/src/"
+      ],
+      "excludePaths": [
+        "web/packages/frontend/src/test/setup.ts"
+      ],
+      "patterns": [
+        "\\bvi\\.(?:do)?[mM]ock\\(\\s*(?:import\\(\\s*)?['\"][^'\"]*/endpoints['\"]"
+      ],
+      "message": "test-audit heavy: answer endpoints with replaceEndpoints from src/test/endpoints.ts; a module mock makes the file load every module again in its own environment (docs/testing.md)"
+    },
     "fake-endpoint-mock": {
       "paths": [
         "web/packages/frontend/src/"
@@ -674,7 +686,7 @@
         "\\bvi\\.(?:do)?[mM]ock\\(\\s*['\"][^'\"]*api/endpoints['\"]",
         "\\.mock(?:Resolved|Return)Value(?:Once)?\\([^\\n]*\\bas\\s+(?:never|any|unknown)\\b"
       ],
-      "message": "test-audit fake: mock the endpoints module typed by the real module (vi.mock(import('…/api/endpoints'), …)) and hand a mock its answer without a cast, built through src/test/responses.ts (docs/testing.md)"
+      "message": "test-audit fake: answer endpoints with replaceEndpoints (src/test/endpoints.ts), or type a module mock a listed file still needs by the real module (vi.mock(import('…/api/endpoints'), …)), and hand a mock its answer without a cast, built through src/test/responses.ts (docs/testing.md)"
     },
     "vacuous-authority-spy": {
       "paths": [

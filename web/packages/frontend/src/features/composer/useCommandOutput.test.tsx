@@ -6,8 +6,6 @@ import { useCommandOutput } from './useCommandOutput'
 import { teardownAll } from '../../stream/connection'
 import { testQueryClient } from '../../test/fixtures'
 
-vi.mock(import('../../api/endpoints'), () => ({ execCommand: vi.fn() }))
-
 it('cancels on replacement, dismissal, session/profile/server switch and unmount without replay', async () => {
   const calls: { signal: AbortSignal | undefined; finish: (result: { output: string }) => void }[] = []
   vi.mocked(api.execCommand).mockImplementation((_command, _sid, signal?: AbortSignal) => new Promise((finish) => { calls.push({ signal, finish }) }))

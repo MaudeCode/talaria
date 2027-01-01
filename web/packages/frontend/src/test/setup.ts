@@ -1,8 +1,11 @@
 import '@testing-library/jest-dom/vitest'
 import { afterAll, afterEach, expect, vi } from 'vitest'
 import { cleanup, configure } from '@testing-library/react'
-import { resetLoadedFeedback } from './feedback'
-import { resetToastsForTests } from '../features/toast/toast'
+import { mockedEndpoints, resetEndpoints } from './endpoints'
+import { keepFeedbackReset, resetLoadedFeedback } from './feedback'
+import { resetToasts, spiedErrorToast, spiedToast } from './toasts'
+// Loaded here so that resetToasts also clears the store for a test that mocks the module.
+import '../features/toast/toast'
 
 // Allow slow CI workers longer than the libraries' 1 s default. Stay below the 20 s
 // test timeout so a failed wait reports its last assertion.
@@ -28,6 +31,14 @@ vi.mock('../api/sse', async (original) => ({
   openSessionStream: () => ({ close: () => undefined, readyState: () => 1 }),
 }))
 
+// Vitest keeps a mock for one file, so setup registers these for each file. Their state lives in the modules they use,
+// which the files of a shared worker reuse.
+vi.mock(import('../api/endpoints'), async (original) => mockedEndpoints(await original()))
+vi.mock(import('../features/settings/FeedbackDialog'), async (original) => keepFeedbackReset(await original()))
+vi.mock(import('../features/toast/toast'), async (original) => spiedToast(await original()))
+// Setup never loads errorToast: it would keep this toast module in a test that mocks its own.
+vi.mock(import('../features/toast/errorToast'), async (original) => spiedErrorToast(await original()))
+
 // jsdom has no matchMedia: a page that reads a media query (Settings › Chat's phone rule, TAL-2160) renders as on a wide
 // screen unless its test stubs one.
 window.matchMedia ??= ((query: string) => ({ matches: false, media: query, onchange: null, addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false })) as unknown as typeof window.matchMedia
@@ -39,8 +50,11 @@ if (!Reflect.has(HTMLElement.prototype, 'scrollTo')) HTMLElement.prototype.scrol
 afterEach(() => {
   cleanup()
   // A dismissed toast stays in the module-global store until a real timer removes it; the next test must not read it (TAL-2602).
-  resetToastsForTests()
+  resetToasts()
+  resetEndpoints()
   resetLoadedFeedback()
+  // jsdom has no Clipboard API. user-event, or a test, puts one on the page, which the files of a shared worker reuse.
+  Reflect.deleteProperty(navigator, 'clipboard')
   window.localStorage.clear()
   window.sessionStorage.clear()
 })

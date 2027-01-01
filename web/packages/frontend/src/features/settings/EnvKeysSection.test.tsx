@@ -5,22 +5,20 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import type { EnvKeyItem, EnvKeysList } from '@maudecode/talaria-web-contracts'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => {
-  const { pendingEndpoints } = await import('../../test/responses')
-  return pendingEndpoints(await importOriginal())
-})
-vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
-
+import * as api from '../../api/endpoints'
 import { deleteEnvKey, fetchEnvKeys, setEnvKey } from '../../api/endpoints'
 import { BootstrapContext } from '../../app/bootstrap'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { ApiError } from '../../schemas/common'
 import { deferred, testQueryClient } from '../../test/fixtures'
-import { contractOutput } from '../../test/responses'
+import { contractOutput, pendingEndpoints } from '../../test/responses'
 import { renderRouted } from '../../test/router'
 import { showToast } from '../toast/toast'
 import { SectionMenu } from './SettingsLayout'
 import { SettingsSection } from './SettingsSection'
+import { replaceEndpoints } from '../../test/endpoints'
+
+beforeEach(() => { replaceEndpoints(pendingEndpoints(api)) })
 
 function makeItem(overrides: Partial<EnvKeyItem> & Pick<EnvKeyItem, 'key' | 'label' | 'section'>): EnvKeyItem {
   return {

@@ -3,8 +3,6 @@ import * as api from '../../api/endpoints'
 import { exchange, FakeAudioContext, FakeRecorder, FakeSocket } from '../../test/dictationFakes'
 import { dictateLive, liveDictationErrorKind, toPcm16, type PcmCapture } from './liveDictation'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), transcribeRecording: vi.fn() }))
-
 const track = { stop: vi.fn() }
 const getUserMedia = vi.fn(() => Promise.resolve({ getTracks: () => [track] }))
 

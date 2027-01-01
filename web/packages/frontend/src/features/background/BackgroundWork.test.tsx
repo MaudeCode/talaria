@@ -4,13 +4,6 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import type { BackgroundTask } from '@maudecode/talaria-web-contracts'
 
-vi.mock(import('../../api/endpoints'), () => ({
-  fetchBackgroundTasks: vi.fn(),
-  fetchBackgroundResult: vi.fn(),
-  dismissBackgroundTask: vi.fn(),
-  stopBackgroundTask: vi.fn(),
-  steerBackgroundTask: vi.fn(),
-}))
 import * as api from '../../api/endpoints'
 import { AgentsPage } from './AgentsPage'
 import { BackgroundWorkCard, useBackgroundTasks } from './BackgroundWork'

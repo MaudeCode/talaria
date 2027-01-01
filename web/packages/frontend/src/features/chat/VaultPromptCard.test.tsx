@@ -10,14 +10,17 @@ import type { LiveTurn } from '../../stream/reducer'
 // The shared contract examples every client renders (TAL-887).
 const fixture = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../../contracts/fixtures/vault-prompts.json'), 'utf8')) as Record<'unlock' | 'save_login' | 'code' | 'skill_secret' | 'agent_secret', { pending: ClarifyPending }>
 let head: ClarifyPending | null = null
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
-  ...(await importOriginal()), fetchClarifyPending: vi.fn(() => Promise.resolve({ pending: head, pending_count: head ? 1 : 0 })), respondClarify: vi.fn(() => Promise.resolve({ ok: true })),
-}))
 import * as api from '../../api/endpoints'
 import { ApiError } from '../../schemas/common'
 import { useClarify } from './useClarify'
 import { VaultPromptCard, useVaultPrompt } from './VaultPromptCard'
 import { testQueryClient } from '../../test/fixtures'
+import { replaceEndpoints } from '../../test/endpoints'
+
+beforeEach(() => { replaceEndpoints({
+  fetchClarifyPending: () => Promise.resolve({ pending: head, pending_count: head ? 1 : 0 }),
+  respondClarify: () => Promise.resolve({ ok: true }),
+}) })
 
 const streaming = { status: 'streaming', clarify: null } as unknown as LiveTurn
 

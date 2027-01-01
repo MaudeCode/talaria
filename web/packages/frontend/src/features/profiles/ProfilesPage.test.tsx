@@ -1,15 +1,21 @@
 import { BootstrapContext } from '../../app/bootstrap'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useParams, useSearch } from '@tanstack/react-router'
 import { SettingsSearchSchema } from '../../schemas/url'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  fetchProfiles: vi.fn(() => Promise.resolve({
+import * as api from '../../api/endpoints'
+import { showErrorToast } from '../toast/errorToast'
+import { ProfilesPage } from './ProfilesPage'
+import { Toaster } from '../toast/Toaster'
+import { testQueryClient } from '../../test/fixtures'
+import { replaceEndpoints } from '../../test/endpoints'
+
+beforeEach(() => { replaceEndpoints({
+  fetchProfiles: () => Promise.resolve({
     profiles: [
       { name: 'default', is_default: true, display_name: '', description: '', has_avatar: false, canonical_session: null, uses_default_model: true, name_differs: false },
       { name: 'scout', is_default: false, display_name: 'Research lead', description: 'Finds sources.', has_avatar: true, canonical_session: { session_id: 'scout-root', tip_session_id: 'scout-tip' }, uses_default_model: false, name_differs: true,
@@ -17,19 +23,13 @@ vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
     ],
     active: 'default',
     single_profile_mode: false,
-  })),
-  deleteProfile: vi.fn(), createProfile: vi.fn(), updateProfile: vi.fn(),
-  fetchSettings: vi.fn(() => Promise.resolve({ bot_name: 'Maude' })), saveSettings: vi.fn((patch: Record<string, unknown>) => Promise.resolve({ bot_name: 'Maude', ...patch })),
-  fetchModels: vi.fn(() => Promise.resolve({ groups: [{ provider: 'OpenAI Codex', provider_id: 'openai-codex', models: [{ id: '@openai-codex:gpt-6-astra', label: 'GPT-6 Astra', provider_id: 'openai-codex' }] }] })),
-  fetchBootstrap: vi.fn(async () => (await import('../../schemas/adapters/memory')).DEFAULT_BOOTSTRAP),
-  switchProfile: vi.fn(() => Promise.resolve({ profiles: [{ name: 'scout', canonical_session: { session_id: 'scout-root', tip_session_id: 'scout-live' } }], active: 'scout', is_default: false, default_model: null, default_model_provider: null, default_workspace: null })),
-}))
-vi.mock(import('../toast/errorToast'), () => ({ showErrorToast: vi.fn() }))
-import * as api from '../../api/endpoints'
-import { showErrorToast } from '../toast/errorToast'
-import { ProfilesPage } from './ProfilesPage'
-import { Toaster } from '../toast/Toaster'
-import { testQueryClient } from '../../test/fixtures'
+  }),
+  fetchSettings: () => Promise.resolve({ bot_name: 'Maude' }),
+  saveSettings: (patch: Record<string, unknown>) => Promise.resolve({ bot_name: 'Maude', ...patch }),
+  fetchModels: () => Promise.resolve({ groups: [{ provider: 'OpenAI Codex', provider_id: 'openai-codex', models: [{ id: '@openai-codex:gpt-6-astra', label: 'GPT-6 Astra', provider_id: 'openai-codex' }] }] }),
+  fetchBootstrap: async () => (await import('../../schemas/adapters/memory')).DEFAULT_BOOTSTRAP,
+  switchProfile: () => Promise.resolve({ profiles: [{ name: 'scout', canonical_session: { session_id: 'scout-root', tip_session_id: 'scout-live' } }], active: 'scout', is_default: false, default_model: null, default_model_provider: null, default_workspace: null }),
+}) })
 
 /** The page at Settings > Profiles, `?name=` included, under a router that also holds the pages its links open. */
 async function renderPage(bootstrap = DEFAULT_BOOTSTRAP, path = '/settings/profiles') {

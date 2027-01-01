@@ -5,7 +5,6 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { SessionSkillsSchema } from '@maudecode/talaria-web-contracts'
 import fixture from '../../../../../../contracts/fixtures/session-skills.json'
 
-vi.mock(import('../../api/endpoints'), () => ({ fetchSessionSkills: vi.fn(), fetchSkillContent: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { SessionSkillsPage } from './SessionSkillsPage'

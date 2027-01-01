@@ -1,14 +1,9 @@
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 
-// Every endpoint but the settings read and write stays pending.
-vi.mock(import('../../api/endpoints'), async (importOriginal) => {
-  const { pendingEndpoints } = await import('../../test/responses')
-  return { ...pendingEndpoints(await importOriginal()), saveSettings: vi.fn(), fetchSettings: vi.fn() }
-})
-vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
+import * as api from '../../api/endpoints'
 import { fetchSettings, saveSettings } from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { BootstrapContext } from '../../app/bootstrap'
@@ -20,6 +15,11 @@ import { deferred, testQueryClient } from '../../test/fixtures'
 import { hideComposerControl } from '../composer/ComposerControls'
 import { showToast } from '../toast/toast'
 import { SettingsSection } from './SettingsSection'
+import { replaceEndpoints } from '../../test/endpoints'
+import { pendingEndpoints } from '../../test/responses'
+
+// Every endpoint but the settings read and write stays pending.
+beforeEach(() => { replaceEndpoints(pendingEndpoints(api)) })
 
 /** The ten hideable controls in the composer's order, by the name each toggle in the drawing has. */
 const CONTROLS = ['Attach button', 'Model', 'Reasoning', 'Profile', 'Workspace', 'Toolsets', 'Provider quota', 'Context ring', 'Microphone', 'YOLO Turn off button; the warning always shows']

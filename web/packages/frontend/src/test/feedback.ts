@@ -1,13 +1,12 @@
-import { vi } from 'vitest'
+import type * as FeedbackDialog from '../features/settings/FeedbackDialog'
 
-// Importing the dialog in setup would load Settings in every file and cache endpoints before tests can mock them.
-// Keep this registration in the same module cache as the dialog, since setup itself runs again for each shared file.
+// Importing the dialog in setup would load Settings in every file. Setup passes it through here when a test loads it, and
+// this module keeps its reset for the later files of a shared worker, which reuse the loaded dialog.
 let reset: (() => void) | undefined
-vi.mock(import('../features/settings/FeedbackDialog'), async (original) => {
-  const dialog = await original()
+export function keepFeedbackReset(dialog: typeof FeedbackDialog): typeof FeedbackDialog {
   reset = dialog.resetFeedbackForTests
   return dialog
-})
+}
 
 export function resetLoadedFeedback(): void {
   reset?.()
