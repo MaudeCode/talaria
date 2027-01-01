@@ -1412,6 +1412,7 @@ print(json.dumps({routes!r}[sys.argv[-1].removeprefix("repos/MaudeCode/talaria/a
         base = self.commit("fixture Web workflow")
         cases = [
             ("server runner", original.replace("ubuntu-latest", "ubuntu-24.04", 1), {"web_server"}),
+            ("shared web build", original + "  web-build:\n    runs-on: ubuntu-latest\n", {"web_server", "web_frontend", "web_e2e"}),
             ("server checks", original + "  server-checks:\n    runs-on: ubuntu-latest\n", {"web_server"}),
             ("frontend static checks", original + "  frontend-static:\n    runs-on: ubuntu-latest\n", {"web_frontend"}),
             ("frontend unit tests", original + "  frontend-unit:\n    runs-on: ubuntu-latest\n", {"web_frontend"}),

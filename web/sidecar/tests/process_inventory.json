@@ -2965,6 +2965,13 @@
         ""
       ]
     },
+    "tests/test_suite_runner.py::test_server_requiring_cases_pin_to_shard_one_and_count_the_build_cost": {
+      "layer": "process",
+      "reason": "Actual pytest collection and sharded runner processes prove requires_server cases stay in shard 1, carry the server build cost in balancing, and run every case exactly once.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_suite_runner.py::test_shards_split_cases_so_each_runs_exactly_once": {
       "layer": "process",
       "reason": "Actual pytest subprocess startup, scheduling, isolation, journal/report validation and cleanup are the harness boundary under test.",

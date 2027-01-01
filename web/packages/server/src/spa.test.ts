@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { brotliCompress, brotliCompressSync, constants, gzipSync } from 'node:zlib'
 import { AssetCache, baseHrefFor, isPublicSpaPath, isSpaPath, quoteAll, SpaShell } from './spa.js'
-import { WEB_ROOT } from './test/harness.js'
 import { tempDir } from './test/temp-dir.js'
 
 vi.mock('node:zlib', async (importOriginal) => {
@@ -32,23 +31,6 @@ describe('SPA allowlist', () => {
 })
 
 describe('shell rendering', () => {
-  const shell = new SpaShell(resolve(WEB_ROOT, 'static/dist'))
-
-  it.skipIf(!shell.available())('substitutes every placeholder and keeps the build inline-free', () => {
-    const html = shell.renderShell('/session/abc', { lang: 'de', version: 'v1.2.3' })
-    expect(html).not.toMatch(/__BASE_HREF__|__LANG__|__WEBUI_VERSION__/)
-    expect(html).toContain('<base href="../">')
-    expect(html).toContain('<html lang="de"')
-    expect(html).not.toContain('<script>')
-    expect(html).not.toMatch(/onload=|onclick=/)
-    expect(html).toContain('type="module"')
-    expect(html).toContain('src="./assets/')
-  })
-
-  it.skipIf(!shell.available())('rejects a bogus lang', () => {
-    expect(shell.renderShell('/', { lang: '"><script>', version: 'v1' })).toContain('<html lang="en"')
-  })
-
   it('percent-encodes versions like urllib.parse.quote(safe="")', () => {
     expect(quoteAll('web-v1.2.3-dirty/x y')).toBe('web-v1.2.3-dirty%2Fx%20y')
     expect(quoteAll("a'b(c)*d~")).toBe('a%27b%28c%29%2Ad~')
@@ -78,6 +60,7 @@ describe('shell rendering', () => {
   })
 
   it('refuses paths that escape the dist root', async () => {
+    const shell = new SpaShell(tempDir('talaria-spa-escape-'))
     expect(await shell.asset('../server.py')).toBeNull()
     expect(await shell.asset('/etc/passwd')).toBeNull()
     expect(await shell.asset('')).toBeNull()

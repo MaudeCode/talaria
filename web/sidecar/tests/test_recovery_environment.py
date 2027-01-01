@@ -179,6 +179,7 @@ def test_recovery_retries_corrected_selection_without_discarding_debt(tmp_path):
     assert not receipt.exists()
 
 
+@pytest.mark.requires_server
 def test_server_retry_refreshes_runtime_and_restores_agent_rpcs(tmp_path):
     server = SIDECAR_ROOT.parent / 'packages/server/dist'
     assert (server / 'runtime.js').exists() and shutil.which('node') is not None, 'required environment recovery proof needs built server and Node 24'

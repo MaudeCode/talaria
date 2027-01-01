@@ -5,6 +5,7 @@ import { configDefaults, defineConfig } from 'vitest/config'
 
 const serverTests = 'src/**/*.test.ts'
 const stateDbLatencyTests = ['src/sessions/state-db-worker.test.ts']
+const builtFrontendTests = ['src/built-frontend.test.ts']
 
 // Only a top-level hook pins the whole file. A nested suite can opt back into the selected backend.
 function pinsJson(file: string): boolean {
@@ -41,7 +42,8 @@ export default defineConfig({
     // Measure the event-loop budgets without another test file competing for the runner's CPU.
     projects: [
       { extends: true, test: { name: 'state-db-latency', include: stateDbLatencyTests, exclude, sequence: { groupOrder: 0 } } },
-      { extends: true, test: { name: 'server', include: [serverTests], exclude: [...exclude, ...stateDbLatencyTests], sequence: { groupOrder: 1 } } },
+      { extends: true, test: { name: 'built-frontend', include: builtFrontendTests, exclude, sequence: { groupOrder: 1 } } },
+      { extends: true, test: { name: 'server', include: [serverTests], exclude: [...exclude, ...stateDbLatencyTests, ...builtFrontendTests], sequence: { groupOrder: 2 } } },
     ],
   },
 })

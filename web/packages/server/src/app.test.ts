@@ -2,11 +2,11 @@ import { createServer, IncomingMessage, request, ServerResponse } from 'node:htt
 import { Socket } from 'node:net'
 import { Worker } from 'node:worker_threads'
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { BootstrapSchema, AuthStatusSchema, HealthSchema } from '@maudecode/talaria-web-contracts'
-import { bootTestServer, cookieHeader, WEB_ROOT, type TestServer, post, json } from './test/harness.js'
+import { bootTestServer, cookieHeader, type TestServer, post, json } from './test/harness.js'
 import { bootOwnerAttachment, sid } from './test/gateway-owner.js'
 import { readImportableAgentSessionRowsAsync, stateDbSessionReadAsync, stateDbSessionSourcesAsync } from './sessions/state-db.js'
 import { FakeSidecar } from './sidecar/fake.js'
@@ -22,7 +22,6 @@ import { tempDir } from './test/temp-dir.js'
 import { createStorage } from './runtime.js'
 import { SqliteStorage } from './sessions/storage/sqlite.js'
 
-const DIST_INDEX = resolve(WEB_ROOT, 'static/dist/index.html')
 type Json = Record<string, unknown>
 
 describe('open server (no auth)', () => {
@@ -258,59 +257,6 @@ describe('open server (no auth)', () => {
   })
 
   describe('SPA shell and static assets', () => {
-    it.skipIf(!readFileSync(DIST_INDEX, 'utf8'))('shell routes render index.html with substituted placeholders', async () => {
-      for (const path of ['/', '/index.html', '/session/abc123', '/tasks', '/settings/providers', '/ext/desktop-companion', '/onboarding', '/login', '/share/tok']) {
-        const res = await s.get(path)
-        expect(res.status, path).toBe(200)
-        expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
-        expect(res.headers.get('cache-control')).toBe('no-store')
-        const html = await res.text()
-        expect(html).not.toContain('__BASE_HREF__')
-        expect(html).not.toContain('__LANG__')
-        expect(html).not.toContain('__WEBUI_VERSION__')
-        expect(html).toContain('<html lang="en">')
-        expect(html).toContain(path.split('/').filter(Boolean).length > 1 ? '<base href="../">' : '<base href="./">')
-      }
-      const share = await s.get('/share/tok')
-      expect(share.headers.get('x-robots-tag')).toBe('noindex, nofollow')
-    })
-
-    it('serves the service worker, manifest, hashed assets, and the legacy static alias', async () => {
-      const sw = await s.get('/sw.js')
-      expect(sw.status).toBe(200)
-      expect(sw.headers.get('service-worker-allowed')).toBe('/')
-      expect(sw.headers.get('cache-control')).toBe('no-store')
-      expect((await sw.text()).length).toBeGreaterThan(0)
-      for (const path of ['/manifest.json', '/manifest.webmanifest', '/session/manifest.webmanifest']) {
-        const res = await s.get(path)
-        expect(res.status, path).toBe(200)
-        expect(res.headers.get('content-type')).toBe('application/manifest+json; charset=utf-8')
-      }
-      const html = await (await s.get('/')).text()
-      const asset = /\.\/assets\/([A-Za-z0-9._-]+\.js)/.exec(html)?.[1]
-      expect(asset).toBeDefined()
-      const res = await s.get(`/assets/${asset}`, { headers: { 'accept-encoding': 'gzip' } })
-      expect(res.status).toBe(200)
-      expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
-      expect(res.headers.get('content-encoding')).toBe('gzip')
-      const etag = res.headers.get('etag')
-      expect(String(etag)).toMatch(/^W\/"[0-9a-f]+-[0-9a-f]+"$/)
-      const cached = await s.get(`/assets/${asset}`, { headers: { 'if-none-match': etag! } })
-      expect(cached.status).toBe(304)
-      expect((await s.get(`/static/dist/assets/${asset}`)).status).toBe(200)
-      expect(await s.rawStatus('/static/dist/%2e%2e/index.html')).toBe(404)
-      expect(await s.rawStatus('/static/dist/../../server.py')).toBe(404)
-      expect(await s.rawStatus('/static/../server.py')).toBe(404)
-      expect(await s.rawStatus('/static/dist/index.html')).toBe(200)
-      const brand = await s.get('/static/brand/favicon.svg?v=web-v1.2.3')
-      expect(brand.status).toBe(200)
-      expect(brand.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
-      expect((await s.get('/static/brand/favicon.svg?v=unknown')).headers.get('cache-control')).toBe('public, max-age=300')
-      expect((await s.get('/session/static/brand/favicon.svg')).status).toBe(200)
-      expect((await s.get('/session/static/missing.css')).status).toBe(404)
-      expect((await s.get('/favicon.ico')).headers.get('content-type')).toBe('image/x-icon')
-    })
-
     it('serves synthetic cold assets with gzip, ETag, MIME, replacement and path checks', async () => {
       const root = tempDir('talaria-static-')
       mkdirSync(join(root, 'dist', 'assets'), { recursive: true })
@@ -437,7 +383,13 @@ describe('open server (no auth)', () => {
 describe('password auth', () => {
   let s: TestServer
   const PASSWORD = 'correct horse battery staple'
-  beforeAll(async () => { s = await bootTestServer({ env: { TALARIA_WEB_PASSWORD: PASSWORD } }) })
+  beforeAll(async () => {
+    const dist = tempDir('talaria-auth-spa-')
+    writeFileSync(join(dist, 'index.html'), '<!doctype html><html lang="__LANG__"><head><base href="__BASE_HREF__"></head><body>login</body></html>')
+    writeFileSync(join(dist, 'sw.js'), 'self.version = "__WEBUI_VERSION__"\n')
+    writeFileSync(join(dist, 'manifest.webmanifest'), '{"name":"Talaria"}\n')
+    s = await bootTestServer({ env: { TALARIA_WEB_PASSWORD: PASSWORD }, deps: (deps) => { deps.spa = new SpaShell(dist) } })
+  })
   afterAll(() => s.close())
 
   const host = () => s.base.replace('http://', '')

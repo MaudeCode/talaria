@@ -195,15 +195,36 @@ class FailFastTests(unittest.TestCase):
 
 
 class WebBuildTests(unittest.TestCase):
-    def test_any_selected_web_suite_runs_the_shared_build(self):
+    def test_web_build_runs_only_for_suites_that_consume_it(self):
         """Outside a full run Playwright may have no spec to run. Without the build, selecting it alone would skip the
-        whole Web workflow, which fails the gate (TAL-3623)."""
+        whole Web workflow, which fails the gate (TAL-3623). Sidecar shards build only on shard 1 and never consume
+        web-build (TAL-3642)."""
         build = hosted.load(ROOT / ".github/workflows/web-verify.yml")["jobs"]["web-build"]
         suites = ("server", "sidecar", "frontend", "e2e")
         for selected in (None, *suites):
             with self.subTest(selected=selected):
                 inputs = {suite: suite == selected for suite in suites}
-                self.assertEqual(bool(evaluate(build["if"], {"inputs": inputs})), selected is not None)
+                self.assertEqual(bool(evaluate(build["if"], {"inputs": inputs})), selected in ("server", "frontend", "e2e"))
+
+    def test_test_shards_start_without_waiting_on_the_shared_build(self):
+        """Only jobs that consume the built frontend wait for web-build; test shards start right away and only
+        Sidecar shard 1 sets up Node and builds the server (TAL-3642)."""
+        jobs = hosted.load(ROOT / ".github/workflows/web-verify.yml")["jobs"]
+        def needs(name):
+            value = jobs[name].get("needs", [])
+            return [value] if isinstance(value, str) else list(value)
+        for name in ("server-checks", "frontend-static", "frontend-e2e", "frontend-e2e-specs"):
+            with self.subTest(waits=name):
+                self.assertIn("web-build", needs(name))
+        for name in ("server", "frontend-unit", "sidecar"):
+            with self.subTest(independent=name):
+                self.assertNotIn("web-build", needs(name))
+        toolchain = next(step for step in jobs["sidecar"]["steps"]
+                         if step.get("uses") == "./.github/actions/web-toolchain")
+        self.assertEqual(toolchain["with"].get("prebuilt"), None)
+        for shard, expected in ((1, True), (2, False), (8, False)):
+            with self.subTest(sidecar_shard=shard):
+                self.assertEqual(bool(render(toolchain["with"]["node"], {"matrix": {"shard": shard}})), expected)
 
 
 class DockerSmokeConcurrencyTests(unittest.TestCase):

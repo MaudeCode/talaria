@@ -547,6 +547,7 @@ WORKFLOW_PARTS = {
         ("call-output", "unrun"): {"tooling"},
     },
     ".github/workflows/web-verify.yml": {
+        ("job", "web-build"): {"web_server", *FRONTEND},
         ("job", "server"): {"web_server"},
         ("job", "server-checks"): {"web_server"},
         ("job", "frontend-static"): {"web_frontend"},

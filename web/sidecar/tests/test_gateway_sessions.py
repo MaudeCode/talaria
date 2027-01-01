@@ -95,7 +95,7 @@ def shared_owner(tmp_path_factory):
 
 @requires_agent
 @pytest.mark.parametrize("mode", ["shared", "reactions", "reaction-watch", "images", "batch", "approval", "approval-tell", "clarify", "detail",
-                                  "queued-controls", "model", "voice-stop", "connections", "work", "complete", "handoff", "transcript", "bridge", "commands",
+                                  "queued-controls", "model", pytest.param("voice-stop", marks=pytest.mark.requires_server), "connections", "work", "complete", "handoff", "transcript", "bridge", "commands",
                                   "frame-limit"])
 def test_real_native_owner_shared_admission_and_detach(request, shared_owner, mode):
     shared_owner(request, mode)
