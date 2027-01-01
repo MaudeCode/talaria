@@ -78,9 +78,9 @@ final class TranscriptMediaRenderingTests: XCTestCase {
         let window = try hostWindow(NavigationStack {
             CodeBlockPreviewView(preview: preview, client: fixture.client)
         }, size: variant.size) {
+            $0.userInterfaceStyle = variant.style
             $0.preferredContentSizeCategory = variant.textSize
         }
-        window.overrideUserInterfaceStyle = variant.style
         let mounted = await awaitCondition {
             guard let web = window.firstSubview(of: WKWebView.self),
                   let coordinator = web.navigationDelegate as? ShowFrameView.Coordinator else { return false }

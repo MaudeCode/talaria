@@ -66,6 +66,15 @@
       ],
       "message": "test-audit clock: a sidecar wait that must succeed takes EVENT_CEILING, or STEP_CEILING inside a command that run_agent bounds: poll with wait_for (conftest.py), and pass run_agent no timeout, because it ends a hang itself; only a read that expects silence or a test whose subject is the timeout holds a literal one, as an exception with its reason (docs/testing.md)"
     },
+    "clock-fixed-settle": {
+      "paths": [
+        "app/TalariaTests/"
+      ],
+      "multilinePatterns": [
+        "\\bsettle\\(\\s*(?:[1-9]|0?\\.\\d*[1-9])"
+      ],
+      "message": "test-audit clock: settle(seconds) is a fixed sleep on the run loop, which a loaded runner outlasts; wait for the state itself with awaitCondition, requireElement or awaitQuiet, or use commitDisplay(of:) to draw what is queued (docs/testing.md)"
+    },
     "clock-settled-offset": {
       "paths": [
         "app/TalariaTests/"
@@ -496,6 +505,16 @@
         "\\b(?:tempDir|mkdtemp(?:Sync)?)\\([^)]*\\bhomedir\\(\\)"
       ],
       "message": "test-audit host: write only under a directory the test made in os.tmpdir() (tempDir), never in the account's home (docs/testing.md)"
+    },
+    "hosted-stop-on-failure": {
+      "paths": [
+        "app/TalariaTests/",
+        "app/TalariaKit/Tests/"
+      ],
+      "multilinePatterns": [
+        "\\bcontinueAfterFailure\\s*=\\s*false\\b"
+      ],
+      "message": "test-audit host: continueAfterFailure = false hangs the run at an async test's first failure until the shard is killed; end the test with a throwing check instead (requireTrue, requireElement, XCTUnwrap) (docs/testing.md)"
     },
     "ready-send": {
       "paths": [

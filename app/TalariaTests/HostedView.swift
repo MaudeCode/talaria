@@ -107,6 +107,8 @@ enum HostedScene {
         _ = usesLocalKeyboard
         let scene = try current(file: file, line: line)
         let window = UIWindow(windowScene: scene)
+        // A pooled simulator can be left in dark mode, so a test that wants dark asks for it (TAL-3656).
+        window.traitOverrides.userInterfaceStyle = .light
         windows.add(window)
         guard let size, size != scene.coordinateSpace.bounds.size else { return window }
         window.frame = CGRect(origin: .zero, size: size)
@@ -907,6 +909,15 @@ final class HostedWindowFailureImageTests: XCTestCase {
             XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Page"))
         }
         XCTAssertEqual(attached, keepsHostedScreenshots ? HostedVariant.gallery.map { "matrix-\($0.name)" } : [])
+    }
+
+    /// A simulator in dark mode turned a hosted screen dark, and its pixel check failed (TAL-3656).
+    func testAHostedWindowStaysLightOnADarkDevice() throws {
+        let scene = try HostedScene.current()
+        scene.traitOverrides.userInterfaceStyle = .dark
+        defer { scene.traitOverrides.remove(UITraitUserInterfaceStyle.self) }
+        XCTAssertEqual(scene.traitCollection.userInterfaceStyle, .dark)
+        XCTAssertEqual(try hostWindow(Color.clear).traitCollection.userInterfaceStyle, .light)
     }
 
     func testPageWaitsForLoadedRowsBeforeInspection() async throws {

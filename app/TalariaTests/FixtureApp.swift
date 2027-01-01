@@ -497,6 +497,13 @@ extension XCTestCase {
         return try XCTUnwrap(found, message.isEmpty ? "Missing \(label)" : message, file: file, line: line)
     }
 
+    /// Fails an `async` test with `message` and ends it there when a check its later steps depend on does not hold.
+    /// Turning `continueAfterFailure` off records the failure but never starts the next test: the run hangs until it is
+    /// killed (TAL-3656).
+    func requireTrue(_ holds: Bool, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) throws {
+        _ = try XCTUnwrap(holds ? true : nil, message, file: file, line: line)
+    }
+
     /// Waits until no element satisfies `match`, and reports whether it went.
     @MainActor
     func awaitNoElement(
@@ -689,12 +696,23 @@ extension XCTestCase {
     /// Send activation.
     @MainActor
     func activateSend(in root: UIView, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let enabled = await awaitCondition {
-            HostedAccessibility.element(in: root, label: "Send")?.accessibilityTraits.contains(.notEnabled) == false
+        HostedAccessibility.activate(try await requireEnabledElement(in: root, "Send never enabled", file: file, line: line) {
+            $0.accessibilityLabel == "Send"
+        })
+    }
+
+    /// The element that satisfies `match`, once it takes taps. An optimistic change shows before the server confirms it,
+    /// and a control that write disables stays disabled until then (TAL-3656).
+    @MainActor
+    func requireEnabledElement(
+        in root: UIView, _ message: String, file: StaticString = #filePath, line: UInt = #line,
+        where match: @escaping (NSObject) -> Bool
+    ) async throws -> NSObject {
+        func enabled() -> NSObject? {
+            HostedAccessibility.elements(in: root).first { match($0) && !$0.accessibilityTraits.contains(.notEnabled) }
         }
-        XCTAssertTrue(enabled, "Send never enabled", file: file, line: line)
-        HostedAccessibility.activate(try XCTUnwrap(HostedAccessibility.element(in: root, label: "Send"), "Missing Send",
-                                                   file: file, line: line))
+        _ = await awaitCondition { enabled() != nil }
+        return try XCTUnwrap(enabled(), message, file: file, line: line)
     }
 
     /// Records the text Copy actions copy until the test ends, instead of the simulator-wide general pasteboard, which
