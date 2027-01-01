@@ -55,7 +55,54 @@ sys.exit(int(control.recv(1) or b"1"))
 '''
 
 
+CACHE_NODE = r'''
+import json, os, sys
+from pathlib import Path
+
+if sys.argv[1] == "-p":
+    print(__file__)
+    sys.exit()
+
+home = Path(os.environ["HOME"])
+cache_dir = home / ".cache" / "convex"
+cached_hit = (cache_dir / "binaries" / "v1" / "backend").read_text() if (cache_dir / "binaries" / "v1" / "backend").exists() else None
+(cache_dir / "binaries" / "v1").mkdir(parents=True, exist_ok=True)
+(cache_dir / "binaries" / "v1" / "downloaded").write_text("cached-binary\n")
+(home / ".convex").mkdir(parents=True, exist_ok=True)
+(home / ".convex" / "anon-state").write_text("ephemeral\n")
+Path(CAPTURE_PATH).write_text(json.dumps({
+    "argv": sys.argv[2:],
+    "cache_is_symlink": cache_dir.is_symlink(),
+    "cached_hit": cached_hit,
+}))
+'''
+
+
 class RelayLocalTests(unittest.TestCase):
+    def test_preserves_convex_cache_and_disables_typecheck(self):
+        with ExitStack() as stack:
+            root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/tmp"))).resolve()
+            caller_home = root / "caller-home"
+            existing = caller_home / ".cache" / "convex" / "binaries" / "v1" / "backend"
+            existing.parent.mkdir(parents=True, exist_ok=True)
+            existing.write_text("preexisting-binary\n")
+            capture = root / "capture.json"
+            node = root / "node"
+            node.write_text(f"#!{sys.executable}\n" + CACHE_NODE.replace("CAPTURE_PATH", repr(str(capture))))
+            node.chmod(0o700)
+            result = subprocess.run(
+                [sys.executable, CHECK],
+                env={"PATH": f"{root}:{os.defpath}", "HOME": str(caller_home), "TMPDIR": str(root)},
+                text=True, capture_output=True, timeout=TIMEOUT)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            recorded = json.loads(capture.read_text())
+            self.assertEqual(recorded["argv"], ["dev", "--once", "--typecheck", "disable", "--tail-logs", "disable"])
+            self.assertTrue(recorded["cache_is_symlink"])
+            self.assertEqual(recorded["cached_hit"], "preexisting-binary\n")
+            self.assertEqual((caller_home / ".cache" / "convex" / "binaries" / "v1" / "downloaded").read_text(),
+                             "cached-binary\n")
+            self.assertFalse((caller_home / ".convex").exists())
+
     def test_reaps_local_deployment(self):
         for outcome in (0, 7, signal.SIGTERM, signal.SIGINT):
             with self.subTest(outcome=outcome), ExitStack() as stack:

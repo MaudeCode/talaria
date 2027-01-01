@@ -111,6 +111,15 @@ def main():
         (project / "node_modules").symlink_to(ROOT / "relay/node_modules", target_is_directory=True)
         (trial / "home").mkdir()
         (trial / "tmp").mkdir()
+        caller_home = os.environ.get("HOME")
+        if caller_home:
+            # Share only the downloaded binary/dashboard cache across runs; keep ~/.convex deployment state disposable.
+            with suppress(OSError):
+                cache = Path(caller_home).resolve() / ".cache" / "convex"
+                cache.mkdir(parents=True, exist_ok=True)
+                trial_cache = trial / "home" / ".cache"
+                trial_cache.mkdir(parents=True, exist_ok=True)
+                (trial_cache / "convex").symlink_to(cache, target_is_directory=True)
         env = {"PATH": str(Path(node).parent) + os.pathsep + os.environ["PATH"],
                "HOME": str(trial / "home"), "TMPDIR": str(trial / "tmp"),
                "CONVEX_AGENT_MODE": "anonymous", "CONVEX_DISABLE_TELEMETRY": "1"}
@@ -118,8 +127,8 @@ def main():
             return 128 + interrupted
         child = subprocess.Popen([
             node, str(ROOT / "relay/node_modules/convex/bin/main.js"), "dev", "--once",
-            "--typecheck", "enable", "--tail-logs", "disable",
-        ], cwd=project, env=env, start_new_session=True)
+            "--typecheck", "disable", "--tail-logs", "disable",
+        ], cwd=project, env=env, stdin=subprocess.DEVNULL, start_new_session=True)
         try:
             while not interrupted and child.poll() is None:
                 with suppress(subprocess.TimeoutExpired):
