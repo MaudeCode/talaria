@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 
 SCRIPT = Path(__file__).with_name("release_notes.py").resolve()
@@ -512,6 +513,45 @@ class ReleaseNotesTests(unittest.TestCase):
         self.commit("TAL-2: release")
         self.generate(error="no preceding semantic release tag")
         self.generate("--previous", baseline)
+
+    def test_committed_fragments_keep_their_exact_text(self):
+        # Without a final newline, in multibyte characters, with CRLF endings, and a plain one after them all.
+        entries = '{"entries": [{"category": "Fixed", "summary": "%s", "highlight": false}]}'
+        for number, source in ((2, entries % "Größe 😀"), (3, (entries % "日本語").replace(", ", ",\r\n") + "\r\n"),
+                               (4, entries % "Plain" + "\n")):
+            (self.root / f"changelog.d/TAL-{number}.json").write_bytes(source.encode())
+        self.commit("TAL-2, TAL-3, TAL-4: authored text")
+        self.generate()
+        release = json.loads((self.root / "out/release-notes.json").read_text(encoding="utf-8"))["releases"][0]
+        self.assertEqual([entry["summary"] for entry in release["sections"][0]["entries"]], ["Größe 😀", "日本語", "Plain"])
+        # The working tree's copies still match the committed ones.
+        self.cli("validate", "--base", "HEAD")
+
+    def test_reading_more_fragments_starts_no_more_git_processes(self):
+        def processes(name):
+            traces = self.root / "out" / name
+            traces.mkdir(parents=True)
+            # Git writes one trace file per process into the directory.
+            with unittest.mock.patch.dict(self.env, GIT_TRACE2_EVENT=str(traces)):
+                self.cli("validate", "--base", "HEAD", "--target", "HEAD")
+            return len(list(traces.iterdir()))
+
+        few = processes("few")
+        for number in range(2, 7):
+            self.add_fragment(number)
+        self.commit("TAL-2, TAL-3, TAL-4, TAL-5, TAL-6: more fragments")
+        self.assertGreater(few, 0)
+        self.assertEqual(processes("many"), few)
+
+    def test_unreadable_snapshots_name_what_is_wrong(self):
+        self.cli("validate", "--base", "nowhere", error="nowhere")
+        name = self.git("rev-parse", "HEAD:changelog.d/TAL-1.json")
+        (self.root / ".git/objects" / name[:2] / name[2:]).rename(self.root / "moved-object")
+        self.cli("validate", "--base", "HEAD", error=f"changelog.d/TAL-1.json: {name} missing")
+        (self.root / "moved-object").rename(self.root / ".git/objects" / name[:2] / name[2:])
+        self.write("app/changelog.d/TAL-1.json", '{"skip":"Second copy"}')
+        self.commit("TAL-1: duplicate")
+        self.cli("validate", "--base", "HEAD", error="duplicate release fragment across layouts: changelog.d/TAL-1.json")
 
     def test_markdown_escapes_authored_text_but_json_preserves_it(self):
         summary = "# Use <script> & [links](url) with *literal* text 😀"
