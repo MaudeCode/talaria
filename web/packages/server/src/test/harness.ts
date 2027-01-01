@@ -190,6 +190,8 @@ export async function bootTestServer(opts: BootOptions = {}): Promise<TestServer
     }),
     close: async () => {
       await running.close()
+      // Test files share a worker: a watcher left polling would arm its timer under a later file's fake clock (TAL-3707).
+      deps.gatewayWatchers.stopAll()
       // A test that names its own state directory may boot it again, like a SQLite database inside it.
       if (postgresSchema && env.TALARIA_WEB_STATE_DIR === state) await dropTestSchema(env.TALARIA_STORAGE_URL ?? '', postgresSchema)
       rmSync(root, { recursive: true, force: true })
