@@ -108,13 +108,16 @@ class AgentUpgradeCliTests(unittest.TestCase):
         self.env = {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "HOME": str(self.root / "home"),
+            "TMPDIR": str(self.root / "tmp"),
         }
         (self.root / "home").mkdir()
+        (self.root / "tmp").mkdir()
 
-    def run_cli(self, *args):
+    def run_cli(self, *args, extra_env=None):
         self.log.unlink(missing_ok=True)
+        env = {**self.env, **(extra_env or {})}
         result = subprocess.run([sys.executable, str(SCRIPT), *args],
-                                cwd=ROOT, env=self.env, capture_output=True, text=True)
+                                cwd=ROOT, env=env, capture_output=True, text=True)
         events = [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
         return result, events
 
@@ -157,6 +160,21 @@ class AgentUpgradeCliTests(unittest.TestCase):
         self.assertNotEqual(misplaced.returncode, 0)
         self.assertEqual(events, [])
         self.assertIn("--layout applies only to agent-upgrade", misplaced.stderr)
+
+    def test_hosted_runner_skips_only_the_final_compose_down(self):
+        result, events = self.run_cli(
+            "agent-upgrade", "--layout", "two-container",
+            extra_env={"GITHUB_ACTIONS": "true"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertEqual(sum(1 for event in events if event["op"] == "down"), 0, events)
+
+        result, events = self.run_cli(
+            "agent-upgrade",
+            extra_env={"GITHUB_ACTIONS": "true"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertEqual(sum(1 for event in events if event["op"] == "down"), 1, events)
 
 
 if __name__ == "__main__":

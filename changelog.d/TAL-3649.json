@@ -1,0 +1,11 @@
+{
+  "entries": [
+    {
+      "category": "Changed",
+      "summary": "Multi-container Docker setups copy only the Agent source files Talaria Web uses into the shared volume, speeding up first startup after an Agent update.",
+      "highlight": false,
+      "components": ["web"],
+      "announce": false
+    }
+  ]
+}

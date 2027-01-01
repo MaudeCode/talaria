@@ -439,5 +439,246 @@ class PackageInstall(unittest.TestCase):
                         result.stdout + result.stderr)
 
 
+AGENT_ENTRYPOINT = Path(__file__).resolve().parents[2] / "docker_agent_entrypoint.bash"
+
+
+class AgentSourceCopy(unittest.TestCase):
+    """Both container entrypoints copy the same filtered Agent source tree and preserve modes (TAL-3649)."""
+
+    REVISION = "4" * 40
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="talaria-agent-source-copy-")
+        self.root = Path(self.temporary.name)
+        self.source = self.root / "opt-hermes"
+        self.shared = self.root / "shared-src"
+        self.stage = self.root / "stage-src"
+        self.ready = self.root / "ready"
+        self.stubs = self.root / "stubs"
+        for directory in (self.source, self.shared, self.stubs):
+            directory.mkdir()
+        self.build_agent_tree(self.source)
+        self.build_stubs()
+
+    def tearDown(self):
+        for root in (self.source, self.shared, self.stage):
+            if root.exists():
+                for path in [root, *root.rglob("*")]:
+                    if path.is_symlink():
+                        continue
+                    try:
+                        path.chmod(0o755 if path.is_dir() else 0o644)
+                    except OSError:
+                        pass
+        self.temporary.cleanup()
+
+    def build_agent_tree(self, target):
+        files = {
+            "pyproject.toml": "[project]\nname = 'hermes-agent'\n",
+            "install-stamp.json": json.dumps({"commit": self.REVISION}),
+            ".install_method": "docker\n",
+            "hermes": "#!/bin/sh\necho hermes\n",
+            "agent/run.py": "print('ok')\n",
+            "agent/secret.cfg": "mode-640\n",
+            "tools/__init__.py": "",
+            "tools/file_tools.py": "# kept\n",
+            "tools/facts.json": json.dumps({
+                "schema": 1,
+                "packages": {
+                    "chromium": {"entry": "chromium-1254"},
+                    "node": {"entry": "node-26.15.1-linux-x64"},
+                    "venv": {"extras": ["all"]},
+                },
+            }),
+            "tools/chromium-1254/chrome": "large-browser-binary",
+            "tools/node-26.15.1-linux-x64/bin/node": "large-node-binary",
+            "tools/.install.lock": "",
+            ".venv/bin/python": "venv-python",
+            "venv/bin/python": "legacy-venv-python",
+            "uv-cache/archive-v0/wheel.whl": "cached-wheel",
+            ".git/HEAD": "ref: refs/heads/main\n",
+            ".playwright/browser": "playwright-data",
+            "build/output.o": "build-artifact",
+            "dist/pkg.whl": "dist-artifact",
+            "hermes_agent.egg-info/PKG-INFO": "egg-info",
+            "agent/nested.egg-info/PKG-INFO": "nested-egg-info",
+            "__pycache__/top.pyc": "pyc",
+            "agent/__pycache__/run.cpython-314.pyc": "nested-pyc",
+            "docker/entrypoint-dispatch.sh": "#!/bin/sh\necho DISPATCHED:$*\n",
+        }
+        for relative, content in files.items():
+            path = target / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        (target / "empty-dir").mkdir()
+        (target / "hermes").chmod(0o755)
+        (target / "docker/entrypoint-dispatch.sh").chmod(0o755)
+        (target / "agent/secret.cfg").chmod(0o640)
+        (target / "agent/link.py").symlink_to("run.py")
+
+    def build_stubs(self):
+        for name, body in (
+            ("mountpoint", "#!/bin/sh\nexit 0\n"),
+            ("flock", "#!/bin/sh\nexit 0\n"),
+        ):
+            stub = self.stubs / name
+            stub.write_text(body)
+            stub.chmod(0o755)
+
+    def clean_env(self, *, with_rsync=True):
+        if with_rsync:
+            path = f"{self.stubs}:{os.environ['PATH']}"
+        else:
+            no_rsync = self.root / "no-rsync-bin"
+            no_rsync.mkdir(exist_ok=True)
+            for tool in ("bash", "cat", "chmod", "cp", "dirname", "find", "id", "mkdir", "mv", "python3", "rm", "tar", "touch"):
+                real = shutil.which(tool)
+                if real and not (no_rsync / tool).exists():
+                    (no_rsync / tool).symlink_to(real)
+            path = f"{self.stubs}:{no_rsync}"
+        return {"PATH": path, "LC_ALL": "C", "HOME": str(self.root)}
+
+    def run_agent_entrypoint(self, *, with_rsync=False):
+        text = (
+            AGENT_ENTRYPOINT.read_text()
+            .replace("/opt/hermes", str(self.source))
+            .replace("/var/lib/talaria/hermes-agent-src", str(self.shared))
+            .replace("/tmp/talaria-agent-source-ready", str(self.ready))
+        )
+        script = self.root / "docker_agent_entrypoint.bash"
+        script.write_text(text)
+        return subprocess.run(
+            ["bash", str(script), "gateway", "run"],
+            env=self.clean_env(with_rsync=with_rsync),
+            text=True,
+            capture_output=True,
+        )
+
+    def run_web_staging(self, source, stage, *, with_rsync=True):
+        text = SCRIPT.read_text()
+        match = re.search(
+            r"^\s*# Agents since v0\.21\.6.*?chmod -R u\+w \"\$_stage_src\"[^\n]*\n\s*\|\| error_exit [^\n]*",
+            text,
+            re.M | re.S,
+        )
+        self.assertIsNotNone(match, "docker_init.bash staging block not found")
+        block = match.group(0).replace("/apptoo/", f"{SCRIPT.parent}/")
+        snippet = (
+            f"{entrypoint_code()}\n"
+            f"_agent_src={source}\n"
+            f"_stage_src={stage}\n"
+            f"{block}\n"
+            "echo STAGED-OK\n"
+        )
+        return subprocess.run(
+            ["bash", "-e", "-c", snippet],
+            env=self.clean_env(with_rsync=with_rsync),
+            text=True,
+            capture_output=True,
+        )
+
+    def snapshot_tree(self, root, *, ignore=()):
+        entries = {}
+        for path in sorted(root.rglob("*")):
+            rel = str(path.relative_to(root))
+            if rel in ignore:
+                continue
+            if path.is_symlink():
+                entries[rel] = ("symlink", os.readlink(path))
+            elif path.is_dir():
+                entries[rel] = ("dir", path.stat().st_mode & 0o7777)
+            else:
+                entries[rel] = ("file", path.stat().st_mode & 0o7777, path.read_bytes())
+        return entries
+
+    def test_entrypoint_and_web_staging_copy_the_same_filtered_set_and_preserve_modes(self):
+        result = self.run_agent_entrypoint(with_rsync=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("DISPATCHED:gateway run", result.stdout)
+        self.assertTrue(self.ready.is_file())
+        self.assertEqual((self.shared / ".talaria-source-revision").read_text().strip(), self.REVISION)
+
+        volume_entries = self.snapshot_tree(
+            self.shared,
+            ignore=(".talaria-source-revision", ".talaria-source.lock"),
+        )
+        # Volume keeps tools/facts.json and all real source, and omits store entries, caches, venvs and vcs.
+        self.assertIn("tools/facts.json", volume_entries)
+        self.assertIn("pyproject.toml", volume_entries)
+        self.assertIn("tools/file_tools.py", volume_entries)
+        self.assertIn("empty-dir", volume_entries)
+        for forbidden in (
+            "tools/chromium-1254",
+            "tools/chromium-1254/chrome",
+            "tools/node-26.15.1-linux-x64",
+            "tools/.install.lock",
+            ".venv",
+            "venv",
+            "uv-cache",
+            ".git",
+            ".playwright",
+            "build",
+            "dist",
+            "hermes_agent.egg-info",
+            "agent/nested.egg-info",
+            "__pycache__",
+            "agent/__pycache__",
+        ):
+            self.assertNotIn(forbidden, volume_entries, f"volume unexpectedly contains {forbidden}")
+
+        # Modes and symlinks in the volume match cp -a from the source tree.
+        self.assertEqual(volume_entries["hermes"][1], 0o755)
+        self.assertEqual(volume_entries["agent/secret.cfg"][1], 0o640)
+        self.assertEqual(volume_entries["agent/link.py"], ("symlink", "run.py"))
+
+        # Staging from the original full tree (simulating an old volume) with both rsync and tar
+        # copies the exact same set as the entrypoint, minus tools/facts.json.
+        expected_staged_paths = set(volume_entries) - {"tools/facts.json"}
+        for with_rsync in (True, False):
+            if with_rsync and not shutil.which("rsync"):
+                continue
+            with self.subTest(transport="rsync" if with_rsync else "tar"):
+                stage = self.root / f"stage-{'rsync' if with_rsync else 'tar'}"
+                staged = self.run_web_staging(self.source, stage, with_rsync=with_rsync)
+                self.assertEqual(staged.returncode, 0, staged.stdout + staged.stderr)
+                self.assertIn("STAGED-OK", staged.stdout)
+                staged_entries = self.snapshot_tree(stage)
+                self.assertNotIn("tools/facts.json", staged_entries)
+                self.assertNotIn("uv-cache", staged_entries)
+                self.assertEqual(set(staged_entries), expected_staged_paths)
+
+    def test_volume_filled_by_previous_entrypoint_is_not_refilled_and_stages_without_uv_cache(self):
+        # Simulate a volume filled by the previous cp -a entrypoint at the current revision,
+        # including unreadable excluded entries (.playwright and tools/.install.lock).
+        self.build_agent_tree(self.shared)
+        (self.shared / ".playwright").chmod(0o000)
+        (self.shared / "tools/.install.lock").chmod(0o000)
+        (self.shared / ".talaria-source-revision").write_text(f"{self.REVISION}\n")
+        (self.shared / ".legacy-volume-sentinel").write_text("keep")
+
+        result = self.run_agent_entrypoint(with_rsync=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"Shared Agent source already at {self.REVISION}", result.stdout)
+        self.assertTrue((self.shared / ".legacy-volume-sentinel").is_file())
+        self.assertTrue((self.shared / "uv-cache/archive-v0/wheel.whl").is_file())
+
+        staged = self.run_web_staging(self.shared, self.stage, with_rsync=bool(shutil.which("rsync")))
+        self.assertEqual(staged.returncode, 0, staged.stdout + staged.stderr)
+        self.assertIn("STAGED-OK", staged.stdout)
+        self.assertFalse((self.stage / "uv-cache").exists())
+        self.assertFalse((self.stage / "tools/chromium-1254").exists())
+        self.assertFalse((self.stage / "tools/.install.lock").exists())
+        self.assertFalse((self.stage / "tools/facts.json").exists())
+        self.assertTrue((self.stage / "pyproject.toml").is_file())
+
+    def test_malformed_facts_json_fails_closed(self):
+        (self.source / "tools/facts.json").write_text("{not-json")
+        result = self.run_agent_entrypoint(with_rsync=False)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(self.ready.exists())
+        staged = self.run_web_staging(self.source, self.stage, with_rsync=False)
+        self.assertNotEqual(staged.returncode, 0, staged.stdout + staged.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
