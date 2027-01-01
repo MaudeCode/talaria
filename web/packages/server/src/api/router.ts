@@ -151,14 +151,10 @@ export async function bootstrapPayload(ctx: RequestContext): Promise<Bootstrap> 
   }
 }
 
-/** The longest the bootstrap waits for its shell; past it the client reads the four routes itself. */
-// ponytail: fixed budget; a slow sidecar (profiles) must not hold the whole shell's first paint.
-const SHELL_BUDGET_MS = 1_000
-
 /**
  * TAL-1712: the bodies of `/api/settings`, `/api/profiles`, `/api/workspaces` and `/api/projects`, from the loaders
  * those routes call, under the authority the gate would give them. Any refusal, failure or a read slower than
- * `SHELL_BUDGET_MS` omits the whole shell; the bootstrap itself never fails for it.
+ * `deps.shellBudgetMs` omits the whole shell; the bootstrap itself never fails for it.
  */
 async function shellPayload(ctx: RequestContext): Promise<Pick<Bootstrap, 'shell'>> {
   const { deps } = ctx
@@ -170,7 +166,7 @@ async function shellPayload(ctx: RequestContext): Promise<Pick<Bootstrap, 'shell
     await bindPersonAccess(ctx, info)
   }
   let timer: NodeJS.Timeout | undefined
-  const late = new Promise<null>((resolve) => { timer = setTimeout(() => { resolve(null) }, SHELL_BUDGET_MS) })
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => { resolve(null) }, deps.shellBudgetMs) })
   try {
     const reads = Promise.all([settingsPayload(ctx), profileList(deps), workspaceList(deps), requestProfileReach(ctx, undefined).then((reach) => projectList(deps, reach))])
     const loaded = await Promise.race([reads, late])

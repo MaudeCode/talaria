@@ -48,11 +48,12 @@ describe('bootstrap shell on an open server', () => {
   })
 
   it('omits the shell rather than hold the bootstrap on a read that does not answer', async () => {
-    const load = vi.spyOn(s.deps.projects, 'load').mockReturnValue(new Promise(() => undefined))
+    const held = await bootTestServer({ sidecar: new FakeSidecar(), shellBudgetMs: 1 })
     try {
-      expect((await bootstrap(s)).shell).toBeUndefined()
+      vi.spyOn(held.deps.projects, 'load').mockReturnValue(new Promise(() => undefined))
+      expect((await bootstrap(held)).shell).toBeUndefined()
     } finally {
-      load.mockRestore()
+      await held.close()
     }
   })
 

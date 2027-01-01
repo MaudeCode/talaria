@@ -128,6 +128,8 @@ export interface CreateDepsOptions extends LoadConfigOptions {
   pty?: import('./tools/terminal.js').PtyModuleLike | null
   /** Gateway watcher poll interval (tests shorten the 5 s default). */
   gatewayPollMs?: number
+  /** The longest the bootstrap waits for its shell (tests lengthen the 1 s default). */
+  shellBudgetMs?: number
   /** Completion drain poll interval (tests shorten the 1 s default). */
   completionPollMs?: number
 }
@@ -1153,6 +1155,7 @@ export async function createDeps(opts: CreateDepsOptions): Promise<AppDeps> {
     settings,
     auth,
     startup: new StartupGate(),
+    shellBudgetMs: opts.shellBudgetMs ?? 1_000,
     spa: new SpaShell(config.distRoot),
     staticFiles: new AssetCache(config.staticRoot),
     release,

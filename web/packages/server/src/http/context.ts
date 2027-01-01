@@ -118,6 +118,9 @@ export interface AppDeps {
   settings: SettingsStore
   auth: AuthStore
   startup: StartupGate
+  /** The longest the bootstrap waits for its shell; past it the client reads the four routes itself. */
+  // ponytail: fixed budget; a slow sidecar (profiles) must not hold the whole shell's first paint.
+  shellBudgetMs: number
   spa: SpaShell
   /** Files under `static/` outside `dist/` (brand icons, extension SDK). */
   staticFiles: AssetCache
