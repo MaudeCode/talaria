@@ -4,7 +4,10 @@ refuses a job whose latest attempt still has a live owner."""
 from __future__ import annotations
 
 import pathlib
+import sqlite3
 import subprocess
+
+import pytest
 
 from conftest import AGENT_DIR, SidecarProcess, isolated_env, ledger_row, requires_agent, start_agent, wait_for
 
@@ -66,6 +69,21 @@ def _held_script(ready: pathlib.Path) -> str:
     return f"import pathlib, time\npathlib.Path({str(ready)!r}).touch()\ntime.sleep(120)\n"
 
 
+def _listed_running(sidecar: SidecarProcess, home: pathlib.Path, job_id: str) -> dict:
+    """The only job's listed row while its run is live. Read once: a listing that leaves out a live run hides Stop, so it
+    fails here, with what the ledger and the sidecar's log say about the run."""
+    listing = sidecar.result("cron.list", {"profile_home": str(home)})
+    [listed] = listing["jobs"]
+    if listed["live_execution"] is None:
+        try:
+            row = ledger_row(home, job_id)
+        except (TypeError, sqlite3.Error) as error:  # no row, or an unreadable ledger
+            row = repr(error)
+        pytest.fail("\n".join(["cron.list shows no live_execution for a running job", f"listing: {listing}", f"ledger row: {row}",
+                               "sidecar stderr:", *sidecar.stderr_lines[-40:]]))
+    return listed
+
+
 def _assert_booked_cancelled(sidecar: SidecarProcess, home: pathlib.Path, job_id: str, reason: str) -> None:
     params = {"profile_home": str(home), "job_id": job_id}
     stored = sidecar.result("cron.get", params)["job"]
@@ -95,11 +113,11 @@ def test_stopping_a_gateway_claimed_run_ends_it_and_books_cancelled(handshaken: 
     owner = start_agent(["-c", _GATEWAY_FIRE, job_id], cwd=AGENT_DIR, env=isolated_env(hermes_home, home=tmp_path), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     try:
         wait_for(ready.exists)
-        [listed] = handshaken.result("cron.list", {"profile_home": str(hermes_home)})["jobs"]
+        listed = _listed_running(handshaken, hermes_home, job_id)
         assert listed["live_execution"]["stopping"] is False and listed["running_elsewhere"] is True, listed
         assert handshaken.result("cron.cancel", {**params, "reason": "first reason"})["status"] == "stopping"
         assert handshaken.result("cron.cancel", {**params, "reason": "second reason"})["status"] == "stopping"
-        [listed] = handshaken.result("cron.list", {"profile_home": str(hermes_home)})["jobs"]
+        listed = _listed_running(handshaken, hermes_home, job_id)
         assert listed["live_execution"]["stopping"] is True, listed
         assert owner.wait(timeout=60) == 0, owner.stderr.read()
     finally:
@@ -116,7 +134,7 @@ def test_stopping_a_manual_script_run_ends_it_and_books_cancelled(handshaken: Si
     params = {"profile_home": str(hermes_home), "job_id": job_id}
     request = handshaken.request("cron.run", params)
     wait_for(ready.exists)
-    [listed] = handshaken.result("cron.list", {"profile_home": str(hermes_home)})["jobs"]
+    listed = _listed_running(handshaken, hermes_home, job_id)
     assert listed["live_execution"]["stopping"] is False, listed
     assert handshaken.result("cron.cancel", {**params, "reason": "first reason"})["status"] == "stopping"
     while (message := handshaken.next_message()).get("id") != request:
