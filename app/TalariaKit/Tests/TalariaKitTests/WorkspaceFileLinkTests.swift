@@ -126,7 +126,7 @@ final class WorkspaceFileLinkTests: XCTestCase {
         XCTAssertNil(parse("~/hosts", root: "/"))
     }
 
-    func testWorkspaceRootToleratesTrailingSlashAndWhitespace() {
+    func testWorkspaceRootNormalizesTrailingSlashAndWhitespace() {
         XCTAssertEqual(
             parse("./a.swift", root: " /Users/hermes/projects/app/ "),
             WorkspaceFileLink(path: "a.swift", line: nil)
@@ -184,7 +184,7 @@ final class WorkspaceFileLinkTests: XCTestCase {
         XCTAssertNil(parse(""))
     }
 
-    func testRejectsMalformedFileURLs() {
+    func testRejectsInvalidFileURLs() {
         XCTAssertNil(parse("file:Sources/Main.swift"))
         XCTAssertNil(parse("file://host/Users/hermes/projects/app/a.swift"))
         XCTAssertNil(parse("file:"))
@@ -192,7 +192,7 @@ final class WorkspaceFileLinkTests: XCTestCase {
 
     /// A position that does not parse is left on the path for the server to
     /// answer; it never turns into a guessed line.
-    func testMalformedPositionsDegradeToThePathAlone() {
+    func testInvalidPositionsDegradeToThePathAlone() {
         XCTAssertEqual(parse("./a.swift:12:"), WorkspaceFileLink(path: "a.swift:12:", line: nil))
         XCTAssertEqual(parse("./a.swift:abc"), WorkspaceFileLink(path: "a.swift:abc", line: nil))
         XCTAssertEqual(parse("./a.swift#L"), WorkspaceFileLink(path: "a.swift", line: nil))

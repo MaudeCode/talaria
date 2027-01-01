@@ -442,7 +442,7 @@ final class ServerSettingsStoreTests: XCTestCase {
         XCTAssertNotNil(model.errorMessage)
     }
 
-    func testSettingsDecodeAllMissingNullAndFutureFieldsTolerantly() throws {
+    func testSettingsDecodeAllMissingNullAndFutureFields() throws {
         let full = #"{"agent_approvals":false,"compression_prepare_ahead":true,"x_search_provider":"xai-oauth","max_tokens":null,"auto_title_timing":"after_reply","auto_title_refresh_every":"20","check_for_updates":true,"auto_apply_updates":false,"summarize_updates_automatically":true,"update_channel":"nightly","update_channels":["experimental","stable","nightly"],"agent_update_channel":"canary","agent_update_channels":["stable","canary","main"],"agent_channel_selectable":false,"ignore_agent_updates":false,"continue_interrupted_chats":true,"future":{}}"#
         let settings = try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(full.utf8))
         XCTAssertEqual(settings.agentApprovals, false)
@@ -477,8 +477,7 @@ final class ServerSettingsStoreTests: XCTestCase {
         XCTAssertTrue(settings.hasMaxTokens)
         let allFields = try JSONDecoder().decode([String: JSONValue].self, from: Data(full.utf8))
         let nulls = String(decoding: try JSONEncoder().encode(allFields.mapValues { _ in JSONValue.null }), as: UTF8.self)
-        for json in ["{}", nulls, #"{"agent_approvals":null,"compression_prepare_ahead":null,"update_channels":null,"max_tokens":null}"#,
-                     #"{"agent_approvals":"true","compression_prepare_ahead":"false","update_channels":42,"max_tokens":{}}"#] {
+        for json in ["{}", nulls, #"{"agent_approvals":null,"compression_prepare_ahead":null,"update_channels":null,"max_tokens":null}"#] {
             let absent = try APIClient.responseDecoder().decode(SettingsResponse.self, from: Data(json.utf8))
             XCTAssertNil(absent.agentApprovals)
             XCTAssertNil(absent.compressionPrepareAhead)

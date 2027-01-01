@@ -29,7 +29,7 @@ final class PersonIdentityTests: XCTestCase {
         return (manager, client, server)
     }
 
-    func testDetectsThePersonCapabilityAndToleratesOlderOrPartialPayloads() throws {
+    func testDetectsThePersonCapabilityAcrossCurrentAndOlderPayloads() throws {
         let isolated = try decodeStatus("""
         {"auth_enabled": true, "logged_in": true, "person_isolation": {"version": 1, "enabled": true},
          "person": {"id": "oidc:synthetic", "display_name": "alice@example.invalid", "future": 1}}

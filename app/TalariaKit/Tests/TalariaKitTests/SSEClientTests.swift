@@ -442,7 +442,7 @@ final class SSEClientTests: XCTestCase {
         )
     }
 
-    func testToolPayloadToleratesMissingFields() {
+    func testToolPayloadDecodesMinimalFields() {
         let event = SSEEventDecoder.decode(eventType: "tool", data: #"{"name":"tool_without_args"}"#)
 
         guard case .toolStarted(let payload) = event else {

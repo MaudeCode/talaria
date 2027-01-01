@@ -173,7 +173,7 @@ final class APIClientSessionListTests: APIClientTestCase {
         }
     }
 
-    func testSessionsDecodesDelegationAndReadOnlyMetadataTolerantly() async throws {
+    func testSessionsDecodesDelegationAndReadOnlyMetadata() async throws {
         let client = makeClient(handler: expectRequest(method: "GET", path: "/api/sessions", reply: """
             {
               "sessions": [

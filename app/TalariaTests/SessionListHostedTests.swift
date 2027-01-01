@@ -959,32 +959,36 @@ final class SessionListHostedTests: XCTestCase {
         XCTAssertFalse(valid.isValid)
     }
 
-    func testForegroundReturnPreservesTheSettledColumnChoice() async throws {
-        for isOpen in [false, true] {
-            let fixture = try FixtureApp(for: self)
-            UserDefaults.standard.set(isOpen ? "all" : "detailOnly", forKey: SessionSidebarDisclosureSettings.regularLandscapeVisibilityKey)
-            let scene = HostedScenePhase()
-            let size = HostedSize.duoInnerLandscape
-            let window = try hostWindow(ScenePhasedSessionList(fixture: fixture, scene: scene), size: size) {
-                $0.horizontalSizeClass = .regular
-                $0.verticalSizeClass = .regular
-            }
-            let ready = await awaitCondition {
-                guard let split = HostedAccessibility.splitViewController(under: window.rootViewController) else { return false }
-                return isOpen ? split.displayMode == .oneBesideSecondary : split.displayMode == .secondaryOnly
-            }
-            XCTAssertTrue(ready)
-            let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
-            let original = split.displayMode
-            scene.phase = .background
-            settle()
-            scene.phase = .active
-            settle(0.5)
-            XCTAssertEqual(split.displayMode, original)
-            XCTAssertEqual(UserDefaults.standard.string(forKey: SessionSidebarDisclosureSettings.regularLandscapeVisibilityKey), isOpen ? "all" : "detailOnly")
-            window.isHidden = true
-            window.rootViewController = nil
+    func testForegroundReturnPreservesTheSettledClosedColumnChoice() async throws {
+        try await assertForegroundReturnPreservesTheSettledColumnChoice(isOpen: false)
+    }
+
+    func testForegroundReturnPreservesTheSettledOpenColumnChoice() async throws {
+        try await assertForegroundReturnPreservesTheSettledColumnChoice(isOpen: true)
+    }
+
+    private func assertForegroundReturnPreservesTheSettledColumnChoice(isOpen: Bool) async throws {
+        let fixture = try FixtureApp(for: self)
+        UserDefaults.standard.set(isOpen ? "all" : "detailOnly", forKey: SessionSidebarDisclosureSettings.regularLandscapeVisibilityKey)
+        let scene = HostedScenePhase()
+        let size = HostedSize.duoInnerLandscape
+        let window = try hostWindow(ScenePhasedSessionList(fixture: fixture, scene: scene), size: size) {
+            $0.horizontalSizeClass = .regular
+            $0.verticalSizeClass = .regular
         }
+        let ready = await awaitCondition {
+            guard let split = HostedAccessibility.splitViewController(under: window.rootViewController) else { return false }
+            return isOpen ? split.displayMode == .oneBesideSecondary : split.displayMode == .secondaryOnly
+        }
+        XCTAssertTrue(ready)
+        let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
+        let original = split.displayMode
+        scene.phase = .background
+        settle()
+        scene.phase = .active
+        settle(0.5)
+        XCTAssertEqual(split.displayMode, original)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: SessionSidebarDisclosureSettings.regularLandscapeVisibilityKey), isOpen ? "all" : "detailOnly")
     }
 
     func testExplicitNewChatWaitsForSendAndFilesCreatesOnDemand() async throws {

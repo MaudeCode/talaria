@@ -142,7 +142,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
         XCTAssertEqual(response.workspaces?.first?.name, "Project")
     }
 
-    func testWorkspacesToleratesLegacyStringEntries() async throws {
+    func testWorkspacesDecodesLegacyStringEntries() async throws {
         let client = makeClient(handler: expectRequest(method: "GET", path: "/api/workspaces", reply: """
             {
               "workspaces": ["/Users/test/project"],
@@ -288,7 +288,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
         XCTAssertEqual(response.workspaces?.compactMap(\.path), ["/Users/test/b", "/Users/test/a"])
     }
 
-    func testWorkspaceMutationToleratesMissingWorkspacesEcho() async throws {
+    func testWorkspaceMutationDecodesMissingWorkspacesEcho() async throws {
         let client = makeClient { request in
             apiTestJSONResponse("""
             {"ok": true, "unexpected_new_field": {"nested": 1}}
@@ -448,7 +448,7 @@ final class APIClientWorkspaceFileTests: APIClientTestCase {
         XCTAssertEqual(response.lines, 2)
     }
 
-    func testFileReadToleratesMissingOptionalMetadata() async throws {
+    func testFileReadDecodesMissingOptionalMetadata() async throws {
         let client = makeClient(handler: expectRequest(method: "GET", path: "/api/file", reply: """
             {
               "content": "hello"

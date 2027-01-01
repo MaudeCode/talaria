@@ -1684,7 +1684,7 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertTrue(AgentLiveActivityReusePolicy.completion(row("run-2"), matches: reused))
     }
 
-    func testLiveActivityAttributesPersistRelayPublisherIdentityTolerantly() throws {
+    func testLiveActivityAttributesDecodeLegacyPayloadWithoutRelayPublisherIdentity() throws {
         struct LegacyAttributes: Encodable {
             var sessionID: String
             var sessionTitle: String

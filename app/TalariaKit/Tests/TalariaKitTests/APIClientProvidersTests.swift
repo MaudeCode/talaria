@@ -353,7 +353,7 @@ final class APIClientProvidersTests: APIClientTestCase {
         XCTAssertEqual(custom.models?.first?.label, "glm-4.7")
     }
 
-    func testProvidersDecodingToleratesAbsentAndUnknownFields() throws {
+    func testProvidersDecodingHandlesAbsentUnknownAndLegacyStringModels() throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
 

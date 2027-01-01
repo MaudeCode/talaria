@@ -14,7 +14,7 @@ final class ConfigurationSyncTests: XCTestCase {
 
     // MARK: - Payload and record shape
 
-    func testServerSetupPayloadDecodesOlderShapeTolerantly() throws {
+    func testServerSetupPayloadDecodesVersionOneShape() throws {
         let json = #"{"urlString":"https://old.example.test","displayName":"Old"}"#
         let setup = try ConfigurationSyncCodec.decoder().decode(SyncedServerSetup.self, from: Data(json.utf8))
 

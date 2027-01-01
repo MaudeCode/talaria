@@ -144,7 +144,7 @@ final class ModelCatalogTests: XCTestCase {
         XCTAssertEqual(options.first?.providerID, "opencode-go")
     }
 
-    func testModelsLiveResponseToleratesMissingFields() throws {
+    func testModelsLiveResponseDecodesEmptyPayload() throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let response = try decoder.decode(ModelsLiveResponse.self, from: Data("{}".utf8))

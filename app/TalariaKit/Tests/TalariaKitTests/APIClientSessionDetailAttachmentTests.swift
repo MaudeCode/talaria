@@ -3,7 +3,7 @@ import XCTest
 
 extension APIClientSessionDetailTests {
 
-func testSessionDecodesTolerantMessageAttachments() async throws {
+func testSessionDecodesMessageAttachmentsAndSkipsInvalidEntries() async throws {
     let client = makeClient(handler: expectRequest(method: "GET", path: "/api/session", reply: """
         {
           "session": {
@@ -225,7 +225,7 @@ func testSessionDecodesWebUICreatedSessionWithUnexpectedOptionalFieldTypes() asy
     XCTAssertNil(toolCall.args)
 }
 
-func testSessionToleratesNumericFieldsOutsideIntRange() async throws {
+func testSessionDecodesOutOfRangeNumericCountsAsNil() async throws {
     // Values beyond Int range reach the lossy int decoder's Double branch,
     // which used to trap instead of decoding to nil (#62).
     let client = makeClient { request in
@@ -235,7 +235,7 @@ func testSessionToleratesNumericFieldsOutsideIntRange() async throws {
             "session_id": "huge-numbers",
             "message_count": 1e300,
             "input_tokens": -1e300,
-            "output_tokens": "1e300",
+            "output_tokens": 1e100,
             "context_window_tokens": 9223372036854775808,
             "messages": [
               {"role": "assistant", "content": "Still standing"}

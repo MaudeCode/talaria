@@ -40,7 +40,7 @@ final class WhatsNewAnnouncementTests: XCTestCase {
         XCTAssertNil(WhatsNewAnnouncement.installed(info: try info(payload)), "Zero rows stays quiet")
     }
 
-    func testUnknownFieldsAndIconsDecodeTolerantly() throws {
+    func testUnknownFieldsAndIconsDecode() throws {
         var payload = try XCTUnwrap(fixture()["app"] as? [String: Any])
         payload["futureField"] = ["nested": true]
         var rows = try XCTUnwrap(payload["rows"] as? [[String: Any]])

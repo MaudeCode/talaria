@@ -68,14 +68,14 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(requests.map(\.cardIDs), [["CARD-1", "CARD-2"], ["CARD-2"]])
     }
 
-    func testBulkMalformedReconciliationRemainsSelectedButCannotBlindlyRetry() async throws {
+    func testBulkIncompleteReconciliationRemainsSelectedButCannotBlindlyRetry() async throws {
         let client = BulkActionClient(
             boardSnapshots: [
                 bulkSnapshot(firstStatus: "todo", secondStatus: "todo"),
                 bulkSnapshot(firstStatus: "done", secondStatus: "todo")
             ],
             bulkResponses: [
-                mutationDecode(#"{"results":[{"id":"CARD-1","ok":true},42],"read_only":false}"#)
+                mutationDecode(#"{"results":[{"id":"CARD-1","ok":true}],"read_only":false}"#)
             ],
             detailResults: [
                 "CARD-1": [

@@ -54,7 +54,7 @@ final class CustomHeaderModelTests: XCTestCase {
         XCTAssertEqual([CustomHeader].decodeFromStorage(#"{"unexpected":true}"#), [])
     }
 
-    func testDecodeIsTolerantOfMissingField() {
+    func testDecodeDefaultsMissingValueFromStorage() {
         // A row missing "value" decodes with an empty value rather than dropping
         // the whole list (tolerant decoding rule).
         let decoded = [CustomHeader].decodeFromStorage(#"[{"name":"X-Only-Name"}]"#)

@@ -132,7 +132,7 @@ final class APIClientGitTests: APIClientTestCase {
         XCTAssertEqual(status.changedCount, 0)
     }
 
-    func testGitStatusToleratesMissingFieldsAndUnknownKeys() async throws {
+    func testGitStatusDecodesMissingOptionalsAndUnknownKeys() async throws {
         let client = makeClient { request in
             apiTestJSONResponse("""
             {

@@ -38,7 +38,7 @@ final class APIClientSkillEndpointTests: APIClientTestCase {
         XCTAssertEqual(response.skills?[1].category, "research")
     }
 
-    func testSkillsToleratesMissingFields() async throws {
+    func testSkillsDecodesMinimalPayload() async throws {
         let client = makeClient(handler: expectRequest(method: "GET", path: "/api/skills", reply: """
             {"skills": [{"name": "minimal-skill"}]}
             """))
