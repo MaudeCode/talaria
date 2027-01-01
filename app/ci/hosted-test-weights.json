@@ -534,6 +534,7 @@
   "HostedViewTests/testMessageMenuMarkerReregistersAfterReparentingWithoutAnUpdate": 0.1,
   "HostedViewTests/testMessageMenuRegistryRetainsAMarkerAcrossTemporaryDetachment": 0.1,
   "HostedViewTests/testNativePrimaryActionRunsOnceAndDisabledItemsDoNotRun": 0.1,
+  "HostedViewTests/testPresentedAlertWaitsForTheAlertOverASheet": 0.2,
   "HostedViewTests/testTypingFindsAnExpandedComposerThatAppearsAfterTheFirstProbe": 2.7,
   "HostedViewTests/testTypingWaitsOutAMainActorBusyPastTenSeconds": 11.1,
   "HostedViewTests/testViewLookupVisitsEachBranchOnce": 0.0,
