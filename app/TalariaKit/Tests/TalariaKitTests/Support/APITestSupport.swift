@@ -878,7 +878,7 @@ final class ManualTestClock: Clock, @unchecked Sendable {
 /// Tells `ManualTestClock` when Swift concurrency has nothing left to run, however slow the host is. While tracking, the
 /// runtime's `swift_task_enqueueGlobal_hook` hands over every job bound for the concurrent pool; each runs on a Dispatch
 /// queue instead, still off the main thread, and is counted until it suspends or ends. Main-actor jobs have no such hook
-/// but run in the main queue's order, so a block queued behind them tells when they have run.
+/// but run in the main queue's order, whatever the load, so a block queued behind them tells when they have run.
 private enum ConcurrencyJobs {
     private typealias Original = @convention(thin) (UnownedJob) -> Void
     private typealias Hook = @convention(thin) (UnownedJob, Original) -> Void
@@ -891,6 +891,9 @@ private enum ConcurrencyJobs {
     }
 
     private static let state = OSAllocatedUnfairLock(initialState: State())
+    /// ponytail: how deep main-actor tasks may nest, each starting the next, before the innermost leaves the main actor
+    /// or ends; either one queues a tracked job. Raise it if a test ever nests them deeper.
+    private static let quietMainTurns = 10
     private nonisolated(unsafe) static let hook: UnsafeMutablePointer<Hook?> = {
         guard let symbol = dlsym(dlopen(nil, RTLD_LAZY), "swift_task_enqueueGlobal_hook") else {
             fatalError("This Swift runtime has no swift_task_enqueueGlobal_hook, which ManualTestClock needs")
@@ -934,17 +937,21 @@ private enum ConcurrencyJobs {
         }
     }
 
-    /// Resumes `waiter` after a main-queue turn that began with no tracked job left and saw none start. It loops here,
-    /// not in `settle`, because resuming a task is a tracked job itself.
+    /// Resumes `waiter` after `quietMainTurns` main-queue turns that began with no tracked job left and saw none start.
+    /// It loops here, not in `settle`, because resuming a task is a tracked job itself.
     private static func wait(_ waiter: CheckedContinuation<Void, Never>) {
         let started: Int? = state.withLock {
             if $0.unfinished == 0 { return $0.started }
             $0.waiters.append(waiter)
             return nil
         }
-        guard let started else { return }
+        if let started { takeMainTurn(quietMainTurns, since: started, for: waiter) }
+    }
+
+    private static func takeMainTurn(_ left: Int, since started: Int, for waiter: CheckedContinuation<Void, Never>) {
         DispatchQueue.main.async {
-            if state.withLock({ $0.started }) == started { waiter.resume() } else { wait(waiter) }
+            guard state.withLock({ $0.started }) == started else { return wait(waiter) }
+            if left == 1 { waiter.resume() } else { takeMainTurn(left - 1, since: started, for: waiter) }
         }
     }
 }
