@@ -120,7 +120,8 @@ SCRIPTS = {
     "test-critical-markdown-check.py": {"tooling"},
     "check-committed-images.py": {"tooling"},
     # Test defect rules and the per-test run-time budget (TAL-2403).
-    "test-rules.json": {"tooling"},
+    # The checker's frontend unit tests scan their fixtures with these rules (TAL-3491).
+    "test-rules.json": {"web_frontend", "tooling"},
     "test-rules-baseline.json": {"tooling"},
     "check-test-durations.py": {"tooling"},
     "test-check-test-durations.py": {"tooling"},

@@ -73,7 +73,7 @@ test('server notification interactions preserve canonical read, clear, action, s
   await page.clock.runFor(30_000)
   const expiredPopup = page.locator('.notification-toast').filter({ hasText: 'Expire unread' })
   await expect(expiredPopup).toBeVisible()
-  await expect(expiredPopup).toBeHidden({ timeout: 8_000 })
+  await expect(expiredPopup).toBeHidden()
   expect(records[0]?.unread).toBe(true)
 
   const urgent = row('00000000-0000-4000-8000-000000000003', {

@@ -7,8 +7,6 @@
     "clock-sleep": {
       "app/scripts/test-history-drag": 1,
       "app/scripts/test-ios-simulator-doctor": 1,
-      "app/scripts/test-ios-simulator-pool": 5,
-      "app/scripts/test-prepare-ui-simulator": 17,
       "app/scripts/test-run-ios": 2
     },
     "heavy-endpoint-mock": {
@@ -463,12 +461,6 @@
       "reason": "The fake xcodebuild simulates a hung test and a stream of slow test iterations so the watchdog can interrupt each process and collect its partial results."
     },
     {
-      "rule": "clock-short-wait",
-      "file": "web/packages/frontend/src/api/queryClient.test.ts",
-      "count": 1,
-      "reason": "The test asserts the 2 s deadline the query cache passes to requestIdleCallback, a production value, not a wait of its own."
-    },
-    {
       "rule": "fake-tolerance-decode",
       "file": "app/TalariaKit/Tests/TalariaKitTests/ChatDraftStoreTests.swift",
       "count": 1,
@@ -509,6 +501,54 @@
       "file": "app/TalariaKit/Tests/TalariaKitTests/WhatsNewAnnouncementTests.swift",
       "count": 2,
       "reason": "Proves the offline Info.plist What's New contract (app/docs/release-notes.md): missing, malformed, or mismatched bundled payloads stay quiet without hiding later rows."
+    },
+    {
+      "rule": "clock-sleep",
+      "file": "web/packages/frontend/e2e/server.ts",
+      "count": 1,
+      "reason": "The server start's 60 s ceiling: the log watcher or the child's exit settles the wait first and clears it."
+    },
+    {
+      "rule": "clock-sleep",
+      "file": "web/packages/server/src/cli/cli.test.ts",
+      "count": 2,
+      "reason": "Two stand-in detached workers, which outlive the launcher under test, end themselves after 8 s so no process leaks."
+    },
+    {
+      "rule": "clock-sleep",
+      "file": "web/packages/server/src/cli/cli.test.ts",
+      "count": 1,
+      "reason": "The stand-in worker's shutdown takes 6 s to prove that stop waits past five seconds instead of killing the group."
+    },
+    {
+      "rule": "clock-sleep",
+      "file": "web/sidecar/tests/test_recovery_environment.py",
+      "count": 1,
+      "reason": "The recovery probe's 30 s ceiling: a terminal recoveryChanged phase settles the wait first and clears it."
+    },
+    {
+      "rule": "clock-shell-sleep",
+      "file": "app/scripts/test-ios",
+      "count": 1,
+      "reason": "test-ios is the XCTest runner, not a test: this is the interval between its 30 reads of GitHub's run list after a dispatch."
+    },
+    {
+      "rule": "clock-shell-sleep",
+      "file": "app/scripts/test-ios-simulator-doctor",
+      "count": 1,
+      "reason": "The fake xcrun's wedged child outlives the doctor's probe timeout, which must kill it."
+    },
+    {
+      "rule": "clock-shell-sleep",
+      "file": "app/scripts/test-test-ios",
+      "count": 2,
+      "reason": "The fake xcodebuild spends 2 s installing or warming up, past the 1 s connection budget that must not charge for it."
+    },
+    {
+      "rule": "clock-shell-sleep",
+      "file": "app/scripts/test-test-ios",
+      "count": 3,
+      "reason": "Poll intervals inside bounded waits for a fake run to start, a waiting notice and a waiter's lockf child."
     }
   ]
 }

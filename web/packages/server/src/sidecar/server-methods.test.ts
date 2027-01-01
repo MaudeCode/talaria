@@ -55,7 +55,7 @@ describe('sidecar-originated server requests (TAL-1164)', () => {
     await vi.waitFor(() => {
       lines = readFileSync(replies, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
       expect(lines).toHaveLength(2)
-    }, { timeout: 10_000 })
+    })
     const byId: Record<string, unknown> = Object.fromEntries(lines.map((line) => [String(line.id), line]))
     expect(seen).toEqual([SIDECAR_SERVER_METHODS['server.session_list'].params.parse(recorded.params)])
     expect(byId['s:1']).toEqual({ jsonrpc: '2.0', id: 's:1', result: recorded.result })

@@ -37,7 +37,7 @@ test('the status above the composer names the running call and a held one, withi
         const warning = getComputedStyle(probe).color
         probe.remove()
         return getComputedStyle(el).color === warning
-      }), { timeout: 2000 }).toBe(name === 'held')
+      })).toBe(name === 'held')
       // The chip stays within the composer, its label cut short with an ellipsis rather than growing past it.
       const box = (await pill.boundingBox())!
       const composer = await page.locator('#composerBox').boundingBox()

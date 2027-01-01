@@ -885,7 +885,7 @@ read -r total distinct < "$state/interrupted-after"
 }
 
 lock_file="$repo/.codex-tmp/xctest/runner.lock"
-sleep 0.01 &
+true &
 dead_pid=$!
 wait "$dead_pid"
 printf '%s\n' "$dead_pid" > "$lock_file"

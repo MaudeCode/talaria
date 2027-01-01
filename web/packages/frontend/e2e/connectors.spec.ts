@@ -70,7 +70,7 @@ const waiting: ConnectorOperationView = { op_id: 'op-page', settled: false, outc
     await expect(gmail).toContainText('Waiting for authorization')
     await page.screenshot({ path: testInfo.outputPath(`connectors-${shot}-connecting.png`) })
     connected = true
-    await expect(gmail.getByRole('list', { name: 'Gmail accounts' })).toContainText('me@example.test', { timeout: 10_000 })
+    await expect(gmail.getByRole('list', { name: 'Gmail accounts' })).toContainText('me@example.test')
     await expect(page.getByText('Gmail connected', { exact: true })).toBeVisible()
     await expect(authorize).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath(`connectors-${shot}-connected.png`) })

@@ -2282,7 +2282,7 @@ describe('settings, profiles, models, providers, reasoning, onboarding', () => {
       sidecar.calls.length = 0
       const pending = s.get('/api/model/auxiliary')
       // While the delegation registry is held, the Agent's slot list and each route's reasoning levels are already being read.
-      await vi.waitFor(() => { expect(sidecar.calls.map((c) => c.method)).toEqual(expect.arrayContaining(['aux.delegation', 'aux.tasks', 'models.reasoning_efforts'])) }, { timeout: 2_000 })
+      await vi.waitFor(() => { expect(sidecar.calls.map((c) => c.method)).toEqual(expect.arrayContaining(['aux.delegation', 'aux.tasks', 'models.reasoning_efforts'])) })
       expect(sidecar.calls.filter((c) => c.method === 'aux.tasks')).toHaveLength(1)
       release()
       expect((await pending).status).toBe(200)

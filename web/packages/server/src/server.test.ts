@@ -39,7 +39,7 @@ describe('request timeout', () => {
         socket.on('data', (d: Buffer) => { out += d.toString() })
         socket.on('close', () => { resolve({ status: out.split('\r\n')[0] ?? '', closed: true }) })
         socket.on('error', reject)
-        setTimeout(() => { socket.destroy(); reject(new Error('socket still open after the request timeout sweep')) }, 12_000).unref()
+        socket.setTimeout(12_000, () => { socket.destroy(new Error('socket still open after the request timeout sweep')) })
       })
       expect(result.closed).toBe(true)
       expect(result.status).toContain('408')

@@ -29,19 +29,26 @@
         "\\btime\\.sleep\\(",
         "\\basyncio\\.sleep\\(\\s*(?!0\\s*\\))"
       ],
+      "multilinePatterns": [
+        "\\bsetTimeout\\(\\s*(?![A-Za-z_$][\\w$]*\\s*,)<args>,\\s*[1-9][^(){}\\[\\],]*,?\\s*\\)"
+      ],
       "message": "test-audit clock: wait on the event or drive a controlled clock, never a fixed sleep (docs/testing.md)"
     },
     "clock-short-wait": {
       "paths": [
         "app/TalariaTests/",
         "app/TalariaKit/Tests/",
-        "web/packages/frontend/src/"
+        "web/packages/frontend/src/",
+        "web/packages/frontend/e2e/",
+        "web/packages/server/src/"
       ],
       "patterns": [
-        "\\btimeout:\\s*(?:\\.seconds\\(\\s*)?(?:0*\\.\\d+|0*[1-9](?:\\.\\d+)?)\\s*[,)]",
-        "\\btimeout:\\s*(?:[1-9]\\d{0,3}|1[0-4]_?\\d{3}|[1-9]_\\d{3})\\s*\\}"
+        "(?<!\\{[^{}()]*)\\btimeout:\\s*(?:\\.seconds\\(\\s*)?(?:0*\\.\\d+|0*[1-9](?:\\.\\d+)?)\\s*[,)]"
       ],
-      "message": "test-audit clock: a wait that must succeed takes the suite's shared ceiling: the App's 10 s (drop timeout: from a helper, pass 10 to fulfillment or XCTWaiter) or the Web frontend's 15 s from src/test/setup.ts (pass no timeout to findBy*, waitFor or vi.waitFor); prove an absence at the event that would have produced it or by one read after a committed render, never by a shorter deadline (docs/testing.md)"
+      "multilinePatterns": [
+        "\\b(?:waitFor\\w*|poll|find(?:All)?By\\w+|goto|(?:dbl)?click|fill|hover|press|tap|(?:un)?check|selectOption|to(?!Equal|StrictEqual|MatchObject|ContainEqual|HaveBeen|HaveProperty)[A-Z]\\w*)(?:<[^<>()]*>)?\\((?:<args>,)?\\s*\\{[^{}]*\\btimeout:\\s*(?:[1-9]\\d{0,3}|1[0-4]_?\\d{3}|[1-9]_\\d{3})\\s*[,}][^)]*\\)"
+      ],
+      "message": "test-audit clock: a wait that must succeed takes the suite's shared ceiling: the App's 10 s (drop timeout: from a helper, pass 10 to fulfillment or XCTWaiter), the Web frontend and server unit tests' 15 s from src/test/setup.ts, or Playwright's own from playwright.config.ts (pass no timeout to findBy*, waitFor, poll, a locator action or a page assertion); prove an absence at the event that would have produced it or by one read after a committed render, never by a shorter deadline (docs/testing.md)"
     },
     "clock-settled-offset": {
       "paths": [
@@ -58,9 +65,10 @@
     },
     "clock-shell-sleep": {
       "paths": [
-        "app/ci/"
+        "app/ci/",
+        "app/scripts/"
       ],
-      "excludeFilePattern": "^(?!.*_test\\.sh$)",
+      "excludeFilePattern": "^(?!.*_test\\.sh$|app/scripts/test-)",
       "patterns": [
         "(?:^|[;'\\\"]|&&|\\|\\|)\\s*sleep\\s+[0-9.]"
       ],
@@ -93,8 +101,8 @@
       "paths": [
         "web/sidecar/tests/test_chat_turn.py"
       ],
-      "patterns": [
-        "\\n([ \\t]+)def (?:__init__|init)\\([^\\n]*\\):\\n(?:\\1[ \\t]+[^\\n]*\\n){0,6}\\1[ \\t]+self\\.interrupt\\s*=[^\\n]*\\n(?:\\1[ \\t]+[^\\n]*\\n){0,4}\\1[ \\t]+started\\.set\\(\\)"
+      "multilinePatterns": [
+        "^([ \\t]+)def (?:__init__|init)\\([^\\n]*\\):\\n(?:\\1[ \\t]+[^\\n]*\\n){0,6}\\1[ \\t]+self\\.interrupt\\s*=[^\\n]*\\n(?:\\1[ \\t]+[^\\n]*\\n){0,4}\\1[ \\t]+started\\.set\\(\\)"
       ],
       "message": "test-audit clock: signal chat readiness inside the held operation after callback registration (docs/testing.md)"
     },
@@ -183,7 +191,7 @@
       "paths": [
         "web/packages/server/src/api/agent-backup.test.ts"
       ],
-      "patterns": [
+      "multilinePatterns": [
         "await confirm\\(true\\)\\)\\.status\\)\\.toBe\\(200\\)\\s+const status = AgentRestoreStatusSchema\\.parse\\("
       ],
       "message": "test-audit snapshot: await the restore's terminal receipt before comparing its status or downloading recovery (docs/testing.md)"
@@ -192,7 +200,7 @@
       "paths": [
         "web/packages/server/src/sessions/relay.test.ts"
       ],
-      "patterns": [
+      "multilinePatterns": [
         "await waitForRelay\\(\\(\\) => \\{ expect\\(relay\\.views\\(\\)\\.some\\(\\(call\\) => call\\.url\\.includes\\(sid\\)\\)\\)\\.toBe\\(true\\) \\}\\)\\s+await waitForRelay\\(\\(\\) => \\{ expect\\(deletedViews\\(s\\)\\)\\.toEqual\\(\\[\\]\\)"
       ],
       "message": "test-audit unheld: settle the Relay publisher's full pass before inspecting the durable outbox (docs/testing.md)"
@@ -354,15 +362,13 @@
       "paths": [
         "app/TalariaTests/"
       ],
-      "excludeFilePattern": "PerformanceTests\\.swift$",
-      "patterns": [
-        "^\\s*for\\s+(?:\\([^)]*\\b(?:size|fold)\\b[^)]*\\)|size)\\s+in\\s+",
-        "^\\s*for\\s+(?:title|refused)\\s+in\\s+\\[(?:\"Archive\",|false,\\s*true\\])"
+      "excludePaths": [
+        "app/TalariaTests/FixtureApp.swift"
       ],
-      "nearby": {
-        "lines": 6,
-        "pattern": "\\blet fixture = try FixtureApp\\("
-      },
+      "excludeFilePattern": "PerformanceTests\\.swift$",
+      "multilinePatterns": [
+        "^([ \\t]+)for\\s(?:[^\\n]|\\n(?=\\1[ \\t\\])]|[ \\t]*\\n))*?\\bFixtureApp\\("
+      ],
       "message": "test-audit oversized: put each hosted scenario that boots a new app fixture in its own test case (docs/testing.md)"
     },
     "hosted-pose-round-trip": {
@@ -455,6 +461,16 @@
         "\\bhomedir\\(\\)\\s*,\\s*['\"`]\\.hermes"
       ],
       "message": "test-audit host: run a real Agent from the pinned release the suite provisions through pinnedAgent() (src/test/pinned-agent.ts) or an explicit TALARIA_WEB_AGENT_DIR, never the account's ~/.hermes install (docs/testing.md)"
+    },
+    "host-home-write": {
+      "paths": [
+        ""
+      ],
+      "patterns": [
+        "\\b(?:mkdir|mkdtemp|writeFile|appendFile|copyFile|cp|rename|rm|rmdir|unlink|symlink|link|chmod|truncate|utimes)(?:Sync)?\\(\\s*(?:(?:path\\.)?(?:join|resolve)\\(\\s*)?(?:`\\$\\{\\s*)?(?:(?:os\\.)?homedir\\(\\)|process\\.env\\.HOME\\b)",
+        "\\b(?:tempDir|mkdtemp(?:Sync)?)\\([^)]*\\bhomedir\\(\\)"
+      ],
+      "message": "test-audit host: write only under a directory the test made in os.tmpdir() (tempDir), never in the account's home (docs/testing.md)"
     },
     "ready-send": {
       "paths": [

@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 
-from script_test_support import fake_tool_env
+from script_test_support import fake_tool_env, wait_until
 
 root = Path(__file__).resolve().parent
 with tempfile.TemporaryDirectory(prefix='ios-pool-check-') as directory:
@@ -90,20 +90,18 @@ fi
     def owner(new_group=False, **overrides):
         ready = work / 'ready'
         ready.unlink(missing_ok=True)
-        command = 'import os,time,pathlib; pathlib.Path(os.environ["READY"]).write_text(str(os.getpid())); time.sleep(30)'
+        command = 'import os,pathlib,signal; pathlib.Path(os.environ["READY"]).write_text(str(os.getpid())); signal.alarm(60); signal.pause()'
         process = subprocess.Popen([str(work / 'one' / 'pool'), sys.executable, '-c', command],
                                    env=dict(env, READY=str(ready), **overrides), stdout=subprocess.DEVNULL,
                                    stderr=subprocess.PIPE, start_new_session=new_group)
         processes.append(process)
-        wait_for(lambda: ready.exists() or process.poll() is not None, 'lease owner did not start')
+        wait_until(lambda: ready.exists() or process.poll() is not None, 'lease owner did not start')
         assert process.poll() is None, process.stderr.read().decode()
         return process, int(ready.read_text())
-    def wait_for(check, failure):
-        for _ in range(200):
-            if check():
-                return
-            time.sleep(.02)
-        raise AssertionError(failure)
+    def leases_reclaimable():
+        # macOS shlock takes over a dead owner's lock only once the clock has left the second the lock last changed in.
+        changed = max(int(lock.stat().st_ctime) for lock in (work / 'leases' / 'leases').glob('*.lock'))
+        wait_until(lambda: int(time.time()) > changed, 'the clock never left the second the leases were written in')
     def select(expected=0, **overrides):
         result = subprocess.run([str(root / 'select-ios-simulator')], env=dict(env, **overrides),
                                 capture_output=True, text=True, timeout=10)
@@ -225,7 +223,7 @@ fi
         os.kill(orphan, signal.SIGTERM)
         devices[0]['state'] = devices[1]['state'] = 'Shutdown'
         save()
-        time.sleep(1.1)  # macOS shlock reclaims a dead owner's lock only once it is a second old.
+        leases_reclaimable()
         assert invoke() == devices[0]['udid']  # shlock recovers the dead PID.
         result = subprocess.run([str(work / 'two' / 'pool'), 'bash', '-c', 'exit 42'], env=env)
         assert result.returncode == 42
@@ -237,8 +235,8 @@ fi
             process, _ = owner(new_group=True, **overrides)
             os.killpg(process.pid, signal.SIGKILL)
             process.wait(timeout=10)
-            wait_for(lambda: subprocess.run(['pgrep', '-g', str(process.pid)]).returncode == 1,
-                     'killed process group did not exit')
+            wait_until(lambda: subprocess.run(['pgrep', '-g', str(process.pid)]).returncode == 1,
+                       'killed process group did not exit')
             return process.pid
         bystanders.extend(dict(personal, name=name, udid=f'00000000-0000-0000-0000-0000000000b{n}')
                           for n, name in enumerate(('Hand-booted', 'Live lease', 'Old-script lease', 'Taken-over lease')))
@@ -256,7 +254,7 @@ fi
         for device in [devices[0]] + bystanders:
             device['state'] = 'Booted'
         save()
-        time.sleep(1.1)  # macOS shlock reclaims a dead owner's lock only once it is a second old.
+        leases_reclaimable()
         before_erasures, before_shutdowns = erasures(), shutdowns()
         result = acquire(IOS_SIMULATOR_ID=personal['udid'])
         assert result.stdout.strip() == personal['udid']
@@ -283,7 +281,7 @@ fi
         dead = killed(IOS_SIMULATOR_DEVICE_TYPE=duo['deviceTypeIdentifier'])
         duo['state'] = 'Booted'
         save()
-        time.sleep(1.1)
+        leases_reclaimable()
         before_erasures = erasures()
         assert invoke(IOS_SIMULATOR_DEVICE_TYPE=duo['deviceTypeIdentifier']) == duo['udid']
         assert erasures() == before_erasures
