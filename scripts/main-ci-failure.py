@@ -555,6 +555,9 @@ REPRODUCE = [
     (r"web-docker / Build the Web smoke image", None, "docker build web", "web-smoke"),
     (r"web-docker / Build the Node stage for arm64 on amd64", None,
      "docker buildx build --platform linux/arm64 --target node-build web", None),
+    (r"web-docker / Smoke Agent upgrades \((two-container|three-container)\)", None,
+     "python3 scripts/check-docker.py agent-upgrade --layout {0}", None),
+    # A repair can still refer to a run from before the split (TAL-3645).
     (r"web-docker / Smoke Agent upgrades", None, "python3 scripts/check-docker.py agent-upgrade", None),
     # One job runs several variants (TAL-3627); a repair can still refer to a run with one variant a job.
     (r"web-docker / Smoke Compose variants? "

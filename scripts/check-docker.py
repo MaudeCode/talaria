@@ -38,6 +38,9 @@ def load_image(archive):
     return tags[0]
 
 
+UPGRADE_LAYOUTS = ("two-container", "three-container")
+
+
 def main():
     variants = ("single", "two-container", "three-container", "auto-uid", "explicit-uid", "agent-upgrade")
     parser = argparse.ArgumentParser(description=__doc__)
@@ -46,10 +49,14 @@ def main():
     releases = json.loads((ROOT / "web/sidecar/agent_support.json").read_text())["releases"]
     parser.add_argument("--agent-release", choices=[release["releaseTag"] for release in releases],
                         help="Test a supported older Agent image with the current Web image")
+    parser.add_argument("--layout", choices=UPGRADE_LAYOUTS,
+                        help="Run agent-upgrade for one Compose layout instead of both")
     args = parser.parse_args()
     selected = args.variants or variants
+    if args.layout and "agent-upgrade" not in selected:
+        parser.error("--layout applies only to agent-upgrade")
     if "agent-upgrade" in selected:
-        upgrade_smoke(releases)
+        upgrade_smoke(releases, layout=args.layout)
         selected = [variant for variant in selected if variant != "agent-upgrade"]
         if not selected:
             return
@@ -68,14 +75,21 @@ def main():
         subprocess.run(["docker", "image", "rm", image], check=False)
 
 
-def upgrade_smoke(releases):
+def upgrade_smoke(releases, layout=None):
     """Upgrade legacy source volumes through the shipped Agent service's entrypoint."""
     pin = json.loads((ROOT / "web/sidecar/agent_dependency.json").read_text())
     current_image = pin["services"]["hermes-agent"]["image"]
     current = pin["x-talaria"]
     # Cover both the oldest and immediately previous supported image across the two layouts.
     previous = [release for release in releases if release["sourceRevision"] != current["sourceRevision"]]
-    for variant, old in zip(("two-container", "three-container"), (previous[0], previous[-1])):
+    by_layout = dict(zip(UPGRADE_LAYOUTS, (previous[0], previous[-1])))
+    if layout is not None:
+        if layout not in by_layout:
+            raise ValueError(f"Unknown agent-upgrade layout {layout!r}; expected one of {', '.join(UPGRADE_LAYOUTS)}")
+        targets = [(layout, by_layout[layout])]
+    else:
+        targets = list(by_layout.items())
+    for variant, old in targets:
         with tempfile.TemporaryDirectory(prefix="talaria-agent-upgrade-") as temporary:
             project = "talaria-upgrade-" + uuid.uuid4().hex[:12]
             env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()),

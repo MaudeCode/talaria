@@ -100,6 +100,7 @@ SCRIPTS = {
     "check-web-server": {"web_server", "tooling"},
     "check-web-browser": {"web_e2e", "tooling"},
     "check-docker.py": {"docker", "tooling"},
+    "test-check-docker.py": {"tooling"},
     "check-relay-local.py": {"relay", "tooling"},
     "test-check-relay-local.py": {"tooling"},
     "stamp-release.py": {"tooling"},

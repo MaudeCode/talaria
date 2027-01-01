@@ -103,12 +103,19 @@ jobs:
           python3 scripts/check-docker.py --image-archive "$RUNNER_TEMP/web-smoke.tar.zst" "${variants[@]}"
 
   agent-upgrade:
-    name: Smoke Agent upgrades
+    name: Smoke Agent upgrades (${{ matrix.layout }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: ${{ github.event_name == 'pull_request' }}
+      matrix:
+        layout: [two-container, three-container]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: python3 scripts/check-docker.py agent-upgrade
+      - name: Check the Agent upgrade layout
+        env:
+          LAYOUT: ${{ matrix.layout }}
+        run: python3 scripts/check-docker.py agent-upgrade --layout "$LAYOUT"

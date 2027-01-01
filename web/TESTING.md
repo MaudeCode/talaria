@@ -297,7 +297,8 @@ function the compiler skips; a skipped function still builds, unmemoized. Lint m
   helpers' isolated unit checks run with `python3 -m unittest discover -s scripts/lib -p 'test_*.py'`
   from `web/`; the ownership checks drive `docker_init.bash` through PATH stubs and never run `usermod`.
   `python3 ../scripts/check-docker.py agent-upgrade` checks both multi-container
-  layouts on disposable named volumes, upgrading the oldest and previous supported
+  layouts on disposable named volumes (or one layout with `--layout two-container`
+  or `--layout three-container`), upgrading the oldest and previous supported
   Agent images to the active pin. It verifies the CLI version, Python, unchanged
   restart reuse, interrupted-copy recovery, rollback, and preserved Hermes home data without
   building the Web image or contacting a model provider.
