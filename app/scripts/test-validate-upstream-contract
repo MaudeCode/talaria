@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """validate-upstream-contract runs its disposable server under `env -i` with a throwaway HOME, so it must resolve
-node and python3 to real interpreters first: version-manager shims (e.g. mise) only work with the caller's HOME."""
+node and python3 to real interpreters first: version-manager shims (e.g. mise) only work with the caller's HOME. Its
+probe writes Web's responses in a form that two runs on any host share (TAL-3626)."""
 
+from copy import deepcopy
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +15,9 @@ import unittest
 from script_test_support import fake_tool_env
 
 SCRIPT = Path(__file__).resolve().parent / "validate-upstream-contract"
+loader = SourceFileLoader("upstream_contract_probe", str(SCRIPT.with_name("upstream-contract-probe")))
+probe = module_from_spec(spec_from_loader(loader.name, loader))
+loader.exec_module(probe)
 
 
 class InterpreterResolutionTests(unittest.TestCase):
@@ -34,6 +41,64 @@ class InterpreterResolutionTests(unittest.TestCase):
             # The resolved interpreter runs with a throwaway HOME, as the disposable server does.
             subprocess.run([path, "--version"], env={"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"},
                            capture_output=True, check=True)
+
+
+def responses(run_directory, digit, time, version):
+    """What one probe run records: the same responses with that run's IDs, hashes, times, paths and version."""
+    return {
+        "directory_list": {"entries": [{"mtime_ns": digit * 19, "name": "a.txt", "size": 25}], "signature": digit * 64},
+        "sessions": {"server_time": time, "sessions": [
+            {"session_id": digit * 12, "updated_at": time, "workspace": f"{run_directory}/workspace", "phase": "completed",
+             "parent_session_id": None, "_load_revision": f"unstable-{digit * 32}"}]},
+        "settings": {"webui_version": version},
+        "stream_status": {"stream_id": "talaria_contract_missing"},
+        "workspaces": {"last": f"{run_directory}/workspace", "suggestions": [f"{run_directory}/workspace"]},
+    }
+
+
+class StableResponseTests(unittest.TestCase):
+    def test_two_runs_write_the_same_responses(self):
+        mac = responses("/Volumes/a/run-1", "1", 1798761307.948, "web-v1.27.0-405-g11c69b4-dirty-7381ecf0")
+        # A whole second has no fraction. A shallow checkout describes itself by its commit, and Web edits add their hash.
+        linux = responses("/home/runner/run-2", "2", 1798761443, "f5d4757-dirty-7381ecf0")
+        expected = {
+            "directory_list": {"entries": [{"mtime_ns": "1767225600500000000", "name": "a.txt", "size": 25}],
+                               "signature": "0" * 64},
+            "sessions": {"server_time": 1767225600.5, "sessions": [
+                {"session_id": "0" * 12, "updated_at": 1767225600.5, "workspace": "/talaria-contract/workspace",
+                 "phase": "completed", "parent_session_id": None, "_load_revision": "unstable-" + "0" * 32}]},
+            "settings": {"webui_version": "web-v0.0.0"},
+            "stream_status": {"stream_id": "talaria_contract_missing"},
+            "workspaces": {"last": "/talaria-contract/workspace", "suggestions": ["/talaria-contract/workspace"]},
+        }
+        self.assertEqual(probe.stable(mac, "/Volumes/a/run-1"), expected)
+        self.assertEqual(probe.stable(linux, "/home/runner/run-2"), expected)
+
+    def test_a_changed_response_changes_the_output(self):
+        recorded = responses("/run", "1", 1798761307.948, "web-v1.27.0")
+        baseline = probe.encoded(probe.stable(recorded, "/run"))
+
+        def row(run):
+            return run["sessions"]["sessions"][0]
+
+        changes = {
+            "an added key": lambda run: row(run).update(pinned=True),
+            "a removed key": lambda run: row(run).pop("session_id"),
+            "a renamed key": lambda run: row(run).update(sessionId=row(run).pop("session_id")),
+            "an ID that became a number": lambda run: row(run).update(session_id=1),
+            "an ID in another format": lambda run: row(run).update(session_id="1" * 32),
+            "a time that became text": lambda run: row(run).update(updated_at="1798761307.948"),
+            "a time in milliseconds": lambda run: row(run).update(updated_at=1798761307948),
+            "a time that became null": lambda run: row(run).update(updated_at=None),
+            "an enum value": lambda run: row(run).update(phase="running"),
+            "a longer array": lambda run: run["sessions"]["sessions"].append(deepcopy(row(run))),
+            "an emptied array": lambda run: run["sessions"]["sessions"].clear(),
+        }
+        for name, change in changes.items():
+            with self.subTest(name):
+                run = deepcopy(recorded)
+                change(run)
+                self.assertNotEqual(probe.encoded(probe.stable(run, "/run")), baseline)
 
 
 if __name__ == "__main__":

@@ -14,8 +14,12 @@ import sys
 
 
 SUITES = {"app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
-          "contracts", "tooling"}
-CONSUMERS = {"app", "web_server", "web_frontend", "web_sidecar", "relay", "contracts"}
+          "contracts", "contract_decode", "tooling"}
+# The two halves of the App/Web contract check (TAL-3626): `contracts` probes Web on Linux and holds its responses to
+# contracts/fixtures/live-responses.json; `contract_decode` decodes that fixture in TalariaKit on a Mac. A Web change
+# needs only the probe: one that alters a response must also change the fixture, which selects both.
+CONTRACT_SUITES = {"contracts", "contract_decode"}
+CONSUMERS = {"app", "web_server", "web_frontend", "web_sidecar", "relay"} | CONTRACT_SUITES
 # The sidecar job builds the server too, so the workspace build inputs select it (TAL-1161).
 IMAGE_WORKSPACE_BUILD_INPUTS = tuple(f"packages/{name}/{file}" for name in ("contracts", "server")
                                      for file in ("package.json", "tsconfig.json", "tsconfig.build.json"))
@@ -52,7 +56,7 @@ FIXTURE_READERS = {
               "relay-session-started-push.json", "relay-snapshot.json", "relay-waiting-badge-push.json",
               "relay-waiting-badge-snapshot.json"},
 }
-JOBS = {"app": {"app", "contracts"}, "app-checks": {"app_checks"}, "app-macos-tooling": {"app_macos_tooling"},
+JOBS = {"app": {"app", "contract_decode"}, "app-checks": {"app_checks"}, "app-macos-tooling": {"app_macos_tooling"},
         "web": {"web_server", "web_frontend", "web_sidecar"},
         "web-agent-image": {"web_agent_image"},
         "web-docker": {"docker"}, "relay": {"relay"}, "contracts": {"contracts"}}
@@ -63,10 +67,9 @@ RESULT_CHECKS = {"all": (tuple(JOBS), "CI Gate passed."), "web": (WEB_ARTIFACT_J
 # The exit status of a check whose jobs did not pass; any other failure is this script's own error.
 CHECKS_FAILED = 3
 WORKFLOWS = {
-    # CI owns the App jobs and the Web contract probe's fixture handoff; workflow_overrides narrows a change to the
-    # jobs it touches.
-    "ci.yml": {"app", "app_checks", "app_macos_tooling", "web_sidecar", "contracts", "tooling"},
-    "app-tests.yml": {"app", "contracts", "tooling"},
+    # CI owns the App jobs and the Web contract probe; workflow_overrides narrows a change to the jobs it touches.
+    "ci.yml": {"app", "app_checks", "app_macos_tooling", "web_sidecar", "tooling"} | CONTRACT_SUITES,
+    "app-tests.yml": {"app", "contract_decode", "tooling"},
     "app-test-diagnostics.yml": {"tooling"},
     "web-verify.yml": {"web_server", "web_frontend", "web_sidecar", "tooling"},
     "web-docker-smoke.yml": {"docker", "tooling"},
@@ -154,10 +157,10 @@ def path_suites(path):
         # The Web server's provider icon test holds its table and web/static/brand/providers to the App's (TAL-1858).
         icons = {"web_server"} if (local == "Talaria/Models/ProviderIconRegistry.swift"
                                      or local.startswith("Talaria/Resources/ProviderIcons.xcassets/")) else set()
-        # The live Web fixture test runs only in PR CI's contracts step, so it selects contracts too. TalariaKit
-        # (TAL-399) holds the networking and models, and its package job runs that test.
+        # TalariaKit (TAL-399) holds the networking and models the contract fixtures decode into, and its package job
+        # runs those tests.
         ui_rules = {"app_checks"} if local.startswith("Talaria/Features/") and local.endswith(".swift") else set()
-        return ui_rules | icons | ({"app", "contracts"} if local.startswith(("Talaria/Networking/", "Talaria/Models/", "Talaria/LiveActivities/",
+        return ui_rules | icons | ({"app"} | CONTRACT_SUITES if local.startswith(("Talaria/Networking/", "Talaria/Models/", "Talaria/LiveActivities/",
                                                           "TalariaTests/APIClientSessionListTests.swift", "TalariaKit/Package.",
                                                           "TalariaKit/Sources/TalariaKit/Networking/",
                                                           "TalariaKit/Sources/TalariaKit/Models/",
@@ -181,20 +184,22 @@ def path_suites(path):
     # The release-note generator and stamp read the What's New schema (TAL-1616); Relay never does (TAL-2174).
     if path == "contracts/whats-new.schema.json":
         return CONSUMERS - {"relay"} | {"tooling"}
-    # Only Web's drift check reads the OpenAPI document; the contracts probe covers what the App decodes (TAL-1674).
+    # Only Web's drift check reads the OpenAPI document; the contract suites cover what the App decodes (TAL-1674).
     if path == "contracts/web-api.openapi.json":
-        return {"web_server", "contracts"}
+        return {"web_server"} | CONTRACT_SUITES
+    if path == "contracts/fixtures/live-responses.json":
+        return set(CONTRACT_SUITES)  # The probe writes these responses and TalariaKit decodes them.
     if path == "contracts/fixtures/notification-alerts.json":
         return {"web_server", "relay"}  # The two server alert-policy suites share these vectors.
     if path == "contracts/fixtures/relay-waiting-badge-push.json":
         return {"relay"}
     if path == "contracts/fixtures/relay-approval-alert.json":
-        return {"relay", "web_server", "contracts"}  # Web produces the snapshot and TalariaKit reads the resulting push.
+        return {"relay", "web_server"} | CONTRACT_SUITES  # Web produces the snapshot and TalariaKit reads the resulting push.
     if path in {"contracts/fixtures/relay-pairing.json", "contracts/fixtures/relay-waiting-badge-snapshot.json"}:
-        return {"relay", "contracts"}  # Relay produces this response and TalariaKit decodes it.
+        return {"relay"} | CONTRACT_SUITES  # Relay produces this response and TalariaKit decodes it.
     if path.startswith("contracts/fixtures/"):
         name = path.removeprefix("contracts/fixtures/")
-        return {"web_server", "web_frontend", "contracts"} | {suite for suite, names in FIXTURE_READERS.items() if name in names}
+        return {"web_server", "web_frontend"} | CONTRACT_SUITES | {suite for suite, names in FIXTURE_READERS.items() if name in names}
     if path.startswith("contracts/") or path in ("web/contract_versions.json", "relay/convex/releaseInfo.json"):
         return CONSUMERS
     if path == "releases/agent_probe.py":
@@ -401,8 +406,7 @@ def git_deleted_workflows(base, head):
 
 # What each part of ci.yml can break, so a change runs only those suites (TAL-2461). Path detection and the gate
 # run in full on every pull request, which the tooling checks join; concurrency only schedules runs
-# (scripts/test-ci-concurrency.py), and a removed job only stops running. The contract probe's fixture feeds the App
-# package tests. Unmapped parts keep the whole ci.yml route.
+# (scripts/test-ci-concurrency.py), and a removed job only stops running. Unmapped parts keep the whole ci.yml route.
 CI_PARTS = {
     ("key", "concurrency"): {"tooling"},
     ("job", "changes"): {"tooling"},
@@ -419,7 +423,8 @@ CI_PARTS = {
     # These inputs choose App lanes. The tooling tests exercise that plan.
     ("job-input", "app", "mode"): {"tooling"},
     ("job-input", "app", "hosted_lane"): {"tooling"},
-    ("job", "contracts"): {"app", "contracts", "tooling"},
+    ("job", "contracts"): {"contracts", "tooling"},
+    ("output", "changes", "contract_decode"): {"contract_decode"},
     ("job", "web"): WORKFLOWS["web-verify.yml"],
     ("output", "changes", "web_browser_spec_batches"): {"web_frontend"},
     ("job-input", "web", "browser_spec_batches"): {"web_frontend"},
@@ -476,7 +481,7 @@ WORKFLOW_PARTS = {
     ".github/workflows/app-tests.yml": {
         ("job", "app-build"): {"app"},
         # Contracts mode exercises the standalone package job without building the hosted App.
-        ("job", "package-test"): {"contracts"},
+        ("job", "package-test"): {"contract_decode"},
         ("job", "app-test"): {"app", "tooling"},
         # Planner and receipt tests validate orchestration without compiling the product.
         ("job", "build-started"): {"tooling"},
@@ -587,7 +592,7 @@ def covers(older, newer):
 
 def selected_checks(selected, package, hosted):
     checks = set(selected)
-    if package != "empty" and checks & {"app", "contracts"}:
+    if package != "empty" and checks & JOBS["app"]:
         checks.add("app_package")
     if hosted != "empty" and "app" in checks:
         checks.add("app_hosted")

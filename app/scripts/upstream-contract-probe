@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import http.cookiejar
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -19,8 +20,48 @@ class ContractFailure(RuntimeError):
     pass
 
 
+# The committed form of the responses (contracts/fixtures/live-responses.json): what differs between two runs or hosts
+# becomes a fixed value of the same JSON type and format, chosen by field name. A value in any other format stays as it
+# is, so a changed format still changes the output.
+STABLE_RUN_DIRECTORY = "/talaria-contract"
+STABLE_TIME = 1767225600.5
+TIMES = {"created_at", "expires_at", "last_message_at", "pending_started_at", "requested_at", "server_time", "sort_ts",
+         "updated_at"}
+STABLE_TEXT = {
+    **dict.fromkeys(("context_detail_key", "generation", "memory_revision", "revision", "signature", "soul_revision",
+                     "user_revision"), (r"[0-9a-f]{64}", "0" * 64)),
+    **dict.fromkeys(("session_id", "parent_session_id"), (r"[0-9a-f]{12}", "0" * 12)),
+    **dict.fromkeys(("stream_id", "turn_id"), (r"[0-9a-f]{32}", "0" * 32)),
+    **dict.fromkeys(("head_id", "instance_id"), (r"[A-Za-z0-9_-]{22}", "A" * 22)),
+    **dict.fromkeys(("birthtime_ns", "mtime_ns"), (r"\d{19}", "1767225600500000000")),
+    "_load_revision": (r"unstable-[0-9a-f]{32}", "unstable-" + "0" * 32),
+    # `git describe` of the checkout: a tag with its distance, or the bare commit in a shallow clone.
+    **dict.fromkeys(("update_channel_version", "webui_version"),
+                    (r"(web-(exp-)?v\d[\w.-]*|[0-9a-f]{7,40})(-dirty(-[0-9a-f]+)?)?", "web-v0.0.0")),
+}
+
+
+def stable(value: Any, run_directory: str, name: str = "") -> Any:
+    if isinstance(value, dict):
+        return {key: stable(item, run_directory, key) for key, item in value.items()}
+    if isinstance(value, list):
+        return [stable(item, run_directory, name) for item in value]
+    if isinstance(value, str):
+        value = value.replace(run_directory, STABLE_RUN_DIRECTORY)
+        pattern, replacement = STABLE_TEXT.get(name, ("", ""))
+        return replacement if pattern and re.fullmatch(pattern, value) else value
+    # Epoch seconds. JSON has one number type, and a time on a whole second has no fraction.
+    if name in TIMES and isinstance(value, (int, float)) and 1e9 <= value < 1e10:
+        return STABLE_TIME
+    return value
+
+
+def encoded(fixtures: dict[str, Any]) -> str:
+    return json.dumps(fixtures, indent=2, sort_keys=True) + "\n"
+
+
 class Probe:
-    def __init__(self, base_url: str, password: str, output: Path) -> None:
+    def __init__(self, base_url: str, password: str, output: Path, stable_output: Path) -> None:
         self.base_url = base_url.rstrip("/")
         self.cookies = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(
@@ -28,6 +69,7 @@ class Probe:
         )
         self.password = password
         self.output = output
+        self.stable_output = stable_output
         self.fixtures: dict[str, Any] = {}
 
     def request(
@@ -522,9 +564,9 @@ class Probe:
                 "logged-out status: session cookie remained valid"
             )
         self.output.parent.mkdir(parents=True, exist_ok=True)
-        self.output.write_text(
-            json.dumps(self.fixtures, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
+        self.output.write_text(encoded(self.fixtures), encoding="utf-8")
+        self.stable_output.write_text(
+            encoded(stable(self.fixtures, str(workspace.parent))), encoding="utf-8"
         )
         print(f"PASS wrote {len(self.fixtures)} live decoder fixtures to {self.output}")
 
@@ -535,9 +577,11 @@ def main() -> int:
     parser.add_argument("--password", required=True)
     parser.add_argument("--workspace", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--stable-output", type=Path, required=True,
+                        help="The same responses with every value that varies by run or host fixed.")
     args = parser.parse_args()
     try:
-        Probe(args.base_url, args.password, args.output.resolve()).run(
+        Probe(args.base_url, args.password, args.output.resolve(), args.stable_output.resolve()).run(
             args.workspace.resolve()
         )
     except ContractFailure as error:

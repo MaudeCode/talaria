@@ -40,7 +40,8 @@ server with disposable state on the fixture replay sidecar
 (`web/sidecar/scripts/replay_sidecar.py`, no Hermes Agent needed) and runs the
 HTTP/SSE probe plus focused Swift checks. `--ref <monorepo-ref>` exports an
 immutable candidate's Web tree; `--server-only` is the Linux half. Neither option
-touches live state.
+touches live state. A Web change that alters a probed response also updates
+`contracts/fixtures/live-responses.json` with `--server-only --update-fixture`.
 
 Record the monorepo revision, dirty-source status, artifact directory, checks,
 and any failed endpoint/decoder boundary. Use `$talaria-ios-testing` for the

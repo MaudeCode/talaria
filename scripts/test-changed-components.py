@@ -31,9 +31,11 @@ import app_test_plan as app_plan  # noqa: E402
 import ci_passes  # noqa: E402
 MAX_SPECS = browser.MAX_SPECS
 ALL = {"app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
-       "contracts", "tooling"}
-CONSUMERS = {"app", "web_server", "web_frontend", "web_sidecar", "relay", "contracts"}
-FIXTURE_SUITES = {"web_server", "web_frontend", "contracts"}
+       "contracts", "contract_decode", "tooling"}
+# The Linux probe of Web's responses and the Mac decode of their fixture. A Web path selects only the probe (TAL-3626).
+CONTRACT_SUITES = {"contracts", "contract_decode"}
+CONSUMERS = {"app", "web_server", "web_frontend", "web_sidecar", "relay"} | CONTRACT_SUITES
+FIXTURE_SUITES = {"web_server", "web_frontend"} | CONTRACT_SUITES
 
 
 class RoutingTests(unittest.TestCase):
@@ -43,12 +45,12 @@ class RoutingTests(unittest.TestCase):
             # A documentation image selects nothing; a shipped icon reaches every Web build.
             (["web/docs/pr-media/tal-346/after-desktop.png"], set()),
             (["web/icon.png"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
-            # The live-fixture test runs only in the contracts step, so editing it must select contracts.
-            (["app/TalariaTests/APIClientSessionListTests.swift"], {"app", "contracts"}),
-            (["app/TalariaKit/Tests/TalariaKitTests/APIClientSessionListTests.swift"], {"app", "contracts"}),
-            # TalariaKit's networking, models and resolved dependencies feed the live contract test (TAL-399).
-            (["app/TalariaKit/Sources/TalariaKit/Networking/SSEClient.swift"], {"app", "contracts"}),
-            (["app/TalariaKit/Package.swift", "app/TalariaKit/Package.resolved"], {"app", "contracts"}),
+            # The test that decodes Web's recorded responses always runs when it changes.
+            (["app/TalariaTests/APIClientSessionListTests.swift"], {"app"} | CONTRACT_SUITES),
+            (["app/TalariaKit/Tests/TalariaKitTests/APIClientSessionListTests.swift"], {"app"} | CONTRACT_SUITES),
+            # TalariaKit's networking, models and resolved dependencies decode those responses (TAL-399).
+            (["app/TalariaKit/Sources/TalariaKit/Networking/SSEClient.swift"], {"app"} | CONTRACT_SUITES),
+            (["app/TalariaKit/Package.swift", "app/TalariaKit/Package.resolved"], {"app"} | CONTRACT_SUITES),
             (["app/TalariaKit/Sources/TalariaKit/Persistence/CacheStore.swift"], {"app"}),
             (["app/TalariaKit/Tests/TalariaKitTests/ChatDraftStoreTests.swift"], {"app"}),
             # The Docker plugin action sets up Compose/Buildx for the smoke, so it runs the smoke too.
@@ -139,9 +141,9 @@ class RoutingTests(unittest.TestCase):
             (["app/Talaria/Resources/Guide.md"], {"app"}),
             (["app/Talaria/Resources/Localizable.xcstrings"], {"app", "app_checks"}),
             (["app/Talaria/Resources/Nested/InfoPlist.xcstrings"], {"app", "app_checks"}),
-            (["app/Talaria/Networking/APIClient.swift"], {"app", "contracts"}),
+            (["app/Talaria/Networking/APIClient.swift"], {"app"} | CONTRACT_SUITES),
             # The Web server's provider icon test reads the App's icon registry and SVGs (TAL-1858).
-            (["app/Talaria/Models/ProviderIconRegistry.swift"], {"app", "contracts", "web_server"}),
+            (["app/Talaria/Models/ProviderIconRegistry.swift"], {"app", "web_server"} | CONTRACT_SUITES),
             (["app/Talaria/Resources/ProviderIcons.xcassets/ProviderIconOpenAI.imageset/icon.svg"], {"app", "web_server"}),
             (["app/ci/release_notes.py"], {"app_checks", "tooling"}),
             (["app/ci/check-string-catalogs"], {"app_checks", "tooling"}),
@@ -164,7 +166,9 @@ class RoutingTests(unittest.TestCase):
             (["relay/convex/releaseInfo.json"], CONSUMERS),
             (["contracts/versions.json"], CONSUMERS),
             # Only Web's drift check reads the OpenAPI document (TAL-1674).
-            (["contracts/web-api.openapi.json"], {"web_server", "contracts"}),
+            (["contracts/web-api.openapi.json"], {"web_server"} | CONTRACT_SUITES),
+            # The probe writes Web's recorded responses and only TalariaKit decodes them (TAL-3626).
+            (["contracts/fixtures/live-responses.json"], CONTRACT_SUITES),
             (["contracts/fixtures/web-session.json"], FIXTURE_SUITES | {"app"}),
             (["contracts/fixtures/delegation-status.json"], FIXTURE_SUITES | {"app"}),
             (["contracts/fixtures/delivered-html-media.json"], FIXTURE_SUITES | {"app"}),
@@ -174,10 +178,10 @@ class RoutingTests(unittest.TestCase):
             (["contracts/fixtures/feedback-report.json"], FIXTURE_SUITES | {"relay"}),
             (["contracts/fixtures/feedback-report-agent.json"], FIXTURE_SUITES | {"relay"}),
             (["contracts/fixtures/notification-alerts.json"], {"web_server", "relay"}),
-            (["contracts/fixtures/relay-pairing.json"], {"relay", "contracts"}),
+            (["contracts/fixtures/relay-pairing.json"], {"relay"} | CONTRACT_SUITES),
             (["contracts/fixtures/relay-waiting-badge-push.json"], {"relay"}),
-            (["contracts/fixtures/relay-waiting-badge-snapshot.json"], {"relay", "contracts"}),
-            (["contracts/fixtures/relay-approval-alert.json"], {"relay", "web_server", "contracts"}),
+            (["contracts/fixtures/relay-waiting-badge-snapshot.json"], {"relay"} | CONTRACT_SUITES),
+            (["contracts/fixtures/relay-approval-alert.json"], {"relay", "web_server"} | CONTRACT_SUITES),
             # Relay never reads the What's New schema (TAL-2174).
             (["contracts/whats-new.schema.json"], CONSUMERS - {"relay"} | {"tooling"}),
             # Relay and the App's hosted tests never read the What's New fixture (TAL-1981).
@@ -209,11 +213,11 @@ class RoutingTests(unittest.TestCase):
               ".xcodebuildmcp/config.yaml", ".gitleaksignore"], {"tooling"}),
             ([".github/workflows/web-verify.yml"], {"web_server", "web_frontend", "web_sidecar", "tooling"}),
             ([".github/workflows/relay-verify.yml"], {"relay", "tooling"}),
-            ([".github/workflows/ci.yml"], {"app", "app_checks", "app_macos_tooling", "web_sidecar", "contracts", "tooling"}),
-            ([".github/workflows/app-tests.yml"], {"app", "contracts", "tooling"}),
+            ([".github/workflows/ci.yml"], {"app", "app_checks", "app_macos_tooling", "web_sidecar", "tooling"} | CONTRACT_SUITES),
+            ([".github/workflows/app-tests.yml"], {"app", "contract_decode", "tooling"}),
             ([".github/actions/setup-xcode/action.yml"], {"app", "tooling"}),
             ([".github/actions/setup-bash/action.yml"], {"app", "app_macos_tooling", "tooling"}),
-            ([".github/actions/app-package-tests/action.yml"], {"app", "contracts", "tooling"}),
+            ([".github/actions/app-package-tests/action.yml"], {"app", "contract_decode", "tooling"}),
             (["app/ci/build-for-testing", "app/ci/check-swift-warnings", "app/ci/wait-for-job", "app/ci/gh-api-poll"], {"app", "tooling"}),
             (["app/ci/package-coverage"], {"app", "tooling"}),
             (["app/ci/wait_for_job_test.sh"], {"tooling"}),
@@ -236,7 +240,7 @@ class RoutingTests(unittest.TestCase):
         root = SCRIPT.resolve().parent.parent
         tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
         # The App's hosted tests compile every App-project Swift file outside the package, plus the TalariaKit test
-        # files the Xcode project lists by path; the package's own tests run in the contracts job.
+        # files the Xcode project lists by path; the package's own tests run in the contract_decode job.
         project = (root / "app/Talaria.xcodeproj/project.pbxproj").read_text()
         readers = {
             "web_sidecar": [path for path in tracked if path.startswith("web/sidecar/") and path.endswith(".py")],
@@ -350,7 +354,7 @@ class RoutingTests(unittest.TestCase):
             self.assertTrue(publishes("0" * 40, after))
 
     def test_gate_rejects_missing_or_skipped_required_checks(self):
-        job_suites = {"app": {"app", "contracts"}, "app-checks": {"app_checks"},
+        job_suites = {"app": {"app", "contract_decode"}, "app-checks": {"app_checks"},
                       "app-macos-tooling": {"app_macos_tooling"},
                       "web": {"web_server", "web_frontend", "web_sidecar"}, "web-docker": {"docker"},
                       "web-agent-image": {"web_agent_image"},
@@ -675,10 +679,24 @@ class PassTests(unittest.TestCase):
                 self.assertEqual(plan["lanes"][app_plan.HOSTED]["identifiers"], [] if covered else [first, second])
                 self.assertEqual(plan["lanes"][app_plan.PACKAGE]["mode"], "empty")
 
-    def test_package_without_live_fixture_cannot_replace_the_contract_probe(self):
-        plan = app_plan.full_plan("main")
-        self.assertEqual(self.reuse(self.receipt(), plan, selected={"app", "contracts"}), {"app_hosted"})
-        self.assertEqual(plan["lanes"][app_plan.PACKAGE]["mode"], "full")
+    def test_the_contract_decode_is_reused_exactly_when_its_package_tests_are(self):
+        proof, other = (f"{app_plan.PACKAGE}/{name}" for name in ("ContractFixtureDecodeTests", "OtherTests"))
+        decode = {"contract_decode": "lean"}
+        for label, suites, passed, planned, covered in (
+            ("a full App pass holds the proof", {"app": "lean"}, None, [proof], True),
+            ("a decode pass", decode, [proof], [proof], True),
+            ("more package tests planned than passed", decode, [proof], [proof, other], False),
+        ):
+            with self.subTest(label):
+                receipt = self.receipt(suites=suites)
+                if passed:
+                    receipt["lanes"] = {app_plan.PACKAGE: {"mode": "explicit", "identifiers": passed}}
+                plan = app_plan.full_plan("main")
+                plan["lanes"][app_plan.PACKAGE].update(mode="explicit", identifiers=planned)
+                plan["lanes"][app_plan.HOSTED].update(mode="empty", identifiers=[])
+                self.assertEqual(self.reuse(receipt, plan, selected={"contract_decode", "contracts"}),
+                                 {"app_package", "contract_decode"} if covered else set())
+                self.assertEqual(plan["lanes"][app_plan.PACKAGE]["mode"], "empty" if covered else "explicit")
 
     def test_image_selection_preserves_the_unverified_range(self):
         for base, covered in (("all", True), ("b" * 40, True), ("c" * 40, False)):
@@ -906,11 +924,12 @@ else:
             ("the gate", ("if: always()", "if: '!cancelled()'"), {"tooling"}),
             ("App static checks", ("old-static", "catalog-check"), {"app_checks", "tooling"}),
             ("App simulator tooling", ("old-check", "pool-check"), {"app_macos_tooling", "tooling"}),
-            ("the App job", ("uses: ./.github/workflows/app-tests.yml", "uses: ./.github/workflows/other.yml"), {"app", "contracts", "tooling"}),
+            ("the App job", ("uses: ./.github/workflows/app-tests.yml", "uses: ./.github/workflows/other.yml"), {"app", "contract_decode", "tooling"}),
             ("App lane selection", ("mode: hosted", "mode: build"), {"tooling"}),
             ("path detection's outputs", ("app: x", "app: y"), ci),
             ("the Agent image outputs", ("      app: x", "      app: x\n      web_agent_image: y\n"
                                           "      web_agent_image_base: z"), {"web_agent_image", "tooling"}),
+            ("the contract decode output", ("      app: x", "      app: x\n      contract_decode: y"), {"contract_decode", "tooling"}),
             ("the browser spec batch output", ("      app: x", "      app: x\n      web_browser_spec_batches: y"),
              {"web_frontend", "tooling"}),
             ("the browser spec batch input", ("browser_specs: '[]'", "browser_specs: '[]'\n      browser_spec_batches: '[]'"),
@@ -953,7 +972,7 @@ else:
         self.write(path, original.replace("run: build", "run: build-new"))
         self.assertEqual(self.classify(base, self.commit("App build command")), {"app", "tooling"})
         self.write(path, original.replace("run: package", "run: package-new"))
-        self.assertEqual(self.classify(base, self.commit("package runner")), {"contracts", "tooling"})
+        self.assertEqual(self.classify(base, self.commit("package runner")), {"contract_decode", "tooling"})
 
     def test_a_web_workflow_part_change_selects_only_its_suite_and_tooling(self):
         workflow = ".github/workflows/web-verify.yml"
@@ -1314,12 +1333,18 @@ final class APIClientConfigurationTests: XCTestCase {
             "TalariaKitTests": ("full", ["TalariaKitTests"]),
             "TalariaTests": ("empty", [])})
 
-    def test_a_selected_contracts_suite_keeps_the_live_contract_proof(self):
-        self.write("contracts/fixtures/web-session.json", "{}\n")
-        self.base = self.commit("fixture")
+    def test_a_web_change_runs_the_contract_proof_only_with_its_fixture(self):
+        self.write("app/TalariaKit/Tests/TalariaKitTests/APIClientSessionListTests.swift", """
+final class APIClientSessionListTests: XCTestCase {
+    func testLive() throws { _ = try supplied ?? sharedContractFixture("live-responses") }
+}
+""")
+        self.base = self.commit("the reader of Web's recorded responses")
         self.write("web/packages/server/src/x.ts", "export const x = 1;\n")
+        self.assertEqual(self.lanes(self.committed()), {"TalariaKitTests": ("empty", []), "TalariaTests": ("empty", [])})
+        self.write("contracts/fixtures/live-responses.json", "{}\n")
         self.assertEqual(self.lanes(self.committed()), {
-            "TalariaKitTests": ("explicit", CONTRACT_PROOF),
+            "TalariaKitTests": ("explicit", ["TalariaKitTests/APIClientSessionListTests", *CONTRACT_PROOF[1:]]),
             "TalariaTests": ("empty", [])})
 
     def test_ci_outputs_carry_each_lane_and_the_plan(self):

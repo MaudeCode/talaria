@@ -71,7 +71,7 @@ dependency:
 |---|---|---|
 | `app-tests.yml` | `app-build` | `app/ci/build-for-testing` once; in hosted mode, uploaded as the `app-test-build` artifact for the test job, then `swift test` for TalariaKit on the same runner |
 | `app-tests.yml` | `app-test` | `xcodebuild test-without-building` in the simulator: the hosted unit tests (TalariaTests) in four class shards (`app/ci/hosted-test-shard`) on manual runs and on pull requests labelled `hosted-tests`; the selected tests and a pull request's repeats otherwise |
-| `app-tests.yml` | `package-test` | `swift test` for TalariaKit (every native contract class and the live Web contract test) in build and contracts modes |
+| `app-tests.yml` | `package-test` | `swift test` for TalariaKit (every native contract class and the decoding of Web's recorded responses) in build and contracts modes |
 | `ci.yml` | `app-macos-tooling` | exercises the macOS `lockf`/`simctl` runner scripts with fakes |
 | `ios-release-build.yml` | `build` | `xcodebuild archive`, and signing, IPA export and verification through the shared `ios-signing` and `ios-publish` actions |
 | `release-set.yml` | `app-dry-build` | unsigned `xcodebuild archive` |
@@ -123,8 +123,9 @@ creates under `$RUNNER_TEMP` with a random, masked password, searches it first,
 and deletes it in an `always()` step. Provisioning profiles come from
 `apple-actions/download-provisioning-profiles`.
 
-CI's Web contract probe uploads its live responses as the run's
-`contract-fixture` artifact for the App package tests
+CI's Web contract probe, on Linux, holds Web's responses to the committed
+`contracts/fixtures/live-responses.json`, which the App package tests decode, so
+a Web change that alters no response starts no macOS job
 (see [contract validation](../CONTRACT_TESTS.md)); on a full run the Web end-to-end suite runs
 in six Playwright shards, and the Docker smoke in one job per Compose variant
 (six), beside a job that cross-builds the image's Node stage for arm64, as the

@@ -229,9 +229,6 @@ class TestIOSRunnerTest < Minitest::Test
     assert_equal('ci/background start build-wait ci/wait-for-job "${BUILD_JOB}" 2700 "Upload the test build"',
                  steps.fetch("Start waiting for the build")["run"])
     assert_equal("ci/background wait build-wait", steps.fetch("Wait for the build")["run"])
-    # Every native contract class and the live test run in the package job; hosted tests never read the probe's
-    # fixture (TAL-399).
-    refute_match(/contract-fixture|LIVE_CONTRACT|CONTRACT_TEST_CLASSES|CONTRACTS_SELECTED/, shard.to_yaml)
   end
 
   def test_hosted_tests_delete_the_non_ios_simulator_runtimes_before_booting
@@ -304,9 +301,9 @@ class TestIOSRunnerTest < Minitest::Test
     assert_equal("app/${{ env.MEMORY_LOG }}", upload["with"]["path"])
   end
 
-  def test_package_tests_run_the_live_test_without_a_simulator_in_each_mode
+  def test_package_tests_run_without_a_simulator_in_each_mode
     jobs = workflow_jobs("app-tests.yml")
-    package, build, probe = jobs.fetch("package-test"), jobs.fetch("app-build"), workflow_jobs("ci.yml").fetch("contracts")
+    package, build = jobs.fetch("package-test"), jobs.fetch("app-build")
     action = YAML.safe_load_file(File.expand_path("../../.github/actions/app-package-tests/action.yml", __dir__), aliases: true)
     # TalariaKit's tests run with `swift test` on hosted macOS: no simulator, no app host (TAL-399). In hosted mode they
     # run on the build's runner after its upload, whatever the build's result, so the build job and four hosted test
@@ -327,11 +324,10 @@ class TestIOSRunnerTest < Minitest::Test
     [build["steps"].last, package["steps"].last].each do |caller|
       assert_equal("./.github/actions/app-package-tests", caller["uses"])
       # Each failing test posts as a commit status while it runs (TAL-2395).
-      assert_equal({ "contracts" => "${{ inputs.contracts }}", "plan" => "${{ inputs.package_lane == 'explicit' && inputs.plan || '' }}",
+      assert_equal({ "plan" => "${{ inputs.package_lane == 'explicit' && inputs.plan || '' }}",
                      "failure_status" => "${{ inputs.package_lane == 'explicit' && 'App selected package test failures' || 'App package test failures' }}" },
                    caller["with"])
     end
-    [build, package].each { |job| assert_equal("read", job["permissions"]["actions"], "The probe wait reads this run's job list") }
     [build, package].each { |job| assert_equal("write", job["permissions"]["statuses"], "The package tests post failing tests") }
     assert_equal({"type" => "boolean", "default" => true},
                  YAML.safe_load_file(File.join(WORKFLOWS, "app-tests.yml"), aliases: true)[true]["workflow_call"]["inputs"]["package_tests"])
@@ -340,30 +336,16 @@ class TestIOSRunnerTest < Minitest::Test
     steps = action["runs"]["steps"].map { |step| [step["name"], step] }.to_h
     names = steps.keys
     assert_equal(["actions/checkout@v7", "./.github/actions/setup-xcode"], package["steps"][0, 2].map { |step| step["uses"] })
-    build_tests, wait, fetch, suite = ["Build the package tests", "Wait for the Web contract probe",
-                                       "Download the probe's live response fixture", "Test the package"].map { |name| names.index(name) }
-    assert_equal([build_tests + 1, build_tests + 2, build_tests + 3], [wait, fetch, suite])
-    assert_includes(steps.fetch(names[build_tests])["run"], "--only-use-versions-from-resolved-file")
-    [wait, fetch].each { |index| assert_equal("inputs.contracts == 'true'", action["runs"]["steps"][index]["if"]) }
+    # Web's recorded responses are a committed fixture, so nothing waits between the build and the tests (TAL-3626).
+    assert_equal(["Build the package tests", "Test the package"], names.first(2))
+    assert_includes(steps.fetch("Build the package tests")["run"], "--only-use-versions-from-resolved-file")
     # A failed test run still reports its coverage, in either job.
     ["Report coverage", "Upload coverage"].each { |name| assert_equal("${{ !cancelled() }}", steps.fetch(name)["if"]) }
-    # "Re-run failed jobs" keeps an earlier probe, so the newest attempt at or before this one is awaited.
-    assert_equal('ci/wait-for-job "Web contract probe" 1500', steps.fetch(names[wait])["run"])
+    # "Re-run failed jobs" keeps an earlier build, so a shard awaits the newest attempt at or before its own.
     waiter = File.read(File.expand_path("wait-for-job", __dir__), encoding: "UTF-8")
     ["filter=all", ".run_attempt <= ($ENV.GITHUB_RUN_ATTEMPT | tonumber)", "(.name == $ENV.WAIT_JOB_NAME or"]
       .each { |required| assert_includes(waiter, required) }
-    assert_equal("contract-fixture", steps.fetch(names[fetch])["with"]["name"])
-    # A missing fixture makes the live test skip, so the job requires its explicit pass.
-    ['export TALARIA_LIVE_CONTRACT_RESPONSES="${fixture}"', "swift test --package-path TalariaKit --skip-build",
-     %(grep -qF -- "Test Case '-[${LIVE_CONTRACT_TEST}]' passed" "$1"), "require_live_pass package-tests.log"]
-      .each { |required| assert_includes(steps.fetch(names[suite])["run"], required) }
-    assert_equal("TalariaKitTests.APIClientSessionListTests testLiveUpstreamContractResponsesDecodeWhenSupplied",
-                 steps.fetch("Test the package")["env"]["LIVE_CONTRACT_TEST"])
-    live_test = File.read(File.expand_path("../TalariaKit/Tests/TalariaKitTests/APIClientSessionListTests.swift", __dir__),
-                          encoding: "UTF-8")
-    assert_includes(live_test, "func testLiveUpstreamContractResponsesDecodeWhenSupplied()")
-    upload = probe["steps"].find { |step| step["uses"].to_s.start_with?("actions/upload-artifact@") }
-    assert_equal("contract-fixture", upload["with"]["name"])
+    assert_includes(steps.fetch("Test the package")["run"], "swift test --package-path TalariaKit --skip-build")
   end
 
   def test_package_pins_match_the_app
@@ -386,7 +368,7 @@ class TestIOSRunnerTest < Minitest::Test
     refute_match(/COMPILATION_CACHE|build-cache/, File.read(File.expand_path("build-for-testing", __dir__), encoding: "UTF-8"))
     # Hosted mode runs the package tests, the App build for testing and the simulator-hosted unit tests.
     app_tests = YAML.safe_load_file(File.join(WORKFLOWS, "app-tests.yml"), aliases: true)
-    assert_equal(%w[mode contracts ref package_tests package_lane hosted_lane plan repetitions diagnostic],
+    assert_equal(%w[mode ref package_tests package_lane hosted_lane plan repetitions diagnostic],
                  app_tests[true]["workflow_call"]["inputs"].keys)
     jobs = app_tests["jobs"]
     shard = jobs.fetch("app-test")
@@ -456,6 +438,9 @@ class TestIOSRunnerTest < Minitest::Test
     # An empty hosted lane builds without invoking the simulator jobs.
     app = workflow_jobs("ci.yml").fetch("app")
     assert_equal("./.github/workflows/app-tests.yml", app["uses"])
+    # The Linux contract probe alone, a Web change that alters no response, starts no Mac (TAL-3626).
+    assert_equal("${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.app != 'false' || needs.changes.outputs.contract_decode != 'false') }}",
+                 app["if"])
     assert_equal("${{ (needs.changes.result != 'success' || needs.changes.outputs.app != 'false') && (needs.changes.outputs.app_hosted != 'empty' && 'hosted' || 'build') || 'contracts' }}",
                  app["with"]["mode"])
     assert_equal(["${{ needs.changes.result != 'success' || needs.changes.outputs.app_package != 'empty' }}",
