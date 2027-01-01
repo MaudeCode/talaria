@@ -3,7 +3,11 @@
 
 Reads JUnit XML (vitest, Playwright, pytest), `xcrun xcresulttool get test-results tests` JSON (App hosted tests) and
 XCTest logs (`swift test` output, *.log: the App package tests).
-A test over `budgetSeconds` in scripts/test-durations.json fails unless `overBudget` lists it with its ticket.
+A test over `failSeconds` in scripts/test-durations.json fails. One over `warnSeconds` passes with a warning in the log
+and the job summary, because a stalled runner can slow a healthy test that far (TAL-2611); it fails when the pull request
+changes its file. `overBudget` exempts a test, listed with its ticket.
+TALARIA_CHANGED_FILES holds a pull request's changed paths as JSON (ci.yml's `changed_files`). Without a readable list a
+pull request holds every test to `warnSeconds`; a run of any other event changes no test.
 A listed key is `suite::test`; it matches a JUnit case whose name ends with the test's title after its describe
 blocks, and every parameter of a parametrized pytest case.
 
@@ -13,7 +17,9 @@ Run: python3 scripts/check-test-durations.py [--slowest N] REPORT...
 """
 import argparse
 import ast
+import functools
 import json
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -21,7 +27,6 @@ from pathlib import Path
 
 BUDGET = Path(__file__).with_name("test-durations.json")
 ROOT = Path(__file__).resolve().parent.parent
-SWIFT_IDENTIFIER = re.compile(r"^[A-Za-z_]\w*$")
 VITEST_SUFFIXES = (".test.ts", ".test.tsx", ".test.js", ".test.mjs", ".test.mts")
 PLAYWRIGHT_SUFFIXES = (".spec.ts", ".spec.tsx")
 
@@ -55,38 +60,16 @@ def _js_file_has_title(path, title):
     return title in declared or leaf in declared
 
 
-def _pytest_entry_exists(root, suite, title):
-    bare = re.sub(r"\[.*\]$", "", title)
-    if not SWIFT_IDENTIFIER.fullmatch(bare):
+def _pytest_file_has_title(path, suite, title):
+    try:
+        body = ast.parse(path.read_text(encoding="utf-8", errors="replace")).body
+    except SyntaxError:
         return False
-    sidecar = root / "web/sidecar"
-    direct = sidecar / (suite.replace(".", "/") + ".py")
-    if direct.is_file():
-        try:
-            tree = ast.parse(direct.read_text(encoding="utf-8", errors="replace"))
-        except SyntaxError:
-            return False
-        return any(
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == bare
-            for node in tree.body
-        )
-    parts = suite.split(".")
-    if len(parts) >= 2:
-        parent = sidecar / ("/".join(parts[:-1]) + ".py")
-        if parent.is_file():
-            try:
-                tree = ast.parse(parent.read_text(encoding="utf-8", errors="replace"))
-            except SyntaxError:
-                return False
-            cls_name = parts[-1]
-            for node in tree.body:
-                if isinstance(node, ast.ClassDef) and node.name == cls_name:
-                    if any(
-                        isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == bare
-                        for item in node.body
-                    ):
-                        return True
-    return False
+    if path.stem != suite.rsplit(".", 1)[-1]:
+        class_name = suite.rsplit(".", 1)[-1]
+        body = [item for node in body if isinstance(node, ast.ClassDef) and node.name == class_name for item in node.body]
+    bare = re.sub(r"\[.*\]$", "", title)
+    return any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == bare for node in body)
 
 
 def _strip_swift_comments_and_strings(text):
@@ -165,53 +148,60 @@ def _swift_type_bodies(text):
             pos += 1
 
 
-def _swift_methods_by_suite(root):
-    methods = {}
+@functools.cache  # Every App test's lookup reads the same sources.
+def _swift_suites(root):
+    """Each App test suite's files, with the methods it declares in each."""
+    suites = {}
     for directory in (root / "app/TalariaTests", root / "app/TalariaKit/Tests"):
-        if directory.is_dir():
-            for path in sorted(directory.rglob("*.swift")):
-                text = path.read_text(encoding="utf-8", errors="replace")
-                for suite_name, body in _swift_type_bodies(text):
-                    methods.setdefault(suite_name, set()).update(
-                        re.findall(r"\bfunc\s+([A-Za-z_]\w*)\s*\(", body)
-                    )
-    return methods
+        for path in sorted(directory.rglob("*.swift")):
+            for suite, body in _swift_type_bodies(path.read_text(encoding="utf-8", errors="replace")):
+                suites.setdefault(suite, {}).setdefault(path, set()).update(
+                    re.findall(r"\bfunc\s+([A-Za-z_]\w*)\s*\(", body))
+    return suites
+
+
+def test_files(suite, title, root=ROOT):
+    """The files that can hold a report's suite, and those of them that declare the test."""
+    if suite.endswith(PLAYWRIGHT_SUFFIXES):
+        places = ("web/packages/frontend/e2e", "web/packages/frontend", ".")
+    elif suite.endswith(VITEST_SUFFIXES):
+        places = ("web/packages/server", "web/packages/frontend", "web/packages/contracts", "relay", ".")
+    elif suite.startswith("tests.") and "/" not in suite:
+        module = root / "web/sidecar" / suite.replace(".", "/")
+        # A test class's suite is its module's name and its own.
+        path = next((path for path in (module.with_suffix(".py"), module.parent.with_suffix(".py")) if path.is_file()), None)
+        files = [path] if path else []
+        return files, [path for path in files if _pytest_file_has_title(path, suite, title)]
+    else:
+        files = _swift_suites(root).get(suite, {})
+        return list(files), [path for path, methods in files.items() if title in methods]
+    files = [root / place / suite for place in places if (root / place / suite).is_file()]
+    return files, [path for path in files if _js_file_has_title(path, title)]
 
 
 def stale_entries(over_budget, root=ROOT):
     """Return sorted overBudget keys whose referenced test file or test method no longer exists in `root`."""
-    swift_methods = None
-    stale = []
-    for key in sorted(over_budget):
-        suite, sep, title = key.partition("::")
-        if not sep or not suite or not title:
-            stale.append(key)
-            continue
-        if suite.endswith(PLAYWRIGHT_SUFFIXES):
-            candidates = (root / "web/packages/frontend/e2e" / suite, root / "web/packages/frontend" / suite, root / suite)
-            if not any(_js_file_has_title(path, title) for path in candidates):
-                stale.append(key)
-        elif suite.endswith(VITEST_SUFFIXES):
-            candidates = (
-                root / "web/packages/server" / suite,
-                root / "web/packages/frontend" / suite,
-                root / "web/packages/contracts" / suite,
-                root / "relay" / suite,
-                root / suite,
-            )
-            if not any(_js_file_has_title(path, title) for path in candidates):
-                stale.append(key)
-        elif suite.startswith("tests.") and "/" not in suite:
-            if not _pytest_entry_exists(root, suite, title):
-                stale.append(key)
-        elif SWIFT_IDENTIFIER.fullmatch(suite) and SWIFT_IDENTIFIER.fullmatch(title):
-            if swift_methods is None:
-                swift_methods = _swift_methods_by_suite(root)
-            if title not in swift_methods.get(suite, ()):
-                stale.append(key)
-        else:
-            stale.append(key)
-    return stale
+    return [key for key in sorted(over_budget) if not test_files(*key.partition("::")[::2], root)[1]]
+
+
+def pull_request_files():
+    """The paths this pull request changes, None when its list cannot be read, or no path on any other event."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        return frozenset()
+    try:
+        paths = json.loads(os.environ.get("TALARIA_CHANGED_FILES", ""))
+    except ValueError:
+        return None
+    return frozenset(paths) if isinstance(paths, list) and all(isinstance(path, str) for path in paths) else None
+
+
+def changed_test(suite, title, changed):
+    """Whether a pull request changes the test's file. A test without a known file counts as changed."""
+    if not changed:
+        return changed is None
+    files, declaring = test_files(suite, title, ROOT)
+    # A generated title, such as it.each's, is declared nowhere, so any file that can hold the suite counts.
+    return not files or any(path.relative_to(ROOT).as_posix() in changed for path in declaring or files)
 
 
 def junit(path):
@@ -272,15 +262,33 @@ def main(argv):
             print(f"{seconds:8.3f}s  {suite}::{name}")
         return 0
     budget = json.loads(BUDGET.read_text())
-    limit, over_budget = budget["budgetSeconds"], budget["overBudget"]
-    failures = [f"  {suite}::{name} took {seconds:.1f} s" for suite, name, seconds in measured
-                if seconds > limit and not listed(suite, name, over_budget)]
+    warn, fail, over_budget = budget["warnSeconds"], budget["failSeconds"], budget["overBudget"]
+    changed = pull_request_files()
+    if changed is None:
+        print(f"check-test-durations: this pull request's changed files could not be read, so every test is held to {warn} s",
+              file=sys.stderr)
+    failures, warnings = [], []
+    for suite, name, seconds in measured:
+        if seconds <= warn or listed(suite, name, over_budget):
+            continue
+        took = f"{suite}::{name} took {seconds:.1f} s"
+        if seconds > fail:
+            failures.append(f"  {took}, over {fail} s")
+        elif changed_test(suite, name, changed):
+            failures.append(f"  {took}, over the {warn} s limit for a test this pull request adds or changes")
+        else:
+            warnings.append(f"warning: {took}, over {warn} s; it fails above {fail} s")
+    if warnings:
+        print("\n".join(warnings))
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as file:
+                print("#### Slow tests", "```text", *warnings, "```", sep="\n", file=file)
     if failures:
-        print(f"check-test-durations: {len(failures)} test(s) over the {limit} s per-test budget. Split the test or prove"
+        print(f"check-test-durations: {len(failures)} test(s) over the per-test budget. Split the test or prove"
               " it at a cheaper layer (test-audit rules heavy and oversized, docs/testing.md):", file=sys.stderr)
         print("\n".join(failures), file=sys.stderr)
         return 1
-    print(f"check-test-durations: {len(measured)} test case(s), none over the {limit} s budget outside the listed ones")
+    print(f"check-test-durations: {len(measured)} test case(s), {len(warnings)} slow, none over budget")
     return 0
 
 

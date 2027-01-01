@@ -2,9 +2,18 @@ name: Relay verification
 
 on:
   workflow_call:
+    inputs:
+      # A pull request's changed paths as JSON. scripts/check-test-durations.py reads them from the environment, in the
+      # composite actions too (TAL-2611).
+      changed_files:
+        type: string
+        default: ""
 
 permissions:
   contents: read
+
+env:
+  TALARIA_CHANGED_FILES: ${{ inputs.changed_files }}
 
 defaults:
   run:

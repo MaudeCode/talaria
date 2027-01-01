@@ -105,6 +105,8 @@ jobs:
       web_browser: ${{ steps.filter.outputs.web_browser }}
       web_browser_specs: ${{ steps.filter.outputs.web_browser_specs }}
       web_browser_spec_batches: ${{ steps.filter.outputs.web_browser_spec_batches }}
+      # A pull request's changed paths, for the per-test run-time budget (TAL-2611).
+      changed_files: ${{ steps.filter.outputs.changed_files }}
     steps:
       # Classification needs history and trees for the merge-base and diff, not every historical blob;
       # git fetches the few file contents it compares on demand (TAL-317).
@@ -175,7 +177,7 @@ jobs:
             # the current base branch, as release-fragment validation also uses.
             # The App test and browser plans read this checkout, the merge commit the jobs test, and explain themselves
             # in the summary. Without plans, as on a manual run of the branch, every suite the diff reaches runs in full.
-            plans=(--tested-worktree)
+            plans=(--tested-worktree --changed-files)
             if [[ "${FULL_CI:-}" != true ]]; then
               plans+=(--app-plan --browser-plan --agent-image-plan)
               if [[ "${FULL_HOSTED}" != true ]]; then plans+=(--unlabelled-pr); fi
@@ -258,6 +260,7 @@ jobs:
       package_lane: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_package || 'full' }}
       hosted_lane: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_hosted || 'full' }}
       plan: ${{ needs.changes.result == 'success' && needs.changes.outputs.app_plan || '' }}
+      changed_files: ${{ needs.changes.outputs.changed_files }}
 
   tooling:
     needs: changes
@@ -288,6 +291,7 @@ jobs:
       browser: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_browser || 'full' }}
       browser_specs: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_browser_specs || '[]' }}
       browser_spec_batches: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_browser_spec_batches || '[]' }}
+      changed_files: ${{ needs.changes.outputs.changed_files }}
 
   web-agent-image:
     needs: changes
@@ -312,6 +316,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.relay != 'false') }}
     uses: ./.github/workflows/relay-verify.yml
+    with:
+      changed_files: ${{ needs.changes.outputs.changed_files }}
 
   contracts:
     name: Web contract probe

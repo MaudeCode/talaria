@@ -536,7 +536,7 @@ class TestIOSRunnerTest < Minitest::Test
     refute_match(/COMPILATION_CACHE|build-cache/, File.read(File.expand_path("build-for-testing", __dir__), encoding: "UTF-8"))
     # Hosted mode runs the package tests, the App build for testing and the simulator-hosted unit tests.
     app_tests = YAML.safe_load_file(File.join(WORKFLOWS, "app-tests.yml"), aliases: true)
-    assert_equal(%w[mode ref package_tests package_lane hosted_lane plan repetitions diagnostic],
+    assert_equal(%w[mode ref package_tests package_lane hosted_lane plan changed_files repetitions diagnostic],
                  app_tests[true]["workflow_call"]["inputs"].keys)
     jobs = app_tests["jobs"]
     shard = jobs.fetch("app-test")
