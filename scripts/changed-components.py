@@ -221,7 +221,7 @@ def path_suites(path):
         return WORKFLOWS["web-verify.yml"]  # Node and uv for web-verify.yml's jobs, the Playwright action and the canary.
     if path == ".github/actions/release-node/action.yml":
         return {"relay", "tooling"}  # Node and pnpm for Relay verification and the release builds.
-    if path == ".github/actions/setup-bash/action.yml":
+    if path.startswith(".github/actions/setup-bash/"):
         return {"app", "app_macos_tooling", "tooling"}  # Both macOS workflows need bash 5.
     if path == ".github/actions/setup-xcode/action.yml":
         return {"app", "tooling"}  # Xcode selection for the App build and tests.
@@ -238,7 +238,8 @@ def path_suites(path):
                 or local.startswith(("ci/check-string-catalogs", "scripts/benchmark-display-phases"))
                 or local in ("ci/check_string_catalogs_test.py", "ci/release_notes.py", "scripts/test-benchmark-display-phases")):
             return {"app_checks", "tooling"}
-        if local in ("ci/build-for-testing", "ci/check-swift-warnings", "ci/wait-for-job", "ci/gh-api-poll", "ci/package-coverage"):
+        if local in ("ci/build-for-testing", "ci/check-swift-warnings", "ci/wait-for-job", "ci/gh-api-poll",
+                     "ci/package-coverage", "ci/delete-other-runtimes"):
             return {"app", "tooling"}  # They build, select and sequence the App CI jobs.
         if local.startswith("ci/"):
             return {"tooling"}

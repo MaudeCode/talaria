@@ -96,6 +96,44 @@ class TestIOSRunnerTest < Minitest::Test
     end
   end
 
+  def test_xcode_setup_collects_background_tasks_even_after_selection_failure
+    steps = YAML.safe_load_file(File.expand_path("../../.github/actions/setup-xcode/action.yml", __dir__))["runs"]["steps"]
+    start, collect = steps.first, steps.last
+    assert_equal("always()", collect["if"], "An Xcode failure must still drain the setup jobs")
+    assert(steps[1]["uses"].start_with?("maxim-lobanov/setup-xcode@"), "Xcode selection follows the launch directly")
+    Dir.mktmpdir("setup-test") do |root|
+      File.write(File.join(root, "sudo"), "#!/bin/sh\nexit 1\n")
+      File.write(File.join(root, "brew"), <<~'SH')
+        #!/bin/sh
+        [ "$1" = --prefix ] && [ -z "$FAIL_BREW" ] || exit 2
+        echo "$PREFIX"
+      SH
+      %w[brew sudo].each { |name| File.chmod(0o755, File.join(root, name)) }
+      Dir.mkdir(File.join(root, "bin"))
+      File.symlink(Open3.capture2("bash", "-c", "command -v bash").first.strip, File.join(root, "bin/bash"))
+      [false, true].each do |fail_brew|
+        Dir.mktmpdir("runner", root) do |temp|
+          env = fake_tool_env(root).merge("RUNNER_TEMP" => temp, "PREFIX" => root, "FAIL_BREW" => fail_brew ? "1" : nil)
+          run = lambda do |step, path|
+            Open3.capture2e(env.merge("GITHUB_PATH" => path), "bash", "-e", "-c", step.fetch("run"),
+                            chdir: File.expand_path("../..", __dir__))
+          end
+          log, launched = run.call(start, File.join(temp, "start-path"))
+          assert(launched.success?, log)
+          path = File.join(temp, "collect-path")
+          log, status = run.call(collect, path)
+          assert_includes(log, "::warning title=Spotlight::")
+          assert_equal(!fail_brew, status.success?, log)
+          if fail_brew
+            assert_match(/::error.*[Bb]ash/, log)
+          else
+            assert_equal("#{root}/bin\n", File.read(path))
+          end
+        end
+      end
+    end
+  end
+
   def test_xcode_setup_selects_the_newest_runtime_with_the_required_iphone
     action = YAML.safe_load_file(File.expand_path("../../.github/actions/setup-xcode/action.yml", __dir__))
     runtimes = %w[26.5 27.0 27.1 27.2 28.0].map do |version|
@@ -128,18 +166,22 @@ class TestIOSRunnerTest < Minitest::Test
       SH
       %w[xcodebuild xcode-select xcrun].each { |name| File.chmod(0o755, File.join(root, name)) }
       runtime_path, devices_path, env_path = %w[runtimes.json devices.json github-env].map { |name| File.join(root, name) }
+      File.write(File.join(root, "xcode-start"), "1")
+      runtimes.find { |runtime| runtime["version"] == "27.1" }["supportedDeviceTypes"] =
+        [{ "identifier" => "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo" }]
       File.write(runtime_path, JSON.generate("runtimes" => runtimes))
       cases.each do |devices, expected|
         inventory = devices.transform_keys { |version| "com.apple.CoreSimulator.SimRuntime.iOS-#{version.tr('.', '-')}" }
         File.write(devices_path, JSON.generate("devices" => inventory))
         File.write(env_path, "")
         output, errors, status = Open3.capture3(
-          fake_tool_env(root).merge("XCODE_VERSION" => "27.1", "GITHUB_ENV" => env_path,
+          fake_tool_env(root).merge("RUNNER_TEMP" => root, "SELECTED" => "success", "XCODE_VERSION" => "27.1", "GITHUB_ENV" => env_path,
             "TALARIA_TEST_RUNTIMES" => runtime_path, "TALARIA_TEST_DEVICES" => devices_path),
-          "bash", "-c", action["runs"]["steps"].last["run"]
+          "bash", "-c", action["runs"]["steps"].find { |step| step.dig("env", "XCODE_VERSION") }.fetch("run")
         )
         if expected
           assert(status.success?, "#{output}\n#{errors}")
+          assert_includes(File.read(env_path), "IOS_SIMULATOR_DUO_OS=27.1\n")
           assert_includes(File.read(env_path), "IOS_SIMULATOR_OS=#{expected}\n", "Select a runtime containing an available iPhone 17")
         else
           refute(status.success?, "No matching device must fail closed")
@@ -225,7 +267,8 @@ class TestIOSRunnerTest < Minitest::Test
     # The build poll starts in the background before the setup and the boot, whose aftermath starves this runner,
     # and the step after the boot collects its result (TAL-405).
     start = shard["steps"].index { |step| step["name"] == "Start waiting for the build" }
-    assert_equal(["actions/checkout@v7", "./.github/actions/setup-xcode"], [start - 1, start + 1].map { |index| shard["steps"][index]["uses"] })
+    assert_equal("actions/checkout@v7", shard["steps"][start - 1]["uses"])
+    assert_operator(start, :<, shard["steps"].index { |step| step["uses"] == "./.github/actions/setup-xcode" })
     assert_equal('ci/background start build-wait ci/wait-for-job "${BUILD_JOB}" 2700 "Upload the test build"',
                  steps.fetch("Start waiting for the build")["run"])
     assert_equal("ci/background wait build-wait", steps.fetch("Wait for the build")["run"])
@@ -237,8 +280,11 @@ class TestIOSRunnerTest < Minitest::Test
     # and the step waits out simctl's background deletion.
     steps = workflow_jobs("app-tests.yml").fetch("app-test")["steps"]
     names = steps.map { |step| step["name"] }
-    assert_equal("Delete the other simulator runtimes", names[names.index("Boot the simulator") - 1])
-    script = steps[names.index("Boot the simulator") - 1]["run"]
+    setup = steps.index { |step| step["uses"] == "./.github/actions/setup-xcode" }
+    assert_equal("Delete the other simulator runtimes", names[setup - 1], "Start cleanup before Xcode setup")
+    assert_equal("Wait for runtime deletion", names[names.index("Boot the simulator") - 1])
+    start = steps[setup - 1].fetch("run")
+    collect = steps[names.index("Boot the simulator") - 1].fetch("run")
     runtime = lambda do |id, platform|
       { id => { "identifier" => id, "runtimeIdentifier" => "#{id}-27", "state" => "Ready",
                 "platformIdentifier" => "com.apple.platform.#{platform}" } }
@@ -273,8 +319,16 @@ class TestIOSRunnerTest < Minitest::Test
                                              runtime.call("TV", "appletvsimulator"), runtime.call("IOS-B", "iphonesimulator"),
                                              runtime.call("XR", "xrsimulator")].reduce(:merge)))
         File.write(summary, "")
-        Open3.capture3(fake_tool_env(root).merge("INVENTORY" => inventory, "REFUSE" => refuse,
-                         "GITHUB_STEP_SUMMARY" => summary, "TALARIA_RUNTIME_READS" => "5"), "bash", "-c", script)
+        Dir.mktmpdir("runner", root) do |temp|
+          env = fake_tool_env(root).merge("INVENTORY" => inventory, "REFUSE" => refuse, "RUNNER_TEMP" => temp,
+                                          "TALARIA_RUNTIME_READS" => "5")
+          # A step's summary is collected as it returns. Only the wait step can publish the finished inventory.
+          app = File.expand_path("..", __dir__)
+          log, error, launched = Open3.capture3(env.merge("GITHUB_STEP_SUMMARY" => File.join(temp, "start")),
+                                                "bash", "-ec", start, chdir: app)
+          assert(launched.success?, "#{log}\n#{error}")
+          Open3.capture3(env.merge("GITHUB_STEP_SUMMARY" => summary), "bash", "-ec", collect, chdir: app)
+        end
       end
       output, errors, status = run.call("TV XR")
       assert(status.success?, "#{output}\n#{errors}")
@@ -385,10 +439,17 @@ class TestIOSRunnerTest < Minitest::Test
     steps = shard["steps"].map { |step| [step["name"] || step["uses"], step] }.to_h
     select_duo = steps.fetch("Select the iPhone Duo")
     assert_equal("matrix.duo", select_duo["if"])
-    assert_includes(select_duo["run"], 'echo "${reason}" > "hosted-cases/shard-${SHARD}.skipped"')
+    Dir.mktmpdir("duo-skip") do |root|
+      env = { "BASH_ENV" => nil, "ENV" => nil, "IOS_SIMULATOR_DUO_OS" => "", "SHARD" => "4",
+              "GITHUB_ENV" => File.join(root, "env"), "GITHUB_STEP_SUMMARY" => File.join(root, "summary") }
+      output, status = Open3.capture2e(env, "bash", "-ec", select_duo.fetch("run"), chdir: root)
+      assert(status.success?, output)
+      assert_includes(File.read(env["GITHUB_ENV"]), "DUO_SKIPPED=1")
+      assert_includes(File.read(File.join(root, "hosted-cases/shard-4.skipped")), "no simulator runtime")
+    end
     assert_includes(select_duo["run"], "scripts/select-ios-simulator")
     assert_equal("${{ steps.duo.outputs.udid }}", steps.fetch("Boot the simulator")["with"]["udid"])
-    ["Delete the other simulator runtimes", "Boot the simulator", "Prepare the simulator", "Wait for the build", "Download the test build", "Test without building",
+    ["Wait for runtime deletion", "Boot the simulator", "Prepare the simulator", "Wait for the build", "Download the test build", "Test without building",
      "Hold each test inside the run-time budget"].each { |name| assert_equal("env.DUO_SKIPPED != '1'", steps.fetch(name)["if"], name) }
     assert_includes(steps.fetch("Test without building")["run"], 'ci/hosted-test-shard native "${RUNNER_TEMP}/shard.json"')
     shard["steps"].select { |step| step["uses"].to_s.start_with?("actions/upload-artifact@") }.each do |upload|
