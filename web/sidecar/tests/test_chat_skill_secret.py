@@ -1,11 +1,10 @@
 """Real Agent skill setup through turn-local secure prompts, with disposable profile homes."""
 
 import json
-import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 
 
 PROBE = r'''
@@ -118,8 +117,8 @@ print(json.dumps({"frames": frames, "results": results, "acks": acks, "files": f
 @requires_agent
 @pytest.mark.parametrize("outcome", ["submitted", "concurrent", "declined", "expired", "cancelled", "disconnected", "cleared", "storage_error", "late", "turn_error", "client_unsupported", "non_ascii", "multiline"])
 def test_skill_secret_through_real_skill_and_worker(tmp_path, outcome):
-    run = subprocess.run([AGENT_PYTHON, "-c", PROBE, str(AGENT_DIR), outcome],
-                         env=isolated_env(tmp_path), capture_output=True, text=True, timeout=60)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR), outcome],
+                    env=isolated_env(tmp_path), capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stderr[-4000:]
     assert "Traceback" not in run.stderr, run.stderr[-4000:]
     observed = json.loads(run.stdout.strip().splitlines()[-1])

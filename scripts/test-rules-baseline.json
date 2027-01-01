@@ -103,6 +103,12 @@
   "exceptions": [
     {
       "rule": "leak-detached-child",
+      "file": "web/sidecar/tests/agent_fork.py",
+      "count": 1,
+      "reason": "Each forked Agent process leads its own session, so the helper can end its whole group. The kernel kills it with the helper, and the helper ends with its worker (test_agent_fork.py)."
+    },
+    {
+      "rule": "leak-detached-child",
       "file": "web/sidecar/tests/test_agent_services.py",
       "count": 1,
       "reason": "The shared restart path launches a supervisor whose entire synthetic service tree watches the worker lock."

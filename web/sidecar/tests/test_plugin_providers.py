@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, load_schema, requires_agent, validate
+from conftest import AGENT_DIR, SidecarProcess, load_schema, requires_agent, validate
 
 PROFILE = textwrap.dedent(
     """
@@ -203,7 +203,7 @@ def _chat_runtime_sidecar(home: pathlib.Path, model: str) -> SidecarProcess:
         main.build_methods = methods
         raise SystemExit(main.main())
     """)
-    return SidecarProcess(home, command=[AGENT_PYTHON, "-c", script])
+    return SidecarProcess(home, args=["-c", script])
 
 
 @requires_agent
@@ -734,7 +734,7 @@ def test_an_updated_plugin_is_attributed_through_its_current_native_generation(t
         main.build_methods = methods
         raise SystemExit(main.main())
     """)
-    sidecar = SidecarProcess(home, command=[AGENT_PYTHON, "-c", script])
+    sidecar = SidecarProcess(home, args=["-c", script])
     scope = {"profile_home": str(home)}
 
     def state() -> tuple:

@@ -4,9 +4,8 @@ and the ``display_metadata`` the Agent persists on the tool-result row; a remote
 from __future__ import annotations
 
 import json
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 
 # Runs on the Agent interpreter: a stand-in AIAgent that calls the turn's callbacks in the Agent's order (start, the
 # tool's write, the pre-flush metadata callback, complete) around a real file.
@@ -60,7 +59,7 @@ def _run(tmp_path, **env: str) -> dict:
     root.mkdir()
     target = tmp_path / "work" / "notes.txt"
     target.parent.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", PROBE, str(AGENT_DIR), str(target)], env=isolated_env(root, **env), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR), str(target)], env=isolated_env(root, **env), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     assert out["status"] == "completed", out

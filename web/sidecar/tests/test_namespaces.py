@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, assert_matches, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, isolated_env, requires_agent, run_agent
 from connectors_portal import Portal, seed_identity, serve
 from scenarios import SCENARIOS, UNEXERCISED
 from talaria_sidecar import SIDECAR_RPC_VERSION
@@ -24,14 +24,14 @@ def _seed_state_db(home: pathlib.Path) -> None:
         "db = SessionDB(pathlib.Path(sys.argv[2]) / 'state.db'); db.create_session('cli-1', source='cli'); "
         "db.append_message('cli-1', role='user', content='hi'); db.close()"
     )
-    subprocess.run([AGENT_PYTHON, "-c", code, str(AGENT_DIR), str(home)], check=True, env=isolated_env(home, PATH="/usr/bin:/bin"))
+    run_agent(["-c", code, str(AGENT_DIR), str(home)], check=True, env=isolated_env(home))
 
 
 def _seed_checkpoint(home: pathlib.Path, workspace: pathlib.Path) -> None:
     """One Agent checkpoint of ``workspace`` before an edit, as a CLI turn with checkpoints enabled takes it."""
     (workspace / "notes.txt").write_text("original text\n", encoding="utf-8")
     code = "import sys; sys.path.append(sys.argv[1]); from talaria_sidecar.methods.checkpoints import agent_checkpoints; assert agent_checkpoints('manager').CheckpointManager(enabled=True).ensure_checkpoint(sys.argv[2], 'before write_file')"
-    subprocess.run([AGENT_PYTHON, "-c", code, str(AGENT_DIR), str(workspace)], check=True, env=isolated_env(home, PATH="/usr/bin:/bin"))
+    run_agent(["-c", code, str(AGENT_DIR), str(workspace)], check=True, env=isolated_env(home))
     (workspace / "notes.txt").write_text("edited by the agent\n", encoding="utf-8")
 
 

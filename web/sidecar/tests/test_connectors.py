@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, assert_matches, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, requires_agent, run_agent
 from connectors_portal import Portal, seed_identity, serve
 from talaria_sidecar import SIDECAR_RPC_VERSION
 
@@ -271,15 +271,13 @@ print(json.dumps({"frames": [f for f in frames if f[0] == "connection"], "tool":
 
 def run_chat_probe(tmp_path, portal, mode: str) -> dict:
     import json
-    import subprocess
-
     from conftest import isolated_env
 
     home = tmp_path / "hermes"
     home.mkdir()
     with serve(portal) as origin:
-        run = subprocess.run([AGENT_PYTHON, "-c", CHAT_PROBE, str(AGENT_DIR), mode], env=isolated_env(home, **seed_identity(home, origin)),
-                             capture_output=True, text=True, timeout=90)
+        run = run_agent(["-c", CHAT_PROBE, str(AGENT_DIR), mode], env=isolated_env(home, **seed_identity(home, origin)),
+                        capture_output=True, text=True, timeout=90)
     assert run.returncode == 0, run.stderr[-4000:]
     return json.loads(run.stdout.strip().splitlines()[-1])
 
@@ -322,11 +320,9 @@ print(json.dumps({"launch": launch, "remote": remote, "view": operation_view(Con
 
 
 def test_an_mcp_operation_carries_the_agents_launch_line_with_keys_masked_and_only_env_names(tmp_path):
-    import subprocess
-
     from conftest import isolated_env
 
-    run = subprocess.run([AGENT_PYTHON, "-c", LAUNCH_PROBE, str(AGENT_DIR), KEY], env=isolated_env(tmp_path), capture_output=True, text=True, timeout=90)
+    run = run_agent(["-c", LAUNCH_PROBE, str(AGENT_DIR), KEY], env=isolated_env(tmp_path), capture_output=True, text=True, timeout=90)
     assert run.returncode == 0, run.stderr[-4000:]
     observed = json.loads(run.stdout.strip().splitlines()[-1])
     assert_matches("connectors.operation", observed["view"])

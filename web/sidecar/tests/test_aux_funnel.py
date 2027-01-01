@@ -5,10 +5,9 @@ endpoint and a synthetic hook plugin live in a disposable home."""
 from __future__ import annotations
 
 import json
-import subprocess
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, FakeModel, SidecarProcess, answer_completion, assert_matches, isolated_env, requires_agent, serve_model
+from conftest import AGENT_DIR, SIDECAR_ROOT, FakeModel, SidecarProcess, answer_completion, assert_matches, isolated_env, requires_agent, run_agent, serve_model
 
 pytestmark = requires_agent
 
@@ -122,7 +121,7 @@ def test_a_title_cancelled_while_queued_for_the_task_permit_never_reaches_the_pr
     config = {"model": {"provider": "custom", "default": "stub-model", "base_url": llm, "api_key": "sk-stub"},
               "auxiliary": {"title_generation": {"max_concurrency": 1}}}
     (hermes_home / "config.yaml").write_text(json.dumps(config))
-    run = subprocess.run([AGENT_PYTHON, "-c", QUEUED_CANCEL], env=isolated_env(hermes_home, PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}"),
-                         capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", QUEUED_CANCEL], env=isolated_env(hermes_home, PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}"),
+                    capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stdout + run.stderr[-4000:]
     assert _Stub.bodies == []

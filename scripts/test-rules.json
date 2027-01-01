@@ -126,6 +126,19 @@
       ],
       "message": "test-audit matrix: expect the native contract outcome for the running owner's verified revision (docs/testing.md)"
     },
+    "heavy-agent-start": {
+      "paths": [
+        "web/sidecar/tests/"
+      ],
+      "excludePaths": [
+        "web/sidecar/tests/conftest.py"
+      ],
+      "patterns": [
+        "\\[\\s*(?:str\\()?AGENT_PYTHON\\b",
+        "from local_recovery_probe import [^\\n]*\\bdaemon\\b"
+      ],
+      "message": "test-audit heavy: start the Agent's interpreter through start_agent or run_agent (sidecar conftest.py), and an owner through owner_daemon (fixtures/peer_phases.py), which fork it from a preloaded helper (docs/testing.md)"
+    },
     "heavy-dashboard-admission-refusal": {
       "paths": [
         "web/sidecar/tests/probe_dashboard_plugins.py"

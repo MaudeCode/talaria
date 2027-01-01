@@ -1,11 +1,10 @@
 """Exercise chat.start with the installed Agent's real clarify tool, without a provider."""
 
 import json
-import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 
 
 PROBE = r'''
@@ -74,8 +73,8 @@ print(json.dumps({"tool": tool_results, "frames": frames, "acks": acknowledgemen
 def test_real_agent_clarify_through_chat_start(tmp_path, shape, outcome):
     home = tmp_path / "hermes"
     home.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", PROBE, str(AGENT_DIR), shape, outcome],
-                         env=isolated_env(home), capture_output=True, text=True, timeout=60)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR), shape, outcome],
+                    env=isolated_env(home), capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stderr[-4000:]
     observed = json.loads(run.stdout.strip().splitlines()[-1])
     tool = observed["tool"][0]

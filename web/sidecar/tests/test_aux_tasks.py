@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import json
 import pathlib
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, load_schema, requires_agent, validate
+from conftest import AGENT_DIR, SidecarProcess, load_schema, requires_agent, run_agent, validate
 
 SIDE = "register_auxiliary_task('side_task', display_name='Side model', description='side summaries', inherit_from='compression')"
 ALPHA = "register_auxiliary_task('alpha_task', display_name='Alpha model', description='alpha scoring', defaults={'timeout': 7})"
@@ -27,7 +26,7 @@ def _plugin(home: pathlib.Path, name: str, call: str) -> None:
 def _agent_voice_effort() -> str:
     """The installed Agent's own ``auxiliary.voice_chat`` effort default: "none" before v1.0.1, "" (inherit) from it."""
     code = "import sys; sys.path.insert(0, sys.argv[1]); from hermes_cli.config import DEFAULT_CONFIG; print(DEFAULT_CONFIG['auxiliary']['voice_chat'].get('reasoning_effort') or '')"
-    return subprocess.run([AGENT_PYTHON, "-c", code, str(AGENT_DIR)], capture_output=True, text=True, check=True).stdout.strip()
+    return run_agent(["-c", code, str(AGENT_DIR)], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def _rows(sidecar: SidecarProcess, home: pathlib.Path) -> dict[str, dict]:

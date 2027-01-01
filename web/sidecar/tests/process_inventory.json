@@ -1,6 +1,68 @@
 {
   "schemaVersion": 1,
   "families": {
+    "tests/test_agent_fork.py::test_children_of_one_helper_share_no_state": {
+      "layer": "process",
+      "reason": "Two real forks of one helper must each see only their own home, environment and module state; only actual processes have separate memory.",
+      "cases": [
+        ""
+      ]
+    },
+    "tests/test_agent_fork.py::test_a_child_shows_the_command_and_environment_it_runs": {
+      "layer": "process",
+      "reason": "The kernel must report a fork under the command and environment it runs, as the leak check and the Agent's process inventory read them from /proc.",
+      "cases": [
+        ""
+      ]
+    },
+    "tests/test_agent_fork.py::test_a_forked_process_forks_its_own_from_the_same_helper": {
+      "layer": "process",
+      "reason": "A forked fixture peer must reach the helper it came from over a real inherited socket to start its own sidecars.",
+      "cases": [
+        ""
+      ]
+    },
+    "tests/test_agent_fork.py::test_a_start_outlives_a_dead_helper": {
+      "layer": "process",
+      "reason": "A worker whose real helper was killed must still start its Agent processes, as ordinary ones.",
+      "cases": [
+        ""
+      ]
+    },
+    "tests/test_agent_fork.py::test_the_caller_sees_how_a_child_ended": {
+      "layer": "process",
+      "reason": "A real exit status, uncaught error and signal must reach the caller through the helper that reaps the child.",
+      "cases": [
+        "[exit]",
+        "[error]",
+        "[signal]"
+      ]
+    },
+    "tests/test_agent_fork.py::test_the_helper_and_its_children_end_with_the_worker": {
+      "layer": "process",
+      "reason": "Kernel socket closure and the parent-death signal must end the helper and its children when the worker ends, is killed or loses the helper.",
+      "cases": [
+        "[None]",
+        "[worker]",
+        "[helper]"
+      ]
+    },
+    "tests/test_agent_fork.py::test_the_helper_refuses_to_fork_an_unfit_library": {
+      "layer": "process",
+      "reason": "A real helper must count its kernel threads and the variables its modules read while they load, then refuse every fork.",
+      "cases": [
+        "[thread]",
+        "[home]",
+        "[environment-copy]"
+      ]
+    },
+    "tests/test_agent_fork.py::test_the_helper_declines_a_command_that_would_load_something_else": {
+      "layer": "process",
+      "reason": "Uses what a real helper reports about its loaded modules to choose between a fork and an ordinary start.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_profile_provision.py::test_real_agent_shares_keys_only_when_asked": {
       "layer": "compatibility",
       "reason": "TAL-2656: the supported Agent's real profile create (provision_profile where the release has it, the core create before it) decides which keys, logins, bot tokens and model a new profile holds in a disposable home; synthetic fakes cannot prove that credential isolation. The sidecar keeps lazy installs off, so the native default-plugin installer never fetches.",
@@ -2576,9 +2638,10 @@
     },
     "tests/test_runtime.py::test_handshake_reports_the_pinned_agent": {
       "layer": "compatibility",
-      "reason": "runtime.handshake must import the installed release and report its revision, version and pin fields in the contract shape.",
+      "reason": "runtime.handshake must import the installed release and report its revision, version and pin fields in the contract shape, from an ordinary start and from the default one.",
       "cases": [
-        ""
+        "[ordinary]",
+        "[default]"
       ]
     },
     "tests/test_runtime.py::test_handshake_rejects_another_rpc_version": {

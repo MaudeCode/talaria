@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, isolated_env, requires_agent
+from conftest import AGENT_DIR, SIDECAR_ROOT, isolated_env, requires_agent, run_agent
 from test_agent_mutation import native_agent, wait_for
 
 pytestmark = requires_agent
@@ -26,7 +26,7 @@ def recovery_layout(tmp_path):
     # From v0.23.2 hermes_constants imports the stdlib-only hermes_scope; older releases keep scope inline.
     if (AGENT_DIR / 'hermes_scope.py').exists():
         shutil.copyfile(AGENT_DIR / 'hermes_scope.py', root / 'hermes_scope.py')
-    base = subprocess.check_output([AGENT_PYTHON, '-c', 'import sys; print(sys._base_executable)'], text=True).strip()
+    base = run_agent(['-c', 'import sys; print(sys._base_executable)'], text=True, stdout=subprocess.PIPE, check=True).stdout.strip()
     (root / 'hermes_cli/_launchers.py').write_text(f'def resolve_store_python(root): return {base!r}\n')
     key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
     install = home / 'installs' / key
@@ -35,7 +35,7 @@ def recovery_layout(tmp_path):
         venv = install / 'environments' / name / 'venv'
         subprocess.run([base, '-m', 'venv', '--without-pip', str(venv)], check=True, capture_output=True)
         site = next((venv / 'lib').glob('python*/site-packages'))
-        source = subprocess.check_output([AGENT_PYTHON, '-c', 'import ruamel.yaml; print(next(iter(__import__("ruamel").__path__)))'], text=True).strip()
+        source = run_agent(['-c', 'import ruamel.yaml; print(next(iter(__import__("ruamel").__path__)))'], text=True, stdout=subprocess.PIPE, check=True).stdout.strip()
         shutil.copytree(source, site / 'ruamel')
         (site / 'selected_generation.py').write_text(f'NAME={name!r}\n')
         return venv

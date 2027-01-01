@@ -5,11 +5,10 @@ from __future__ import annotations
 
 import json
 import pathlib
-import subprocess
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
-from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, fake_module, isolated_env, requires_agent, run_agent
 from talaria_sidecar.methods import usage
 from talaria_sidecar.rpc import plain
 
@@ -189,8 +188,8 @@ def test_a_rate_limited_usage_endpoint_is_not_asked_again_before_its_retry_after
     deadline (v1.0.4) asks every time, as before."""
     root = tmp_path / ".hermes"
     root.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", RATE_LIMIT_PROBE, str(AGENT_DIR)], env=isolated_env(root, ANTHROPIC_TOKEN="sk-ant-oat01-own"),
-                         capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", RATE_LIMIT_PROBE, str(AGENT_DIR)], env=isolated_env(root, ANTHROPIC_TOKEN="sk-ant-oat01-own"),
+                    capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     for name, token in (("pool", "Bearer sk-ant-oat01-work"), ("own", "Bearer sk-ant-oat01-own")):

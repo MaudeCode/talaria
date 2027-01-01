@@ -53,6 +53,43 @@ def held_request(handler):
     return body
 
 
+def ready_owner(home, proc, log):
+    """The gateway ``proc`` runs in ``home``, as it describes itself once ready."""
+    from local_recovery_probe import control
+
+    if proc.poll() is not None:
+        raise AssertionError(log.read_text())
+    try:
+        desc = control(home, "identify")
+    except (OSError, ValueError):
+        return None
+    return desc if desc.get("pid") == proc.pid and desc.get("state") == "ready" else None
+
+
+def stop_owner(proc):
+    if proc.poll() is None:
+        proc.kill()
+    proc.wait(timeout=10)
+
+
+@contextmanager
+def owner_daemon(agent, home, env, *, barrier, fixture="local_recovery_daemon.py"):
+    """The Agent's ``local_recovery_probe.daemon``, with the gateway started by ``start_agent``."""
+    from conftest import start_agent
+    from local_recovery_probe import seed_offline_models_dev
+    from tests.waiting import wait_until
+
+    seed_offline_models_dev(env.get("HERMES_HOME", home))
+    command = [agent / "tests/gateway/fixtures" / fixture] if barrier else ["-m", "gateway.run"]
+    path = home / ("first.log" if barrier else "restart.log")
+    with path.open("w") as log:
+        proc = start_agent(command, cwd=agent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            yield proc, wait_until(lambda: ready_owner(home, proc, path), timeout=120, interval=.05, what="gateway ready")
+        finally:
+            stop_owner(proc)
+
+
 class Phases:
     def __init__(self, started):
         self.started = started
@@ -61,10 +98,10 @@ class Phases:
         self.probes = {}
 
     @contextmanager
-    def daemon(self, factory, agent, home, env, *, warm_sidecars=(), **kwargs):
-        """``local_recovery_probe.daemon`` with its boot and stop charged to startup and teardown."""
+    def daemon(self, agent, home, env, *, warm_sidecars=(), **kwargs):
+        """``owner_daemon`` with its boot and stop charged to startup and teardown."""
         imports = [warm_sidecar(sidecar, home.parent / f"unserved-{index}") for index, sidecar in enumerate(warm_sidecars)]
-        with self.daemons(factory(agent, home, env, **kwargs)) as [owner]:
+        with self.daemons(owner_daemon(agent, home, env, **kwargs)) as [owner]:
             for warmed in imports:
                 warmed()
             yield owner
@@ -72,48 +109,34 @@ class Phases:
     @contextmanager
     def successor(self, agent, home, env):
         """Import a fresh gateway while the first boots. Only the handoff starts it."""
-        from local_recovery_probe import control
+        from conftest import start_agent
         from tests.waiting import wait_until
 
-        with (home / "successor.log").open("w") as log, subprocess.Popen(
-            [sys.executable, PEER_DAEMON, "--successor"], cwd=agent, env=env,
-            stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
+        path = home / "successor.log"
+        with path.open("w") as log, start_agent(
+            [PEER_DAEMON, "--successor"], cwd=agent, env=env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
         ) as proc:
-            def ready():
-                if proc.poll() is not None:
-                    raise AssertionError((home / "successor.log").read_text())
-                try:
-                    desc = control(home, "identify")
-                except (OSError, ValueError):
-                    return False
-                return desc.get("pid") == proc.pid and desc.get("state") == "ready"
-
-            def stop():
-                if proc.poll() is None:
-                    proc.kill()
-                    proc.wait(timeout=10)
-
             @contextmanager
             def activate(previous):
                 assert previous.poll() is not None, "previous gateway is still running"
                 proc.stdin.write(b"1")
                 proc.stdin.close()
-                wait_until(ready, timeout=120, interval=.05, what="replacement gateway ready")
+                wait_until(lambda: ready_owner(home, proc, path), timeout=120, interval=.05, what="replacement gateway ready")
                 try:
                     yield proc
                 finally:
-                    stop()
+                    stop_owner(proc)
 
             try:
                 yield lambda previous: self.daemons(activate(previous))
             finally:
-                stop()  # Also covers a failed first boot or handoff.
+                stop_owner(proc)  # Also covers a failed first boot or handoff.
 
-    def siblings(self, factory, agent, home, env, alpha):
+    def siblings(self, agent, home, env, alpha):
         """Two standalone profiles sharing the same disposable host."""
         alpha_env = dict(env, HERMES_HOME=str(alpha), OPENAI_API_KEY="alpha-only")
-        return self.daemons(factory(agent, home, env, barrier=True, fixture=PEER_DAEMON),
-                            factory(agent, alpha, alpha_env, barrier=True, fixture=PEER_DAEMON))
+        return self.daemons(owner_daemon(agent, home, env, barrier=True, fixture=PEER_DAEMON),
+                            owner_daemon(agent, alpha, alpha_env, barrier=True, fixture=PEER_DAEMON))
 
     @contextmanager
     def daemons(self, *contexts):

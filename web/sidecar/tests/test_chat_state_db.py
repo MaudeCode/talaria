@@ -6,13 +6,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import subprocess
 import textwrap
 from contextlib import closing
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, FakeModel, SidecarProcess, answer_completion, isolated_env, requires_agent, serve_model
+from conftest import AGENT_DIR, FakeModel, SidecarProcess, answer_completion, isolated_env, requires_agent, run_agent, serve_model
 
 pytestmark = requires_agent
 
@@ -138,7 +137,7 @@ def _seed_compressed(home) -> None:
         """
     )
     env = isolated_env(home, PYTHONPATH=str(AGENT_DIR))
-    subprocess.run([AGENT_PYTHON, "-c", script], env=env, check=True, timeout=60)
+    run_agent(["-c", script], env=env, check=True, timeout=60)
 
 
 def test_an_agent_rebuilt_after_restart_runs_on_the_compression_tip(home) -> None:

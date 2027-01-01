@@ -1,11 +1,10 @@
 """Heartbeat and watch notifications use the Agent's formatter."""
 
 import json
-import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, fake_module, isolated_env, requires_agent, run_agent
 from talaria_sidecar.methods.process import format_notification
 
 
@@ -20,7 +19,7 @@ sys.path.insert(0, sys.argv[1])
 from tools.process_registry import format_process_notification
 print(json.dumps(format_process_notification(json.loads(sys.argv[2]))))
 """
-    expected = json.loads(subprocess.run([AGENT_PYTHON, "-c", code, str(AGENT_DIR), json.dumps(EVENT)], env=isolated_env(hermes_home), capture_output=True, text=True, check=True).stdout)
+    expected = json.loads(run_agent(["-c", code, str(AGENT_DIR), json.dumps(EVENT)], env=isolated_env(hermes_home), capture_output=True, text=True, check=True).stdout)
     assert handshaken.result("process.format_notification", {"event": EVENT}) == {"text": expected}
     assert "heartbeat #1" in expected and "test passed" in expected
 

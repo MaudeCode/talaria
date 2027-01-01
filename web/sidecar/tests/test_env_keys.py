@@ -5,9 +5,8 @@ from __future__ import annotations
 import json
 import os
 import pathlib
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent, run_agent
 
 
 @requires_agent
@@ -154,8 +153,8 @@ assert "OPENAI_API_KEY" not in os.environ
 env_write(home, {"OPENAI_API_KEY": None}, lifecycle=True)
 assert "OPENAI_API_KEY" not in os.environ
 """
-    result = subprocess.run(
-        [AGENT_PYTHON, "-c", script, str(AGENT_DIR)],
+    result = run_agent(
+        ["-c", script, str(AGENT_DIR)],
         env=isolated_env(hermes_home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR)),
         capture_output=True,
         text=True,

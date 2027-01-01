@@ -5,13 +5,12 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import subprocess
 import threading
 import types
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent, stub_live_turn_keys
+from conftest import AGENT_DIR, fake_module, isolated_env, requires_agent, run_agent, stub_live_turn_keys
 from talaria_sidecar.methods import chat, commands
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.runtime import agent_mcp_name
@@ -251,7 +250,7 @@ def test_the_real_agent_keeps_the_sent_history_as_its_transcript_prefix(tmp_path
         {"role": "user", "content": "next", "timestamp": 1730000004, "api_content": "next with workspace"},
         {"role": "assistant", "content": "ok", "timestamp": 1730000005},
     ]
-    run = subprocess.run([AGENT_PYTHON, "-c", REAL_AGENT_PROBE, str(AGENT_DIR), json.dumps(history)], env=isolated_env(home), capture_output=True, text=True, timeout=90)
+    run = run_agent(["-c", REAL_AGENT_PROBE, str(AGENT_DIR), json.dumps(history)], env=isolated_env(home), capture_output=True, text=True, timeout=90)
     assert run.returncode == 0, run.stderr[-4000:]
     reply = json.loads(run.stdout.strip().splitlines()[-1])
     assert reply["status"] == "completed", reply["error"]
@@ -273,7 +272,7 @@ def test_a_turn_whose_prompt_was_compacted_away_reports_where_its_other_rows_sta
     ]
     result = {"final_response": "fresh answer", "messages": rows, "current_turn_message_uid": "turn-1", "current_turn_message_uids": ["turn-1", "turn-2", "turn-3"]}
     probe = REAL_AGENT_PROBE.replace("class StubbedProvider(AIAgent):", f"class StubbedProvider(AIAgent):\n    def run_conversation(self, **_):\n        return json.loads({json.dumps(result)!r})")
-    run = subprocess.run([AGENT_PYTHON, "-c", probe, str(AGENT_DIR), "[]"], env=isolated_env(home), capture_output=True, text=True, timeout=90)
+    run = run_agent(["-c", probe, str(AGENT_DIR), "[]"], env=isolated_env(home), capture_output=True, text=True, timeout=90)
     assert run.returncode == 0, run.stderr[-4000:]
     reply = json.loads(run.stdout.strip().splitlines()[-1])
     assert "current_turn_index" not in reply
@@ -332,7 +331,7 @@ def test_the_real_agent_saves_an_assistant_row_before_its_tool_frame(tmp_path) -
     already hold the assistant row that called the tool; the interim commentary before the tool is saved too."""
     home = tmp_path / "hermes"
     home.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", SAVED_ROW_PROBE, str(AGENT_DIR)], env=isolated_env(home), capture_output=True, text=True, timeout=90)
+    run = run_agent(["-c", SAVED_ROW_PROBE, str(AGENT_DIR)], env=isolated_env(home), capture_output=True, text=True, timeout=90)
     assert run.returncode == 0, run.stderr[-4000:]
     reply = json.loads(run.stdout.strip().splitlines()[-1])
     assert reply["status"] == "completed"

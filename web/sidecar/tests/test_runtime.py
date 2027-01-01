@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 import subprocess
@@ -10,7 +11,8 @@ import hashlib
 import json
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent, stub_agent_cli
+from agent_fork import ForkedProcess, supported
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent, run_agent, stub_agent_cli
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from talaria_sidecar.runtime import read_pin
 
@@ -436,8 +438,12 @@ def test_handshake_rejects_any_other_rpc_version():
 
 
 @requires_agent
-def test_handshake_reports_the_pinned_agent(sidecar: SidecarProcess) -> None:
-    result = sidecar.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})
+@pytest.mark.parametrize("real", [pytest.param("the sidecar's own start", id="ordinary"), pytest.param("", id="default")])
+def test_handshake_reports_the_pinned_agent(hermes_home, real) -> None:
+    with contextlib.closing(SidecarProcess(hermes_home, real=real)) as sidecar:
+        # A helper that cannot start leaves every test passing on ordinary starts; only this fails.
+        assert isinstance(sidecar.proc, ForkedProcess) == (supported() and not real)
+        result = sidecar.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})
     assert_matches("runtime.handshake", result)
     assert result["rpc_version"] == SIDECAR_RPC_VERSION
     assert result["pinned_revision"] == read_pin()["source_revision"]
@@ -464,7 +470,7 @@ def test_drift_guard_refuses_a_changed_checkout(tmp_path, hermes_home) -> None:
     clone = tmp_path / "agent-clone"
     subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout", str(AGENT_DIR), str(clone)], check=True)
     subprocess.run(["git", "-C", str(clone), "checkout", "--quiet", "--detach", "HEAD"], check=True)
-    proc = SidecarProcess(hermes_home, agent_dir=clone)
+    proc = SidecarProcess(hermes_home, agent_dir=clone, real="another Agent directory")
     try:
         result = proc.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})
         assert result["agent_dir"] == str(clone)
@@ -513,7 +519,7 @@ def test_config_reads_survive_agent_import_failure(tmp_path, hermes_home) -> Non
     (broken_agent / "hermes_cli" / "__init__.py").write_text("raise ImportError('synthetic broken Agent')\n")
     config = hermes_home / "config.yaml"
     config.write_text("webui_oidc:\n  issuer: https://idp.example\n")
-    proc = SidecarProcess(hermes_home, agent_dir=broken_agent)
+    proc = SidecarProcess(hermes_home, agent_dir=broken_agent, real="a broken Agent")
     try:
         assert proc.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})["compatible"] is False
         read = proc.result("config.get", {"profile_home": str(hermes_home)})
@@ -781,8 +787,6 @@ def test_agent_update_channel_falls_back_cleanly_without_update_channel_module(t
 @requires_agent
 def test_real_agent_update_channel_syncs_per_install_record_under_update_lock(tmp_path) -> None:
     """TAL-3125: real supported Agent set_install_channel + UpdateLock persist update.installs.<sha16>.channel in root config.yaml."""
-    from conftest import AGENT_PYTHON
-
     home = tmp_path / "home"
     checkout = tmp_path / "checkout"
     home.mkdir()
@@ -815,7 +819,7 @@ def test_real_agent_update_channel_syncs_per_install_record_under_update_lock(tm
         "PYTHONPATH": f"{AGENT_DIR}{os.pathsep}{Path(__file__).resolve().parents[1]}",
     }
     env.pop("HERMES_MANAGED", None)
-    run = subprocess.run([AGENT_PYTHON, "-c", probe, str(home), str(checkout)], env=env, capture_output=True, text=True, timeout=30, check=False)
+    run = run_agent(["-c", probe, str(home), str(checkout)], env=env, capture_output=True, text=True, timeout=30, check=False)
     assert run.returncode == 0, run.stderr
     payload = json.loads(run.stdout)
     assert payload["status1"]["selectable"] is True

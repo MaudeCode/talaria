@@ -5,9 +5,8 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import pathlib
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, assert_matches, isolated_env, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, isolated_env, requires_agent, run_agent
 
 
 def _sha256(path: pathlib.Path) -> str:
@@ -20,7 +19,7 @@ def _agent_adds(home: pathlib.Path, entry: str) -> None:
         "import sys; sys.path.insert(0, sys.argv[1]); from tools.memory_tool_store import MemoryStore; "
         "store = MemoryStore(); store.load_from_disk(); result = store.add('memory', sys.argv[2]); assert result.get('success'), result"
     )
-    subprocess.run([AGENT_PYTHON, "-c", code, str(AGENT_DIR), entry], check=True, cwd=AGENT_DIR, env=isolated_env(home, PATH="/usr/bin:/bin"), timeout=120)
+    run_agent(["-c", code, str(AGENT_DIR), entry], check=True, cwd=AGENT_DIR, env=isolated_env(home), timeout=120)
 
 
 def _writer(proc: SidecarProcess, home: pathlib.Path):

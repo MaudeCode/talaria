@@ -5,9 +5,8 @@ from __future__ import annotations
 
 import json
 import pathlib
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, assert_matches, requires_agent, run_store_script
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, requires_agent, run_agent, run_store_script
 
 # Seeds one profile's state.db through the Agent's own writer.
 _SEED = """
@@ -36,7 +35,7 @@ elif scenario == "worker":
 
 def _seed(home: pathlib.Path, scenario: str) -> None:
     home.mkdir(parents=True, exist_ok=True)
-    run_store_script(home, f"scenario = {scenario!r}\n" + _SEED, PATH="/usr/bin:/bin")
+    run_store_script(home, f"scenario = {scenario!r}\n" + _SEED)
 
 
 def _db_files(home: pathlib.Path) -> dict[pathlib.Path, tuple[int, int]]:
@@ -97,7 +96,7 @@ def test_profiles_list_reports_identity_and_canonical_bot_chat_per_profile(hands
 def _profile_yaml(home: pathlib.Path) -> dict:
     """``profile.yaml`` as the Agent's YAML parser reads it."""
     script = "import json, sys; sys.path.insert(0, sys.argv[1]); import hermes_yaml; print(json.dumps(hermes_yaml.safe_load(open(sys.argv[2], encoding='utf-8'))))"
-    return json.loads(subprocess.run([AGENT_PYTHON, "-c", script, str(AGENT_DIR), str(home / "profile.yaml")], check=True, capture_output=True, text=True).stdout)
+    return json.loads(run_agent(["-c", script, str(AGENT_DIR), str(home / "profile.yaml")], check=True, capture_output=True, text=True).stdout)
 
 
 @requires_agent

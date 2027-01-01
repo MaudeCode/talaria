@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import json
 import os
-import subprocess
 import sys
 import threading
 import types
@@ -14,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, fake_module, isolated_env, requires_agent, run_agent
 from talaria_sidecar import home as home_module
 from talaria_sidecar.errors import RpcError
 
@@ -405,7 +404,7 @@ def test_concurrent_profiles_resolve_only_their_own_credentials_on_the_installed
     # The launch profile's credentials arrive only through the process environment (systemd, op run).
     env = isolated_env(root, OPENAI_API_KEY="sk-launch", LAUNCH_ENV_ONLY="launch")
     probe = Path(__file__).with_name("profile_isolation_probe.py")
-    run = subprocess.run([AGENT_PYTHON, str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     results = json.loads(run.stdout.strip().splitlines()[-1])
 
@@ -439,7 +438,7 @@ def test_concurrent_turns_run_under_their_own_profiles_terminal_backend_on_the_i
     # The host default, plus a launch-only policy key with no file to rebuild it from (systemd, op run).
     env = isolated_env(root, TERMINAL_ENV="local", TERMINAL_SSH_USER="launch-user")
     probe = Path(__file__).with_name("terminal_scope_probe.py")
-    run = subprocess.run([AGENT_PYTHON, str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     turns, default_image = seen["turns"], seen["default_image"]  # The Agent owns its default sandbox image.
@@ -487,7 +486,7 @@ os.environ["TERMINAL_SSH_USER"] = "edited-after-freeze"
 print(json.dumps({"before": before, "after": seen(root), "named": seen(root / "profiles" / "alpha")}))
 """
     env = isolated_env(root, TERMINAL_ENV="local", TERMINAL_SSH_USER="launch-user")
-    run = subprocess.run([AGENT_PYTHON, "-c", code, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", code, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     root_turn = {"env_type": "ssh", "ssh_host": "root-host", "ssh_user": "launch-user"}
     assert json.loads(run.stdout.strip().splitlines()[-1]) == {
@@ -595,7 +594,7 @@ for _ in range(2):
         seen.append((current_secret_scope() or {}).get("TESTVAULT_API_KEY"))
 print(json.dumps(seen))
 """
-    run = subprocess.run([AGENT_PYTHON, "-c", code, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", code, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     # A plugin whose register raises does not fail the call or keep its sibling's source from loading.
     assert json.loads(run.stdout.strip().splitlines()[-1]) == ["stub-vault-key", "stub-vault-key"]

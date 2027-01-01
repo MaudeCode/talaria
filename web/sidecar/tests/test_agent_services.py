@@ -13,7 +13,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from conftest import SidecarProcess, AGENT_DIR, AGENT_PYTHON, fake_module, process_snapshot
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, process_snapshot, run_agent, start_agent
 from test_agent_mutation import agent_lifetime, native_agent, wait_for, wait_for_agent_exit, supervised_inventory
 
 
@@ -419,8 +419,8 @@ finally:
  supervisor.communicate('done\\n',timeout=5)
 '''
     env = isolated_env(tmp_path / 'home', PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
-    result = subprocess.run([AGENT_PYTHON, '-c', script, str(supervisor)], cwd=AGENT_DIR, env=env,
-                            capture_output=True, text=True, timeout=30)
+    result = run_agent(['-c', script, str(supervisor)], real='start times identify its processes', cwd=AGENT_DIR, env=env,
+                       capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr[-5000:]
 
 
@@ -453,8 +453,8 @@ from talaria_sidecar.agent_services import _generated_launch_files
 kind = 'launchd' if sys.platform == 'darwin' else 'systemd'
 print(json.dumps(_generated_launch_files(Path(sys.argv[1]), [{'home': home, 'kind': kind, 'scope': 'user'} for home in sys.argv[2:]])))
 '''
-    result = subprocess.run([AGENT_PYTHON, '-c', script, str(AGENT_DIR), str(home), str(named)], cwd=AGENT_DIR, env=launch_file_env(tmp_path, home),
-                            capture_output=True, text=True, timeout=60)
+    result = run_agent(['-c', script, str(AGENT_DIR), str(home), str(named)], cwd=AGENT_DIR, env=launch_file_env(tmp_path, home),
+                       capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr[-5000:]
     root, profile = json.loads(result.stdout.splitlines()[-1])
     assert root is not None and profile is not None, result.stdout
@@ -497,8 +497,8 @@ entries = [{'home': str(h.resolve()), 'kind': kind, 'scope': 'user'} for _, h in
 attested = [item and [item['path'], item['sha256']] for item in _generated_launch_files(Path(sys.argv[1]), entries)]
 print(json.dumps([escaped, written, attested]))
 '''
-    result = subprocess.run([AGENT_PYTHON, '-c', script, str(AGENT_DIR), str(tmp_path / 'refresh-only-bin')], cwd=AGENT_DIR, env=launch_file_env(tmp_path, alias),
-                            capture_output=True, text=True, timeout=60)
+    result = run_agent(['-c', script, str(AGENT_DIR), str(tmp_path / 'refresh-only-bin')], cwd=AGENT_DIR, env=launch_file_env(tmp_path, alias),
+                       capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr[-5000:]
     escaped, written, attested = json.loads(result.stdout.splitlines()[-1])
     assert escaped == []
@@ -545,7 +545,7 @@ finally:
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR), TARGET_HOME=str(alias),
                        EXPECTED_PROFILE='named' if named else 'default', HERMES_SUPERVISED_CHILD='1')
-    result = subprocess.run([AGENT_PYTHON, '-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=30)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr[-5000:]
 
 
@@ -589,7 +589,7 @@ finally:
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR),
                        TEST_STOPPING=str(int(stopping)))
-    result = subprocess.run([AGENT_PYTHON, '-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=30)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'natural-exit verification boundary preserved' in result.stdout
 
@@ -1088,7 +1088,7 @@ def run_git(command,args,**kw):
     env = {**os.environ, 'HERMES_HOME': str(home), 'PATH': str(binary) + os.pathsep + os.environ['PATH']}
     with agent_lifetime(root, home) as supervisors:
         for cfg in configs:
-            supervisors.append(subprocess.Popen([AGENT_PYTHON, str(root / 'supervisor.py'), cfg['label']], env=env))
+            supervisors.append(start_agent([str(root / 'supervisor.py'), cfg['label']], env=env))
         sidecar = None
         try:
             wait_for(lambda: (not gateways or all((Path(c['home'])/'active').exists() for c in configs if c['purpose']=='gateway')) and all((Path(c['home']) / 'backend.pid').exists() for c in configs if c['purpose'] != 'gateway'),
@@ -1482,7 +1482,7 @@ def test_wrong_listener_never_discharges_backend_debt(supervised_inventory, monk
 @pytest.mark.parametrize('named', [False, True])
 @pytest.mark.parametrize('source', ['dotenv', 'config', 'exec'])
 def test_native_gated_dashboard_accepts_owner_local_retirement_session(tmp_path, named, source):
-    from conftest import AGENT_PYTHON, isolated_env, SIDECAR_ROOT
+    from conftest import isolated_env, SIDECAR_ROOT
     home = tmp_path / 'home'
     home.mkdir()
     script = '''import os
@@ -1591,7 +1591,7 @@ print('native gated retirement accepted; active work preserved')
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR), HERMES_DISABLE_LAZY_INSTALLS='1',
                        NAMED='1' if named else '0', SOURCE=source)
-    result = subprocess.run([AGENT_PYTHON, '-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr[-5000:]
     assert 'native gated retirement accepted' in result.stdout
 
@@ -1719,7 +1719,7 @@ assert dict(os.environ)==before, 'credential resolution changed process environm
 print('native credential precedence, decoding, isolation and cleanup verified')
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR), HERMES_DISABLE_LAZY_INSTALLS='1')
-    result = subprocess.run([AGENT_PYTHON, '-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr[-5000:]
     assert 'native credential precedence, decoding, isolation and cleanup verified' in result.stdout
 
@@ -1769,7 +1769,7 @@ assert requests==[('/api/host/identity',401),('/api/host/identity',200),('/opena
 print('pre-binding lifecycle session verified')
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR), HERMES_DISABLE_LAZY_INSTALLS='1')
-    result = subprocess.run([AGENT_PYTHON, '-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr[-5000:]
     assert 'pre-binding lifecycle session verified' in result.stdout
 
@@ -2492,7 +2492,7 @@ child=subprocess.run([sys.executable,'-c','from gateway import status; status.ge
 assert child.returncode==0 and child.stdout.strip()=='True', 'released Talaria fence prevented recovery startup'
 """
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
-    result = subprocess.run([AGENT_PYTHON, '-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=30)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr[-3000:]
 
 

@@ -5,9 +5,8 @@ from __future__ import annotations
 import json
 import pathlib
 import sqlite3
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent, run_agent
 
 
 def _marked_profile(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -68,8 +67,8 @@ def test_a_worker_for_a_profile_marked_after_admission_launches_nothing(tmp_path
     home = _marked_profile(tmp_path)
     outcomes = {}
     for mode in ("fresh", "recovering"):
-        run = subprocess.run([AGENT_PYTHON, "-c", WORKER, str(home), mode], cwd=AGENT_DIR, capture_output=True, text=True, timeout=60,
-                             env=isolated_env(tmp_path / "host", PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}"))
+        run = run_agent(["-c", WORKER, str(home), mode], cwd=AGENT_DIR, capture_output=True, text=True, timeout=60,
+                        env=isolated_env(tmp_path / "host", PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}"))
         assert run.returncode == 0, run.stdout + run.stderr
         outcomes[mode] = json.loads(run.stdout.splitlines()[-1])
     fresh, recovering = outcomes["fresh"], outcomes["recovering"]

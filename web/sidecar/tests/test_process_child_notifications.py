@@ -2,11 +2,10 @@
 
 import json
 import pathlib
-import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 from talaria_sidecar.methods import process
 
 SIDECAR_DIR = pathlib.Path(__file__).resolve().parents[1]
@@ -31,7 +30,7 @@ from talaria_sidecar.methods.process import _event_row
 print(json.dumps({name: _event_row(evt).get("child_process") for name, evt in json.loads(sys.argv[3]).items()}))
 """
     events = {name: evt for name, (evt, _) in EVENTS.items()}
-    out = subprocess.run([AGENT_PYTHON, "-c", code, str(AGENT_DIR), str(SIDECAR_DIR), json.dumps(events)], env=isolated_env(hermes_home), capture_output=True, text=True)
+    out = run_agent(["-c", code, str(AGENT_DIR), str(SIDECAR_DIR), json.dumps(events)], env=isolated_env(hermes_home), capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout.splitlines()[-1]) == {name: child for name, (_, child) in EVENTS.items()}
 

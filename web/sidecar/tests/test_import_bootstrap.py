@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 
 
 @requires_agent
@@ -15,8 +15,8 @@ def test_agent_helpers_preserve_native_lazy_install_policy(tmp_path, override, a
     hermes = home / ".hermes"
     hermes.mkdir(parents=True)
     extra = {} if override is None else {"HERMES_DISABLE_LAZY_INSTALLS": override}
-    result = subprocess.run(
-        [AGENT_PYTHON, "-c", "from pm.install import lazy_installs_allowed; print(lazy_installs_allowed())"],
+    result = run_agent(
+        ["-c", "from pm.install import lazy_installs_allowed; print(lazy_installs_allowed())"],
         env=isolated_env(hermes, PYTHONPATH=str(AGENT_DIR), **extra),
         capture_output=True, text=True, timeout=60,
     )
@@ -57,8 +57,8 @@ if sys.argv[2] == 'reload':
 cls = _agent_class()
 print(json.dumps({"class": cls.__name__, "calls": calls, "stamp": (Path(sys.argv[1]) / "install-stamp.json").exists()}))
 '''
-    result = subprocess.run(
-        [AGENT_PYTHON, "-c", probe, str(checkout), "reload" if reload_env else "initial"],
+    result = run_agent(
+        ["-c", probe, str(checkout), "reload" if reload_env else "initial"], real="the order of the Agent's first imports",
         env=isolated_env(hermes, home=home, HERMES_DISABLE_LAZY_INSTALLS="0"),
         cwd=checkout, capture_output=True, text=True, timeout=60,
     )
