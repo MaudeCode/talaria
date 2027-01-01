@@ -69,7 +69,8 @@ so it neither compares nor updates the fixture.
   package, server, sidecar and lockfile, the App networking, model and Live
   Activity sources, and the contract scripts themselves.
 - `contract_decode`, the Mac half, for the same changes except those to Web's own
-  source and lockfile and to the contract scripts. A change there that alters a
+  source and lockfile, to the contract scripts and to the OpenAPI document
+  generated from that source (TAL-3646). A change there that alters a
   response must update the fixture, which selects this suite (TAL-3626). A diff whose
   only App files are package tests the Xcode project does not compile selects it too,
   in place of `app`: the tests it reaches run without an App build (TAL-3644).

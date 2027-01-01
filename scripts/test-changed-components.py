@@ -166,8 +166,12 @@ class RoutingTests(unittest.TestCase):
             (["relay/package.json", "relay/pnpm-lock.yaml"], {"relay"}),
             (["relay/convex/releaseInfo.json"], CONSUMERS),
             (["contracts/versions.json"], CONSUMERS),
-            # Only Web's drift check reads the OpenAPI document (TAL-1674).
-            (["contracts/web-api.openapi.json"], {"web_server"} | CONTRACT_SUITES),
+            # Every route change regenerates the OpenAPI document, and no App file reads it, so neither starts a Mac. A
+            # route that alters a recorded response also changes the fixture, which does (TAL-3646).
+            (["contracts/web-api.openapi.json"], {"web_server", "contracts"}),
+            (["contracts/web-api.openapi.json", "web/packages/contracts/src/routes/settings.ts"],
+             {"web_server", "web_frontend", "web_e2e", "contracts"}),
+            (["contracts/web-api.openapi.json", "contracts/fixtures/live-responses.json"], {"web_server"} | CONTRACT_SUITES),
             # The probe writes Web's recorded responses and only TalariaKit decodes them (TAL-3626).
             (["contracts/fixtures/live-responses.json"], CONTRACT_SUITES),
             (["contracts/fixtures/web-session.json"], FIXTURE_SUITES | {"app"}),
