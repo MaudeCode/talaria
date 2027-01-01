@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Talaria Web server gate: contracts + server lint, strict TypeScript, Vitest against the built frontend bundle, the
-# Web image script tests, the committed OpenAPI document and sidecar result schemas, and the sidecar pytest suite
-# against TALARIA_WEB_AGENT_DIR, else the active pinned Agent release from the shared cache (sidecar/scripts/test.sh).
+# Talaria Web server gate: contracts + server lint, strict TypeScript (the Playwright specs' too), Vitest
+# against the built frontend bundle, the Web image script tests, the committed OpenAPI document and sidecar result
+# schemas, and the sidecar pytest suite against TALARIA_WEB_AGENT_DIR, else the active pinned Agent release from the
+# shared cache (sidecar/scripts/test.sh).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 state=$(mktemp -d "${TMPDIR:-/tmp}/talaria-web-server.XXXXXX")
@@ -18,6 +19,8 @@ npm run lint -w packages/contracts
 npm run lint -w packages/server
 npm run typecheck -w packages/contracts
 npm run typecheck -w packages/server
+# The Playwright specs import the built server (TAL-3623).
+npm run typecheck:e2e -w packages/frontend
 # Test-owned HOME prevents Agent and credential discovery outside this run.
 node_bin=$(dirname "$(node -p process.execPath)")
 env PATH="$node_bin:$PATH" HOME="$state/home" TMPDIR="$state/tmp" npm test -w packages/contracts -- --maxWorkers=2

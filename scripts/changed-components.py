@@ -13,17 +13,20 @@ import sys
 
 
 
-SUITES = {"app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
-          "contracts", "contract_decode", "tooling"}
+SUITES = {"app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_e2e", "web_sidecar", "web_agent_image", "docker",
+          "relay", "contracts", "contract_decode", "tooling"}
+# web_frontend is the frontend's own checks: lint, typecheck, Vitest and build. web_e2e is Playwright, which also drives
+# the built server, so server and Sidecar changes select it alone; server-checks typechecks its specs (TAL-3623).
+FRONTEND = {"web_frontend", "web_e2e"}
 # The two halves of the App/Web contract check (TAL-3626): `contracts` probes Web on Linux and holds its responses to
 # contracts/fixtures/live-responses.json; `contract_decode` decodes that fixture in TalariaKit on a Mac. A Web change
 # needs only the probe: one that alters a response must also change the fixture, which selects both.
 CONTRACT_SUITES = {"contracts", "contract_decode"}
-CONSUMERS = {"app", "web_server", "web_frontend", "web_sidecar", "relay"} | CONTRACT_SUITES
+CONSUMERS = {"app", "web_server", *FRONTEND, "web_sidecar", "relay"} | CONTRACT_SUITES
 # The sidecar job builds the server too, so the workspace build inputs select it (TAL-1161).
 IMAGE_WORKSPACE_BUILD_INPUTS = tuple(f"packages/{name}/{file}" for name in ("contracts", "server")
                                      for file in ("package.json", "tsconfig.json", "tsconfig.build.json"))
-WEB_BUILD = {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}
+WEB_BUILD = {"web_server", *FRONTEND, "web_sidecar", "docker", "contracts"}
 # web_sidecar is the Agent-release pytest matrix. It loads the built server only through the recovery proof's entry
 # points and reads one server fixture; every other server file skips it on a pull request. A main push with any server
 # change still runs it (ci.yml), which catches a transitive break in those entry points right after merge.
@@ -57,7 +60,7 @@ FIXTURE_READERS = {
               "relay-waiting-badge-snapshot.json"},
 }
 JOBS = {"app": {"app", "contract_decode"}, "app-checks": {"app_checks"}, "app-macos-tooling": {"app_macos_tooling"},
-        "web": {"web_server", "web_frontend", "web_sidecar"},
+        "web": {"web_server", *FRONTEND, "web_sidecar"},
         "web-agent-image": {"web_agent_image"},
         "web-docker": {"docker"}, "relay": {"relay"}, "contracts": {"contracts"}}
 # The jobs the Experimental Web artifact depends on: CI publishes it once these pass, without waiting on the App or Relay.
@@ -71,7 +74,7 @@ WORKFLOWS = {
     "ci.yml": {"app", "app_checks", "app_macos_tooling", "web_sidecar", "tooling"} | CONTRACT_SUITES,
     "app-tests.yml": {"app", "contract_decode", "tooling"},
     "app-test-diagnostics.yml": {"tooling"},
-    "web-verify.yml": {"web_server", "web_frontend", "web_sidecar", "tooling"},
+    "web-verify.yml": {"web_server", *FRONTEND, "web_sidecar", "tooling"},
     "web-docker-smoke.yml": {"docker", "tooling"},
     "relay-verify.yml": {"relay", "tooling"},
     "repository-tooling.yml": {"tooling"},
@@ -91,11 +94,11 @@ SCRIPTS = {
     "ci_passes.py": {"tooling"},
     "app_test_plan.py": {"tooling"},
     # The browser plan also selects check-web-browser's filters and receipts (TAL-2391).
-    "web_browser_plan.py": {"web_frontend", "tooling"},
+    "web_browser_plan.py": {"web_e2e", "tooling"},
     "check-ui-rules.mjs": {"app_checks", "web_frontend", "tooling"},
     "test-changed-components.py": {"tooling"},
     "check-web-server": {"web_server", "tooling"},
-    "check-web-browser": {"web_frontend", "tooling"},
+    "check-web-browser": {"web_e2e", "tooling"},
     "check-docker.py": {"docker", "tooling"},
     "check-relay-local.py": {"relay", "tooling"},
     "test-check-relay-local.py": {"tooling"},
@@ -115,7 +118,7 @@ SCRIPTS = {
     "test-durations.json": {"tooling"},
     "test-check-committed-images.py": {"tooling"},
     "check": {"tooling"},
-    "generate-brand-icons.py": {"web_frontend", "tooling"},
+    "generate-brand-icons.py": {*FRONTEND, "tooling"},
     # CI's sidecar matrix and join (TAL-1776).
     "check-release-agent.py": {"web_sidecar", "tooling"},
     "test-check-release-agent.py": {"tooling"},
@@ -199,7 +202,7 @@ def path_suites(path):
         return {"relay"} | CONTRACT_SUITES  # Relay produces this response and TalariaKit decodes it.
     if path.startswith("contracts/fixtures/"):
         name = path.removeprefix("contracts/fixtures/")
-        return {"web_server", "web_frontend"} | CONTRACT_SUITES | {suite for suite, names in FIXTURE_READERS.items() if name in names}
+        return {"web_server", *FRONTEND} | CONTRACT_SUITES | {suite for suite, names in FIXTURE_READERS.items() if name in names}
     if path.startswith("contracts/") or path in ("web/contract_versions.json", "relay/convex/releaseInfo.json"):
         return CONSUMERS
     if path == "releases/agent_probe.py":
@@ -211,7 +214,7 @@ def path_suites(path):
     if path == ".github/actions/app-package-tests/action.yml":
         return WORKFLOWS["app-tests.yml"]  # The package tests' steps, called only from app-tests.yml.
     if path == ".github/actions/web-browser/action.yml":
-        return {"web_frontend", "tooling"}  # The Playwright job's steps, called only from web-verify.yml.
+        return {"web_e2e", "tooling"}  # The Playwright job's steps, called only from web-verify.yml.
     if path == ".github/actions/web-toolchain/action.yml":
         return WORKFLOWS["web-verify.yml"]  # Node and uv for web-verify.yml's jobs, the Playwright action and the canary.
     if path == ".github/actions/release-node/action.yml":
@@ -253,18 +256,18 @@ def path_suites(path):
         # The lockfile, Node version and the image's workspace builds feed both the workspace builds and the
         # container image, which compiles them for both release platforms (TAL-2345).
         if local in ("package.json", "package-lock.json", ".nvmrc", *IMAGE_WORKSPACE_BUILD_INPUTS):
-            return WEB_BUILD
+            return WEB_BUILD - ({"web_frontend"} if local.startswith("packages/server/") else set())
         if local.startswith(("packages/frontend/", "static/dist/")):
-            return {"web_frontend"}
+            return FRONTEND
         # Contracts unit tests stay out of the package build (tsconfig.build.json); server-checks runs them.
         if local.startswith("packages/contracts/src/") and local.endswith(".test.ts"):
             return {"web_server"}
         # HTTP route contracts feed Web and the App probe. Sidecar schema export imports its own entry point.
         if local.startswith("packages/contracts/src/routes/"):
-            return {"web_server", "web_frontend", "contracts"}
+            return {"web_server", *FRONTEND, "contracts"}
         # The sidecar's result schemas are generated from the contracts.
         if local.startswith("packages/contracts/"):
-            return {"web_server", "web_frontend", "web_sidecar", "contracts"}
+            return {"web_server", *FRONTEND, "web_sidecar", "contracts"}
         # The Agent pin is baked into the container images and extended by the Compose files: it needs the smoke too.
         # The contracts probe replays recorded fixtures without an Agent, so neither Agent record selects it (TAL-3364).
         if local == "sidecar/agent_dependency.json":
@@ -291,22 +294,22 @@ def path_suites(path):
         if local == "packages/server/vitest.config.ts" or (local.startswith("packages/server/src/") and local.endswith(".test.ts")):
             return {"web_server"}
         # The sidecar RPC surface and the server are one consumer of the shared contracts; the Playwright suite drives
-        # the real Node server from the frontend job, so server changes run it too.
+        # the real Node server, so server changes run it too.
         if local.startswith(("sidecar/", *SIDECAR_SERVER_INPUTS)):
-            return {"web_server", "web_frontend", "web_sidecar", "contracts"}
+            return {"web_server", "web_e2e", "web_sidecar", "contracts"}
         if local.startswith("packages/server/src/test/fixtures/"):
-            return {"web_server"} | ({"web_frontend"} if Path(local).name in E2E_SERVER_FIXTURES else set())
+            return {"web_server"} | ({"web_e2e"} if Path(local).name in E2E_SERVER_FIXTURES else set())
         # Test support: the server's tests and the Playwright suite (through dist/test/) read it, and neither binary the
         # contracts probe runs reaches it (test_server_binaries_skip_test_support).
         if local.startswith("packages/server/src/test/"):
-            return {"web_server", "web_frontend"}
+            return {"web_server", "web_e2e"}
         if local.startswith("packages/server/"):
-            return {"web_server", "web_frontend", "contracts"}
+            return {"web_server", "web_e2e", "contracts"}
         # Only the contracts/server and frontend lint steps read the shared lint config.
         if local == ".oxlintrc.json":
-            return {"web_server", "web_frontend"}
+            return {"web_server", *FRONTEND}
         if local.startswith("static/"):
-            return {"web_frontend", "web_server"}
+            return {"web_server", *FRONTEND}
         if local.startswith("docker-compose.") and local.endswith((".yml", ".yaml")):
             return {"docker"}
         # The image build and the Agent compatibility check share its download retry (TAL-3381).
@@ -426,8 +429,9 @@ CI_PARTS = {
     ("job", "contracts"): {"contracts", "tooling"},
     ("output", "changes", "contract_decode"): {"contract_decode"},
     ("job", "web"): WORKFLOWS["web-verify.yml"],
-    ("output", "changes", "web_browser_spec_batches"): {"web_frontend"},
-    ("job-input", "web", "browser_spec_batches"): {"web_frontend"},
+    ("output", "changes", "web_e2e"): {"web_e2e"},
+    ("output", "changes", "web_browser_spec_batches"): {"web_e2e"},
+    ("job-input", "web", "browser_spec_batches"): {"web_e2e"},
     ("job", "web-agent-image"): JOBS["web-agent-image"],
     ("output", "changes", "web_agent_image"): JOBS["web-agent-image"],
     ("output", "changes", "web_agent_image_base"): JOBS["web-agent-image"],
@@ -492,12 +496,12 @@ WORKFLOW_PARTS = {
         ("job", "server-checks"): {"web_server"},
         ("job", "frontend-checks"): {"web_frontend"},
         ("job", "sidecar-shards"): {"web_sidecar"},
-        ("input", "browser_spec_batches"): {"web_frontend"},
-        ("job", "frontend-e2e"): {"web_frontend"},
-        ("job", "frontend-e2e-spec-batches"): {"web_frontend"},
-        ("outputs", "frontend-e2e-spec-batches"): {"web_frontend"},
-        ("output", "frontend-e2e-spec-batches", "batches"): {"web_frontend"},
-        ("job", "frontend-e2e-specs"): {"web_frontend"},
+        ("input", "browser_spec_batches"): {"web_e2e"},
+        ("job", "frontend-e2e"): {"web_e2e"},
+        ("job", "frontend-e2e-spec-batches"): {"web_e2e"},
+        ("outputs", "frontend-e2e-spec-batches"): {"web_e2e"},
+        ("output", "frontend-e2e-spec-batches", "batches"): {"web_e2e"},
+        ("job", "frontend-e2e-specs"): {"web_e2e"},
         ("job", "sidecar"): {"web_sidecar"},
         ("job", "agent-image"): JOBS["web-agent-image"],
         ("input", "agent_image_base"): JOBS["web-agent-image"],

@@ -73,6 +73,7 @@ jobs:
       app_macos_tooling: ${{ steps.filter.outputs.app_macos_tooling }}
       web_server: ${{ steps.filter.outputs.web_server }}
       web_frontend: ${{ steps.filter.outputs.web_frontend }}
+      web_e2e: ${{ steps.filter.outputs.web_e2e }}
       web_sidecar: ${{ steps.filter.outputs.web_sidecar }}
       web_agent_image: ${{ steps.filter.outputs.web_agent_image }}
       web_agent_image_base: ${{ steps.filter.outputs.web_agent_image_base }}
@@ -218,11 +219,12 @@ jobs:
 
   web:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.web_server != 'false' || needs.changes.outputs.web_frontend != 'false' || needs.changes.outputs.web_sidecar != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.web_server != 'false' || needs.changes.outputs.web_frontend != 'false' || needs.changes.outputs.web_e2e != 'false' || needs.changes.outputs.web_sidecar != 'false') }}
     uses: ./.github/workflows/web-verify.yml
     with:
       server: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_server != 'false' }}
       frontend: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_frontend != 'false' }}
+      e2e: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_e2e != 'false' }}
       sidecar: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_sidecar != 'false' }}
       # Every storage backend, every supported Agent release and every Playwright shard only on a full run (TAL-2828).
       full: ${{ github.event_name == 'workflow_dispatch' }}
@@ -238,6 +240,7 @@ jobs:
     with:
       server: false
       frontend: false
+      e2e: false
       sidecar: false
       agent_image_base: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_agent_image_base || 'all' }}
 
