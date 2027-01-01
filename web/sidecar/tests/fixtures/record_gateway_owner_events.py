@@ -44,7 +44,7 @@ def main():
     if release is None:
         sys.exit(f"{AGENT_DIR} is at {revision}, which no release in agent_support.json names")
     with tempfile.TemporaryDirectory(prefix="tal2523-") as tmp:
-        run = run_agent([Path(__file__).with_name("gateway_session_peer.py"), "detail"], env=peer_env(Path(tmp).resolve()), capture_output=True, text=True, timeout=200)
+        run = run_agent([Path(__file__).with_name("gateway_session_peer.py"), "detail"], env=peer_env(Path(tmp).resolve()), capture_output=True, text=True)
     line = next((line for line in run.stdout.splitlines() if line.startswith("DETAIL ")), None)
     if run.returncode or line is None:
         sys.exit(f"the detail peer failed:\n{run.stdout}\n{run.stderr}")

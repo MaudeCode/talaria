@@ -15,7 +15,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from conftest import AGENT_DIR, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, owner_plugins, requires_agent, run_agent, start_agent, wait_for
+from conftest import AGENT_DIR, EVENT_CEILING, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, owner_plugins, requires_agent, run_agent, start_agent, wait_for
 from fixtures.peer_phases import setup_owner_env, warm_sidecar
 
 
@@ -30,7 +30,7 @@ class HeldModel(OneToolCallModel):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.requests.append(body)
         self.server.started.set()
-        self.server.release.wait(90)
+        self.server.release.wait(EVENT_CEILING)
         message = {"role": "assistant", "content": "COMPLETED_AFTER_WEB_CANCEL"}
         choice = {"index": 0, "message": message, "finish_reason": "stop"}
         response = {"id": "fixture", "model": body.get("model"), "choices": [choice],
@@ -54,7 +54,7 @@ def control(home, verb, params=None):
     pointer = home / "gateway.sock.path"
     target = pointer.read_text().strip() if pointer.exists() else str(home / "gateway.sock")
     with socket.socket(socket.AF_UNIX) as peer:
-        peer.settimeout(2)
+        peer.settimeout(EVENT_CEILING)
         peer.connect(target)
         peer.sendall(json.dumps({"protocol": 1, "id": 1, "verb": verb, "params": params or {}}).encode() + b"\n")
         answer = json.loads(peer.makefile("rb").readline())
@@ -189,15 +189,15 @@ main()
                 sidecar.close()
             if successor and successor is not gateway:  # The handoff never came.
                 successor.kill()
-                successor.wait(timeout=10)
+                successor.wait(timeout=EVENT_CEILING)
                 successor.stdin.close()
             if gateway.poll() is None:
                 gateway.terminate()
                 try:
-                    gateway.wait(timeout=15)
+                    gateway.wait(timeout=EVENT_CEILING)
                 except subprocess.TimeoutExpired:
                     gateway.kill()
-                    gateway.wait(timeout=10)
+                    gateway.wait(timeout=EVENT_CEILING)
             model.shutdown()
             model.server_close()
 
@@ -213,7 +213,7 @@ def test_started_cancel_waits_for_exact_owner_terminal_before_releasing_run(owne
     home, model, sidecar, job = owner
     model.terminal_release.unlink()
     request = sidecar.request("cron.run", {"profile_home": str(home), "job_id": job["id"]})
-    assert model.started.wait(60), sidecar.stderr_lines[-20:]
+    assert model.started.wait(EVENT_CEILING), sidecar.stderr_lines[-20:]
     [before] = admissions(home)
     assert before["status"] == "started"
     cancel = sidecar.request("rpc.cancel", {"id": request})
@@ -262,13 +262,13 @@ def test_stopped_manual_run_books_cancelled_without_a_failure_notice(owner, via)
     before = sidecar.result("cron.get", params)["job"]
     model.terminal_release.unlink()
     request = sidecar.request("cron.run", params)
-    assert model.started.wait(60), sidecar.stderr_lines[-20:]
+    assert model.started.wait(EVENT_CEILING), sidecar.stderr_lines[-20:]
     [admission] = admissions(home)
     if via == "web":
         assert sidecar.result("cron.cancel", {**params, "reason": "first reason"})["status"] == "stopping"
         assert sidecar.result("cron.cancel", {**params, "reason": "second reason"})["status"] == "stopping"
     else:
-        run_agent(["-c", AGENT_CANCEL, job["id"], "first reason"], cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
+        run_agent(["-c", AGENT_CANCEL, job["id"], "first reason"], cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True)
     # The cancel crosses the same exact-owner path as a Web disconnect: the gateway latches it and the run ends.
     model.wait_cancelled(admission)
     [listed] = sidecar.result("cron.list", {"profile_home": str(home)})["jobs"]
@@ -305,7 +305,7 @@ def test_lost_submitter_recovers_same_admission_without_another_run(owner, resta
     home, model, sidecar, job = owner
     params = {"profile_home": str(home), "job_id": job["id"]}
     request = sidecar.request("cron.run", params)
-    assert model.started.wait(60), sidecar.stderr_lines[-20:]
+    assert model.started.wait(EVENT_CEILING), sidecar.stderr_lines[-20:]
     [before] = admissions(home)
     record_path = home / "cron/manual_runs" / (job["id"] + ".json")
     record = json.loads(record_path.read_text())
@@ -314,11 +314,11 @@ def test_lost_submitter_recovers_same_admission_without_another_run(owner, resta
     try:
         if restart_sidecar:
             sidecar.proc.kill()
-            sidecar.proc.wait(timeout=10)
+            sidecar.proc.wait(timeout=EVENT_CEILING)
         os.kill(child, signal.SIGKILL)
         if remove_job:
             run_agent(["-c", "import sys; from cron.jobs import remove_job; assert remove_job(sys.argv[1])", job["id"]],
-                      cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
+                      cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True)
         if restart_sidecar:
             replacement = SidecarProcess(home, env={"OPENAI_API_KEY": "loopback-only", "OPENAI_BASE_URL": f"http://127.0.0.1:{model.server_port}/v1"})
             listed = replacement.result("cron.list", {"profile_home": str(home)})["jobs"]
@@ -358,11 +358,11 @@ def test_owner_disconnect_and_restart_leave_unknown_guarded_without_resubmission
     model.import_successor()
     params = {"profile_home": str(home), "job_id": job["id"]}
     request = sidecar.request("cron.run", params)
-    assert model.started.wait(60), sidecar.stderr_lines[-20:]
+    assert model.started.wait(EVENT_CEILING), sidecar.stderr_lines[-20:]
     [original] = admissions(home)
     record_path = home / "cron/manual_runs" / (job["id"] + ".json")
     model.gateway.kill()
-    model.gateway.wait(timeout=10)
+    model.gateway.wait(timeout=EVENT_CEILING)
     reply = wait_for(lambda: (message if message.get("id") == request else None) if (message := sidecar.next_message()) else None)
     assert reply.get("error", {}).get("data", {}).get("condition") == "cron_execution_unverified", reply
     assert sidecar.result("cron.status", {"job_id": job["id"]})["running"] is False, "the Web preflight must allow an explicit recovery retry"
@@ -371,7 +371,7 @@ def test_owner_disconnect_and_restart_leave_unknown_guarded_without_resubmission
     stored = sidecar.result("cron.get", params)["job"]
     assert stored["state"] == "paused" and stored.get("fire_claim") and not stored.get("last_run_at"), stored
     run_agent(["-c", "import sys; from cron.jobs import update_job; assert update_job(sys.argv[1], {'profile':'edited-profile'})", job["id"]],
-              cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
+              cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True)
     assert sidecar.result("cron.list", {"profile_home": str(home)})["jobs"][0]["profile"] == job["profile"]
     assert sidecar.result("cron.get", params)["job"]["profile"] == job["profile"], "Web recovery preflight must use the frozen execution profile"
     for method, extra in (("cron.resume", {}), ("cron.delete", {}), ("cron.update", {"updates": {"enabled": True}})):
@@ -412,7 +412,7 @@ def test_successful_manual_run_books_once_and_preserves_operator_schedule_state(
 def reply_to(sidecar, request):
     """The sidecar's answer to ``request`` when one is waiting, else ``None``."""
     with contextlib.suppress(queue.Empty):
-        message = sidecar.next_message(timeout=.05)
+        message = sidecar.next_message(timeout=0)
         if message and message.get("id") == request:
             return message
     return None
@@ -429,7 +429,7 @@ def test_run_now_refuses_a_task_that_cannot_fire_so_a_separate_claimer_never_dou
         sidecar.result("cron.update", {**params, "updates": {"enabled": False}})
     else:
         run_agent(["-c", "import sys; from cron.jobs import update_job; assert update_job(sys.argv[1], {'state': 'completed'})", job["id"]],
-                  cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
+                  cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True)
     before = sidecar.result("cron.get", params)["job"]
     # A stale client sends cron.run straight to the sidecar, past Web's can_run_now.
     request = sidecar.request("cron.run", params)
@@ -437,7 +437,7 @@ def test_run_now_refuses_a_task_that_cannot_fire_so_a_separate_claimer_never_dou
     stored = sidecar.result("cron.get", params)["job"]
     # A separate process takes the Agent's own Trigger-now claim, which resumes a paused or disabled job.
     claimer = run_agent(["-c", "import sys; from cron.jobs import claim_job_for_fire; print(bool(claim_job_for_fire(sys.argv[1], force=True)))", job["id"]],
-                        cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
+                        cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True)
     runners = (["web"] if reply == "executed" else []) + (["claimer"] if claimer.stdout.strip() == "True" else [])
     assert runners == ([] if state == "terminal" else ["claimer"]), runners
     assert reply["error"]["data"]["condition"] == "cron_not_runnable", reply
@@ -453,7 +453,7 @@ def test_schedule_mutations_cannot_remove_a_manual_execution_recovery_barrier(ow
     home, model, sidecar, job = owner
     params = {"profile_home": str(home), "job_id": job["id"]}
     sidecar.request("cron.run", params)
-    assert model.started.wait(60), sidecar.stderr_lines[-20:]
+    assert model.started.wait(EVENT_CEILING), sidecar.stderr_lines[-20:]
     for method, extra in (("cron.resume", {}), ("cron.update", {"updates": {"state": "scheduled", "enabled": True}}), ("cron.delete", {})):
         answer, _ = sidecar.call(method, {**params, **extra})
         assert answer.get("error", {}).get("data", {}).get("condition") == "cron_execution_unverified", (method, answer)

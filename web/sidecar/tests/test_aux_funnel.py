@@ -78,7 +78,8 @@ def test_a_title_call_reaches_the_plugin_hooks_with_the_custom_provider_extra_bo
 
 
 # Runs on the Agent interpreter: the test holds the task's only permit on the Agent's own semaphore, so the call is
-# known to queue behind it; the cancel lands while it waits, and the permit is released only after the call returned.
+# known to queue behind it; the cancel lands while it waits, and the permit is released only after the call returned. A
+# wait that never ends here is run_agent's ceiling to report.
 QUEUED_CANCEL = """
 import threading, time
 from agent import auxiliary_client
@@ -95,7 +96,7 @@ class Ctx:
         pass
 
 permit = auxiliary_client._acquire_sync_aux_semaphore("title_generation")
-assert permit is not None and permit.acquire(timeout=10), "the task has no permit limit"
+assert permit is not None and permit.acquire(blocking=False), "the task has no permit limit"
 ctx, outcome = Ctx(), {}
 def call():
     try:
@@ -104,16 +105,14 @@ def call():
         outcome["error"] = exc
 caller = threading.Thread(target=call)
 caller.start()
-deadline = time.monotonic() + 30
 while not (helpers := [t for t in threading.enumerate() if t.name == "aux-title_generation"]):
-    assert caller.is_alive() and time.monotonic() < deadline, outcome
+    assert caller.is_alive(), outcome
     time.sleep(0.01)
 ctx.cancel_event.set()
-caller.join(30)
-assert not caller.is_alive() and isinstance(outcome.get("error"), Cancelled), outcome
+caller.join()
+assert isinstance(outcome.get("error"), Cancelled), outcome
 permit.release()  # the queued call now takes the permit; the Agent drops it before dispatch
-helpers[0].join(30)
-assert not helpers[0].is_alive(), "the queued call never finished"
+helpers[0].join()
 """
 
 
@@ -122,6 +121,6 @@ def test_a_title_cancelled_while_queued_for_the_task_permit_never_reaches_the_pr
               "auxiliary": {"title_generation": {"max_concurrency": 1}}}
     (hermes_home / "config.yaml").write_text(json.dumps(config))
     run = run_agent(["-c", QUEUED_CANCEL], env=isolated_env(hermes_home, PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}"),
-                    capture_output=True, text=True, timeout=120)
+                    capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr[-4000:]
     assert _Stub.bodies == []

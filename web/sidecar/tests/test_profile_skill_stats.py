@@ -6,7 +6,6 @@ import json
 import re
 import shutil
 import threading
-import time
 from collections import OrderedDict
 from contextlib import nullcontext
 from importlib.machinery import ModuleSpec
@@ -14,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import fake_module
+from conftest import EVENT_CEILING, fake_module, wait_for
 from talaria_sidecar.methods import agent_imports, config, profiles, write_approval
 
 
@@ -63,7 +62,7 @@ class _Agent:
         self.entered.set()
         gate, self.gate = self.gate, None  # only the first walk is held
         if gate is not None:
-            assert gate.wait(5), "walk gate never opened"
+            assert gate.wait(EVENT_CEILING), "walk gate never opened"
         yield from files
 
     def parse_frontmatter(self, text: str):
@@ -172,19 +171,17 @@ def test_concurrent_misses_for_one_home_walk_once(tmp_path: Path, agent: _Agent)
     first.start()
     followers = [threading.Thread(target=read, args=("one", one)) for _ in range(3)]
     try:
-        assert agent.entered.wait(5)
+        assert agent.entered.wait(EVENT_CEILING)
         flight = profiles._stats_flights[str(one.resolve())]
         for thread in followers:
             thread.start()
-        deadline = time.monotonic() + 5
-        while len(flight._cond._waiters) < 3:  # every follower is parked on the leader's walk
-            assert time.monotonic() < deadline, "followers never waited on the in-flight walk"
-            time.sleep(0.001)
+        # Every follower is parked on the leader's walk.
+        wait_for(lambda: len(flight._cond._waiters) >= 3, lambda: "followers never waited on the in-flight walk")
     finally:
         gate.set()
         for thread in (first, *followers):
             if thread.is_alive():
-                thread.join(5)
+                thread.join(EVENT_CEILING)
     read("two", two)
 
     assert results == {"one": [(4, 4)] * 4, "two": [(2, 2)]}
@@ -301,7 +298,7 @@ def test_an_invalidated_walk_never_publishes(tmp_path: Path, agent: _Agent, monk
     walker = threading.Thread(target=lambda: held.append(_stats(methods, old)))
     walker.start()
     try:
-        assert agent.entered.wait(5)
+        assert agent.entered.wait(EVENT_CEILING)
         methods["profiles.delete"](None, {"base_home": str(base), "name": "alpha"})
         assert not old.exists()
         assert profiles._stats_flights == {}
@@ -310,7 +307,7 @@ def test_an_invalidated_walk_never_publishes(tmp_path: Path, agent: _Agent, monk
         methods["profiles.skills_stats_invalidate"](None, {"profile_home": str(old)})  # the server's skill save
     finally:
         gate.set()
-        walker.join(5)
+        walker.join(EVENT_CEILING)
 
     assert held == [(0, 0)]  # the held walk listed the deleted files; that answer stays with its caller
     walks = len(agent.walks)

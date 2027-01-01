@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from conftest import SidecarProcess, requires_agent, wait_for
+from conftest import EVENT_CEILING, SidecarProcess, requires_agent, wait_for
 from connectors_portal import serve
 from talaria_sidecar import SIDECAR_RPC_VERSION
 
@@ -41,7 +41,7 @@ class NousPortal:
                          "verification_uri_complete": f"{self.origin}/device?code=USER-1", "expires_in": 600, "interval": 1}
         if path == "/api/oauth/token":
             self.asked.set()
-            assert self.answered.wait(30)
+            assert self.answered.wait(EVENT_CEILING)
             return 200, {"access_token": self.token, "refresh_token": "refresh-1", "token_type": "Bearer", "expires_in": 86400, "scope": "inference:invoke"}
         return 404, {"error": "not_found"}
 
@@ -75,7 +75,7 @@ def test_an_approved_guest_sign_in_promotes_the_guest_to_the_account(signing_in,
     proc, origin = signing_in
     flow = proc.result("oauth.start", {"profile_home": str(hermes_home), "provider": "nous"})
     assert (flow["user_code"], flow["verification_url"], flow["expires_in"], flow["interval"]) == ("USER-1", f"{origin}/device?code=USER-1", 600, 1)
-    assert portal.asked.wait(30)
+    assert portal.asked.wait(EVENT_CEILING)
     portal.answered.set()  # the user approved the transfer in the browser
 
     def settled():
@@ -95,7 +95,7 @@ def test_an_approved_guest_sign_in_promotes_the_guest_to_the_account(signing_in,
 def test_a_guest_sign_in_cancelled_after_the_transfer_persists_nothing(signing_in, hermes_home, portal):
     proc, _ = signing_in
     flow = proc.result("oauth.start", {"profile_home": str(hermes_home), "provider": "nous"})
-    assert portal.asked.wait(30)
+    assert portal.asked.wait(EVENT_CEILING)
     view = proc.result("oauth.cancel", {"profile_home": str(hermes_home), "flow_id": flow["flow_id"]})
     assert view["status"] == "cancelled"
     portal.answered.set()  # the transfer completes in the browser after the cancel

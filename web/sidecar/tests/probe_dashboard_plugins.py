@@ -91,7 +91,7 @@ try:
             snapshot = dashboard_plugins._api_source(str(root), 'api.py', (root / 'api.py').read_bytes())
             def request(admitted, source=snapshot):
                 result = host.asgi_request('board', admitted_dir, source, 'GET', '/identity',
-                                          'authenticated=true', [('X-Hosted-Http-Authenticated','true')], b'', timeout=10, authenticated=admitted)
+                                          'authenticated=true', [('X-Hosted-Http-Authenticated','true')], b'', authenticated=admitted)
                 return result['status'], json.loads(result['body'])['calls'] if result['status'] == 200 else None
             with ThreadPoolExecutor(max_workers=4) as pool:
                 results = list(pool.map(request, [True, False, True, False]))
@@ -119,7 +119,7 @@ try:
         if hasattr(plugin_isolation, 'refuse_moved_plugin_dir'):
             from hermes_cli.plugins_loader import PluginHomeMoved
             try:
-                hosts[1].asgi_request(secondary, admitted_dir, snapshot, 'GET', '/identity', '', [], b'', timeout=10, authenticated=True)
+                hosts[1].asgi_request(secondary, admitted_dir, snapshot, 'GET', '/identity', '', [], b'', authenticated=True)
                 raise AssertionError('a moved profile served its dashboard API')
             except PluginHomeMoved:
                 pass

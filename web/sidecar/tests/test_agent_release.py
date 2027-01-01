@@ -9,13 +9,12 @@ import json
 import os
 import sys
 import threading
-import time
 import types
 from unittest.mock import Mock
 
 import pytest
 
-from conftest import fake_module
+from conftest import EVENT_CEILING, fake_module, wait_for
 from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar.methods import Registry, chat, profiles
 from talaria_sidecar.methods import runtime as runtime_methods
@@ -74,20 +73,14 @@ def _reviews(monkeypatch) -> None:
 
 def _cancels(count: int = 0) -> list[tuple]:
     """The review cancels so far, once ``count`` arrived (an eviction's cancels run on their own threads)."""
-    deadline = time.monotonic() + 2
-    while len(cancels := [e for e in EVENTS if e[0] == "cancel_review"]) < count and time.monotonic() < deadline:
-        time.sleep(0.01)
-    return cancels
+    wait_for(lambda: len([e for e in EVENTS if e[0] == "cancel_review"]) >= count, lambda: f"not {count} review cancels: {EVENTS}")
+    return [e for e in EVENTS if e[0] == "cancel_review"]
 
 
-def _ended(session_id: str, timeout: float = 2.0) -> list[tuple]:
+def _ended(session_id: str) -> list[tuple]:
     """The session's release events once both arrive (releases run on daemon threads)."""
-    deadline = time.monotonic() + timeout
-    while True:
-        events = [e for e in EVENTS if e[1] == session_id]
-        if len(events) >= 2 or time.monotonic() > deadline:
-            return events
-        time.sleep(0.01)
+    wait_for(lambda: len([e for e in EVENTS if e[1] == session_id]) >= 2, lambda: f"{session_id} was not released: {EVENTS}")
+    return [e for e in EVENTS if e[1] == session_id]
 
 
 def _released(session_id: str) -> list[tuple]:
@@ -132,14 +125,14 @@ def test_the_cache_trims_least_recent_idle_agents_to_its_transcript_byte_budget(
 
         def run_conversation(self, **kwargs):
             started.set()
-            gate.wait(5)
+            gate.wait(EVENT_CEILING)
             return super().run_conversation(**kwargs)
 
     monkeypatch.setattr(chat, "_agent_class", lambda: LongSessionAgent)
     live = threading.Thread(target=chat.start, args=(Ctx(), _params("st-long", "long")))
     live.start()
     try:
-        assert started.wait(5)
+        assert started.wait(EVENT_CEILING)
         monkeypatch.setattr(chat, "_agent_class", lambda: MemoryAgent)
         assert chat.start(Ctx(), _params("st-old", "old"))["status"] == "completed"
         long_bytes = len(json.dumps(chat._AGENT_CACHE["long"][0]._session_messages))
@@ -152,7 +145,7 @@ def test_the_cache_trims_least_recent_idle_agents_to_its_transcript_byte_budget(
         assert [e for e in EVENTS if e[1] != "old"] == []
     finally:
         gate.set()
-        live.join(5)
+        live.join(EVENT_CEILING)
 
 
 def test_a_turn_that_grows_a_cached_transcript_past_the_budget_trims_idle_agents_when_it_ends(monkeypatch) -> None:
@@ -197,7 +190,7 @@ def test_evict_agent_and_runtime_env_release_their_agents(monkeypatch) -> None:
     assert chat.start(Ctx(), _params("st-e", "evicted"))["status"] == "completed"
     assert registry.methods["chat.evict_agent"](Ctx(), {"session_id": "evicted"}) == {"evicted": True}
     assert len(releases) == 1
-    releases[0].join(5)
+    releases[0].join(EVENT_CEILING)
     assert EVENTS == _released("evicted")
     assert chat.start(Ctx(), _params("st-env", "env"))["status"] == "completed"
     for invalid in ({"set": {"bad name": "x"}}, {"unset": "OPENAI_API_KEY"}):
@@ -211,7 +204,7 @@ def test_evict_agent_and_runtime_env_release_their_agents(monkeypatch) -> None:
     assert registry.methods["runtime.env"](Ctx(), {"set": {"TALARIA_TEST_KEY": "sk-synthetic"}}) == {"ok": True}
     assert os.environ["TALARIA_TEST_KEY"] == "sk-synthetic"
     assert len(releases) == 2
-    releases[1].join(5)
+    releases[1].join(EVENT_CEILING)
     assert EVENTS == [*_released("evicted"), *_released("env")]
 
 
@@ -233,7 +226,7 @@ def test_mcp_refresh_retains_the_whole_snapshot_across_eviction(monkeypatch, tmp
         refreshed.append(agent)
         if agent is agents[0]:
             entered.set()
-            assert release.wait(5)
+            assert release.wait(EVENT_CEILING)
             if fail_refresh:
                 raise RuntimeError("refresh failed")
 
@@ -242,12 +235,12 @@ def test_mcp_refresh_retains_the_whole_snapshot_across_eviction(monkeypatch, tmp
     worker = threading.Thread(target=chat.refresh_profile_agents_mcp_tools, args=(tmp_path,))
     worker.start()
     try:
-        assert entered.wait(1)
+        assert entered.wait(EVENT_CEILING)
         assert chat.evict_all_agents() == 2
         assert attempted == [], "eviction released an agent still held by the MCP refresh snapshot"
     finally:
         release.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
         for agent in agents:
             assert len(_ended(agent.kwargs["session_id"])) == 2
     assert not worker.is_alive()
@@ -265,7 +258,7 @@ def test_profile_deletion_refuses_while_a_cached_agent_is_refreshing(monkeypatch
 
     def refresh(agent, **kwargs):
         entered.set()
-        assert release.wait(5)
+        assert release.wait(EVENT_CEILING)
 
     def release_agent(agent, home):
         released.append(agent)
@@ -279,7 +272,7 @@ def test_profile_deletion_refuses_while_a_cached_agent_is_refreshing(monkeypatch
     worker = threading.Thread(target=chat.refresh_profile_agents_mcp_tools, args=(tmp_path,))
     worker.start()
     try:
-        assert entered.wait(1)
+        assert entered.wait(EVENT_CEILING)
         with pytest.raises(RpcError, match="still"):
             with chat.release_profile_agents(tmp_path):
                 deleted.append(tmp_path)
@@ -287,7 +280,7 @@ def test_profile_deletion_refuses_while_a_cached_agent_is_refreshing(monkeypatch
         assert released == []
     finally:
         release.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
     assert not worker.is_alive()
     assert released == [agent]
     with chat.release_profile_agents(tmp_path):
@@ -303,20 +296,20 @@ def test_an_agent_dropped_during_its_turn_is_released_when_the_turn_ends(monkeyp
     class BlockingAgent(MemoryAgent):
         def run_conversation(self, **kwargs):
             started.set()
-            gate.wait(5)
+            gate.wait(EVENT_CEILING)
             return super().run_conversation(**kwargs)
 
     monkeypatch.setattr(chat, "_agent_class", lambda: BlockingAgent)
     releases = _record_releases(monkeypatch)
     worker = threading.Thread(target=chat.start, args=(Ctx(), _params("st-live", "live")))
     worker.start()
-    assert started.wait(5)
+    assert started.wait(EVENT_CEILING)
     assert chat.evict_all_agents() == 1
     assert releases == []  # the running turn still owns its memory provider and clients
     gate.set()
-    worker.join(5)
+    worker.join(EVENT_CEILING)
     assert len(releases) == 1
-    releases[0].join(5)
+    releases[0].join(EVENT_CEILING)
     assert EVENTS == _released("live")
 
 
@@ -354,11 +347,11 @@ def test_shutdown_stops_a_running_turn_and_waits_for_its_release(monkeypatch) ->
     result: dict = {}
     worker = threading.Thread(target=lambda: result.update(chat.start(Ctx(), _params("st-run", "running"))))
     worker.start()
-    assert started.wait(5)
+    assert started.wait(EVENT_CEILING)
     chat.drain_agents()
     # The drain stopped the turn and waited for the turn's own release before the process may exit.
     assert EVENTS == _released("running")
-    worker.join(5)
+    worker.join(EVENT_CEILING)
     assert result["status"] == "cancelled"
 
 
@@ -419,6 +412,7 @@ def test_profile_deletion_waits_for_a_cancelled_review_to_settle(monkeypatch, tm
         with pytest.raises(RpcError, match="still saving memory"):
             registry.methods["profiles.delete"](Ctx(), {"base_home": str(tmp_path), "name": "alpha"})
     assert deleted == []
+    monkeypatch.setattr(chat, "_PROFILE_RELEASE_TIMEOUT", EVENT_CEILING)
     review.request_done.set()
     assert registry.methods["profiles.delete"](Ctx(), {"base_home": str(tmp_path), "name": "alpha"}) == {"ok": True}
     assert deleted == ["alpha"]
@@ -463,7 +457,7 @@ def test_concurrent_cancels_of_one_agent_both_settle(monkeypatch) -> None:
             return None
         run = agent._background_review_run = types.SimpleNamespace(cancel_requested=threading.Event(), request_done=threading.Event())
         installed.set()
-        assert hold.wait(10)  # installed, not yet returned to the claimant
+        assert hold.wait(EVENT_CEILING)  # installed, not yet returned to the claimant
         return run
 
     class ObservedLock:
@@ -485,12 +479,12 @@ def test_concurrent_cancels_of_one_agent_both_settle(monkeypatch) -> None:
     monkeypatch.setattr(module, "prepare_background_review_run", prepare)
     agent = types.SimpleNamespace(_talaria_review_cancel_lock=ObservedLock())
     threads = chat._cancel_background_reviews([(agent, "/tmp/unused")], "first")
-    assert installed.wait(10)
+    assert installed.wait(EVENT_CEILING)
     threads += chat._cancel_background_reviews([(agent, "/tmp/unused")], "second")
-    assert contended.wait(10)
+    assert contended.wait(EVENT_CEILING)
     hold.set()
     for thread in threads:
-        thread.join(3)
+        thread.join(EVENT_CEILING)
     assert [thread.is_alive() for thread in threads] == [False, False]
     assert not any(thread.failed for thread in threads)
 
@@ -502,7 +496,7 @@ def test_shutdown_closes_turn_admission_before_cancelling_reviews(monkeypatch) -
     seen: list = []
     cancel = chat._cancel_background_reviews
     monkeypatch.setattr(chat, "_cancel_background_reviews", lambda agents, message: seen.append(chat._DRAINING.is_set()) or cancel(agents, message))
-    chat.drain_agents(timeout=1)
+    chat.drain_agents(timeout=EVENT_CEILING)
     assert seen == [True]
 
 
@@ -516,7 +510,7 @@ def test_clearing_a_session_mid_turn_stops_its_agent_forking_a_review(monkeypatc
     class BlockingAgent(MemoryAgent):
         def run_conversation(self, **kwargs):
             started.set()
-            gate.wait(5)
+            gate.wait(EVENT_CEILING)
             return super().run_conversation(**kwargs)
 
     monkeypatch.setattr(chat, "_agent_class", lambda: BlockingAgent)
@@ -524,12 +518,12 @@ def test_clearing_a_session_mid_turn_stops_its_agent_forking_a_review(monkeypatc
     chat.register(registry)
     worker = threading.Thread(target=chat.start, args=(Ctx(), _params("st-clear", "cleared")))
     worker.start()
-    assert started.wait(5)
+    assert started.wait(EVENT_CEILING)
     registry.methods["chat.evict_agent"](Ctx(), {"session_id": "cleared", "clear_session": True})
     assert _cancels(1) == [("cancel_review", "cleared", "session deleted or cleared")]
     assert BlockingAgent.instances[-1].skip_background_review is True
     gate.set()
-    worker.join(5)
+    worker.join(EVENT_CEILING)
 
 
 def test_clearing_a_session_before_its_turn_binds_an_agent_fences_and_never_caches_that_agent(monkeypatch) -> None:
@@ -542,7 +536,7 @@ def test_clearing_a_session_before_its_turn_binds_an_agent_fences_and_never_cach
     class SlowAgent(MemoryAgent):
         def __init__(self, **kwargs):
             building.set()
-            gate.wait(5)
+            gate.wait(EVENT_CEILING)
             super().__init__(**kwargs)
 
     monkeypatch.setattr(chat, "_agent_class", lambda: SlowAgent)
@@ -550,10 +544,10 @@ def test_clearing_a_session_before_its_turn_binds_an_agent_fences_and_never_cach
     chat.register(registry)
     worker = threading.Thread(target=chat.start, args=(Ctx(), _params("st-early", "early")))
     worker.start()
-    assert building.wait(5)
+    assert building.wait(EVENT_CEILING)
     registry.methods["chat.evict_agent"](Ctx(), {"session_id": "early", "clear_session": True})
     gate.set()
-    worker.join(5)
+    worker.join(EVENT_CEILING)
     assert SlowAgent.instances[-1].skip_background_review is True
     assert "early" not in chat._AGENT_CACHE
     assert _ended("early") == _released("early")
@@ -570,7 +564,7 @@ def test_a_turn_ending_without_a_clear_keeps_its_review(monkeypatch) -> None:
     monkeypatch.setattr(chat, "_cancel_background_reviews", lambda entries, message: started.extend(cancel(entries, message)) or started)
     registry.methods["chat.evict_agent"](Ctx(), {"session_id": "kept"})
     for thread in started:  # every cancel the eviction started has run before the check
-        thread.join(5)
+        thread.join(EVENT_CEILING)
     assert _cancels() == []
     assert not hasattr(MemoryAgent.instances[-1], "skip_background_review")
 
@@ -582,31 +576,31 @@ def test_shutdown_releases_an_agent_a_running_turn_caches_after_the_first_evicti
 
     def resolve(provider, model):
         resolving.set()
-        gate.wait(5)
+        gate.wait(EVENT_CEILING)
         return {"model": "m", "provider": "p"}
 
     monkeypatch.setattr(chat, "_resolve_runtime", resolve)
     worker = threading.Thread(target=chat.start, args=(Ctx(), _params("st-late-cache", "late-cache")))
     worker.start()
-    assert resolving.wait(5)  # the run is registered; its agent is not built or cached yet
+    assert resolving.wait(EVENT_CEILING)  # the run is registered; its agent is not built or cached yet
     shutdown = threading.Thread(target=chat.drain_agents)
     shutdown.start()
-    assert chat._RUNS["st-late-cache"].cancel.wait(5)  # the drain already evicted and is waiting on the turn
+    assert chat._RUNS["st-late-cache"].cancel.wait(EVENT_CEILING)  # the drain already evicted and is waiting on the turn
     gate.set()
-    shutdown.join(5)
-    worker.join(5)
+    shutdown.join(EVENT_CEILING)
+    worker.join(EVENT_CEILING)
     assert EVENTS == _released("late-cache")
     assert chat._AGENT_CACHE == {}
 
 
 def test_profile_deletion_is_refused_while_a_release_is_still_running(monkeypatch, tmp_path) -> None:
     _setup(monkeypatch)
-    monkeypatch.setattr(chat, "_PROFILE_RELEASE_TIMEOUT", 0.2, raising=False)
+    monkeypatch.setattr(chat, "_PROFILE_RELEASE_TIMEOUT", 0.2)
     flushing = threading.Event()
 
     class SlowAgent(MemoryAgent):
         def shutdown_memory_provider(self, messages=None):
-            flushing.wait(5)
+            flushing.wait(EVENT_CEILING)
             super().shutdown_memory_provider(messages)
 
     monkeypatch.setattr(chat, "_agent_class", lambda: SlowAgent)
@@ -619,6 +613,7 @@ def test_profile_deletion_is_refused_while_a_release_is_still_running(monkeypatc
     with pytest.raises(RpcError):
         registry.methods["profiles.delete"](Ctx(), {"base_home": str(tmp_path), "name": "alpha"})
     assert deleted == []  # the home stays while the memory flush still runs under it
+    monkeypatch.setattr(chat, "_PROFILE_RELEASE_TIMEOUT", EVENT_CEILING)
     flushing.set()
     assert registry.methods["profiles.delete"](Ctx(), {"base_home": str(tmp_path), "name": "alpha"}) == {"ok": True}
     assert deleted == ["alpha"] and EVENTS == [("on_session_end", "slow", TRANSCRIPT, str(alpha)), ("release_clients", "slow")]
@@ -632,7 +627,7 @@ def test_an_agent_evicted_during_a_memory_commit_is_released_after_the_commit(mo
     class CommittingAgent(MemoryAgent):
         def commit_memory_session(self, messages=None):
             committing.set()
-            gate.wait(5)
+            gate.wait(EVENT_CEILING)
             EVENTS.append(("commit", self.kwargs["session_id"]))
 
     monkeypatch.setattr(chat, "_agent_class", lambda: CommittingAgent)
@@ -643,14 +638,14 @@ def test_an_agent_evicted_during_a_memory_commit_is_released_after_the_commit(mo
     reply: dict = {}
     worker = threading.Thread(target=lambda: reply.update(registry.methods["chat.commit_memory"](Ctx(), {"session_id": "commit", "profile_home": "/tmp/unused"})))
     worker.start()
-    assert committing.wait(5)
+    assert committing.wait(EVENT_CEILING)
     assert chat.evict_all_agents() == 1
     assert releases == []  # the provider is not ended or shut down under the running commit
     gate.set()
-    worker.join(5)
+    worker.join(EVENT_CEILING)
     assert reply == {"committed": True}
     assert len(releases) == 1
-    releases[0].join(5)
+    releases[0].join(EVENT_CEILING)
     assert EVENTS == [("commit", "commit"), *_released("commit")]
 
 
@@ -665,7 +660,7 @@ def test_profile_deletion_waits_for_a_memory_commit_under_that_profile(monkeypat
     class CommittingAgent(MemoryAgent):
         def commit_memory_session(self, messages=None):
             committing.set()
-            gate.wait(5)
+            gate.wait(EVENT_CEILING)
             EVENTS.append(("commit", self.kwargs["session_id"], getattr(_HOME, "home", None)))
 
     monkeypatch.setattr(chat, "_agent_class", lambda: CommittingAgent)
@@ -679,13 +674,13 @@ def test_profile_deletion_waits_for_a_memory_commit_under_that_profile(monkeypat
     reply: dict = {}
     worker = threading.Thread(target=lambda: reply.update(registry.methods["chat.commit_memory"](Ctx(), {"session_id": "commit", "profile_home": str(beta)})))
     worker.start()
-    assert committing.wait(5)
+    assert committing.wait(EVENT_CEILING)
     for _attempt in range(2):  # a retry keeps waiting although the first attempt already took the agent out of the cache
         with pytest.raises(RpcError, match="still saving memory"):
             registry.methods["profiles.delete"](Ctx(), {"base_home": str(tmp_path), "name": "alpha"})
     assert deleted == []
     gate.set()
-    worker.join(5)
+    worker.join(EVENT_CEILING)
     assert reply == {"committed": True}
     assert registry.methods["profiles.delete"](Ctx(), {"base_home": str(tmp_path), "name": "alpha"}) == {"ok": True}
     assert deleted == ["alpha"]

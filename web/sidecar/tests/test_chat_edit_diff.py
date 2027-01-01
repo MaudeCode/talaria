@@ -59,7 +59,7 @@ def _run(tmp_path, **env: str) -> dict:
     root.mkdir()
     target = tmp_path / "work" / "notes.txt"
     target.parent.mkdir()
-    run = run_agent(["-c", PROBE, str(AGENT_DIR), str(target)], env=isolated_env(root, **env), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR), str(target)], env=isolated_env(root, **env), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     assert out["status"] == "completed", out

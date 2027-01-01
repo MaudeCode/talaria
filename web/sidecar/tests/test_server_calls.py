@@ -6,11 +6,10 @@ import json
 import os
 import pathlib
 import threading
-import time
 
 import pytest
 
-from conftest import fake_module, validate
+from conftest import EVENT_CEILING, fake_module, validate, wait_for
 from talaria_sidecar import harness_toolset, rpc, talaria_toolset
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.rpc import RpcServer
@@ -62,7 +61,7 @@ class Peer:
             os.close(self.to_sidecar)
         except OSError:
             pass
-        self.reader.join(5)
+        self.reader.join(EVENT_CEILING)
 
 
 @pytest.fixture
@@ -72,9 +71,7 @@ def peer():
     def make(answer=None) -> Peer:
         peers.append(Peer(answer))
         # serve_forever has started once it took the channel.
-        deadline = time.monotonic() + 5
-        while rpc._ACTIVE is not peers[-1].server and time.monotonic() < deadline:
-            time.sleep(0.01)
+        wait_for(lambda: rpc._ACTIVE is peers[-1].server)
         return peers[-1]
 
     yield make
@@ -126,7 +123,7 @@ def test_closing_the_channel_fails_every_pending_call(peer, how) -> None:
 
     def waiting_call():
         try:
-            rpc.call_server("server.session_list", {"caller_session_id": "x"}, timeout=30)
+            rpc.call_server("server.session_list", {"caller_session_id": "x"}, timeout=EVENT_CEILING)
         except RpcError as exc:
             outcomes.append(exc)
 
@@ -134,13 +131,13 @@ def test_closing_the_channel_fails_every_pending_call(peer, how) -> None:
     for caller in callers:
         caller.start()
     for _ in callers:
-        assert p.arrived.acquire(timeout=5)
+        assert p.arrived.acquire(timeout=EVENT_CEILING)
     if how == "shutdown":
         p.server.request_shutdown()
     else:
         os.close(p.to_sidecar)
     for caller in callers:
-        caller.join(5)
+        caller.join(EVENT_CEILING)
     assert not any(caller.is_alive() for caller in callers)
     assert [exc.data["condition"] for exc in outcomes] == ["server_unavailable"] * 2
     with pytest.raises(RpcError) as raised:

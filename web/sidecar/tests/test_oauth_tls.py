@@ -19,7 +19,7 @@ def probe(tmp_path: Path, *args: str) -> dict:
     home = tmp_path / ".hermes"
     home.mkdir()
     run = run_agent([str(PROBE), str(AGENT_DIR), *args[:1], str(tmp_path), *args[1:]], env=isolated_env(home),
-                    capture_output=True, text=True, timeout=120)
+                    capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     return json.loads(run.stdout.strip().splitlines()[-1])
 

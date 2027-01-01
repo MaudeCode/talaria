@@ -16,7 +16,7 @@ import types
 
 import pytest
 
-from conftest import AGENT_DIR, fake_module, requires_agent, stub_live_turn_keys
+from conftest import AGENT_DIR, EVENT_CEILING, fake_module, requires_agent, stub_live_turn_keys
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import chat
 
@@ -160,7 +160,7 @@ def test_compress_runs_the_shared_core_on_a_throwaway_agent_and_commits(agent_en
     assert calls["finalize"] == [] and not agent.closed
     expiry = chat._PENDING_COMPRESSIONS[token][2]
     assert chat.finalize_compression(token, True) is True
-    expiry.join(1)
+    expiry.join(EVENT_CEILING)
     assert not expiry.is_alive()  # an explicit finalize cancels the expiry timer
     assert calls["finalize"] == [True]
     assert agent.closed and agent._end_session_on_close is False
@@ -186,7 +186,7 @@ def test_a_server_that_never_finalizes_has_its_compression_discarded(stand_in_en
     token = chat.compress(Ctx(), _params())["commit_token"]
     # No further compression runs: the token's own timer discards it.
     [expiry] = timers
-    expiry.join(5)
+    expiry.join(EVENT_CEILING)
     assert not expiry.is_alive()
     assert token not in chat._PENDING_COMPRESSIONS
     assert calls["finalize"] == [False] and ThrowawayAgent.instances[0].closed

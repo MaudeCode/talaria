@@ -12,15 +12,12 @@ import uuid
 
 import pytest
 
-from conftest import fake_module
+from conftest import EVENT_CEILING, fake_module
 from test_chat_turn import Ctx, FakeAgent, _params, _patch
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import Registry, chat, commands, profiles
 from talaria_sidecar.rpc import RpcServer
 from talaria_sidecar.runtime import agent_mcp, agent_mcp_name
-
-# One ceiling for every wait on an event below; each wait is on held work, so a slow host never changes an outcome.
-WAIT = 5
 
 
 @pytest.fixture
@@ -51,7 +48,7 @@ def discovery(monkeypatch, tmp_path):
         with chat._MCP_DISCOVERY_LOCK:
             done = chat._MCP_DISCOVERIES.get(str(home.resolve()))
         if done is not None:
-            assert done.wait(WAIT)
+            assert done.wait(EVENT_CEILING)
 
 
 class StopWhenParked(Ctx):
@@ -108,24 +105,24 @@ def test_cached_chat_starts_while_another_agents_mcp_refresh_is_blocked(monkeypa
     def refresh(agent, **kwargs):
         if agent is slow:
             entered.set()
-            assert release.wait(WAIT)
+            assert release.wait(EVENT_CEILING)
 
     fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), refresh_agent_mcp_tools=refresh)
     reload_worker = threading.Thread(target=chat.refresh_profile_agents_mcp_tools, args=(home,))
     reload_worker.start()
     turn = None
     try:
-        assert entered.wait(WAIT)
+        assert entered.wait(EVENT_CEILING)
         turn = start(home, "during-reload")
-        assert turn[2].wait(WAIT), "chat.start cache lookup blocked behind another agent's MCP refresh"
+        assert turn[2].wait(EVENT_CEILING), "chat.start cache lookup blocked behind another agent's MCP refresh"
         assert turn[1]["status"] == "completed"
         assert FakeAgent.instances == [cached], "the concurrent turn must reuse its cached agent"
         assert not release.is_set()
     finally:
         release.set()
-        reload_worker.join(5)
+        reload_worker.join(EVENT_CEILING)
         if turn is not None:
-            turn[3].join(5)
+            turn[3].join(EVENT_CEILING)
     assert not reload_worker.is_alive()
 
 
@@ -148,7 +145,7 @@ def test_failed_mcp_refresh_only_evicts_the_original_cached_agent(monkeypatch, t
         refreshed.append(agent)
         if agent is failed:
             entered.set()
-            assert release.wait(WAIT)
+            assert release.wait(EVENT_CEILING)
             raise RuntimeError("refresh failed")
 
     fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), refresh_agent_mcp_tools=refresh)
@@ -156,7 +153,7 @@ def test_failed_mcp_refresh_only_evicts_the_original_cached_agent(monkeypatch, t
     worker = threading.Thread(target=chat.refresh_profile_agents_mcp_tools, args=(home,))
     worker.start()
     try:
-        assert entered.wait(WAIT)
+        assert entered.wait(EVENT_CEILING)
         with chat._AGENT_CACHE_LOCK:
             if change == "replace":
                 chat._AGENT_CACHE["failed"] = updated
@@ -164,7 +161,7 @@ def test_failed_mcp_refresh_only_evicts_the_original_cached_agent(monkeypatch, t
                 chat._AGENT_CACHE.pop("failed")
     finally:
         release.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
     assert not worker.is_alive()
     assert refreshed == [failed, healthy], "a failed refresh must not skip the next agent or cross profiles"
     if change == "replace":
@@ -185,32 +182,32 @@ def test_repeat_discovery_starts_turn_with_pending_notice(discovery):
     entered.clear()
     ctx, result, returned, worker = start(home, "retry")
     try:
-        assert entered.wait(WAIT)
-        assert returned.wait(WAIT), "chat.start stayed blocked on a previously discovered profile"
+        assert entered.wait(EVENT_CEILING)
+        assert returned.wait(EVENT_CEILING), "chat.start stayed blocked on a previously discovered profile"
         assert result["status"] == "completed"
         assert any(event == "notice" and data.get("key") == "mcp_discovery_pending" for event, data in ctx.frames)
         assert len(FakeAgent.instances) == 1
         assert ctx.cleared.is_set(), "a finished turn must not retain its pending notice"
         frames = list(ctx.frames)
         release.set()
-        assert chat._MCP_DISCOVERIES[str(home.resolve())].wait(WAIT)
+        assert chat._MCP_DISCOVERIES[str(home.resolve())].wait(EVENT_CEILING)
         assert ctx.frames == frames, "background completion must not emit into a finished stream"
     finally:
         release.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
 
 
 def test_fresh_home_waits_and_stop_releases_it(discovery):
     home, release, entered, calls = discovery
     ctx, result, returned, worker = start(home, "fresh", ctx=StopWhenParked())
     try:
-        assert returned.wait(WAIT), "Stop must release the first discovery wait"
+        assert returned.wait(EVENT_CEILING), "Stop must release the first discovery wait"
         assert result["status"] == "cancelled", "first discovery must finish before the first Agent snapshots tools"
         assert ctx.agents_while_parked == 0
         assert not ctx.pending.is_set()
     finally:
         release.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
 
 
 @pytest.mark.parametrize("outcome", ["empty", "error"])
@@ -251,22 +248,22 @@ def test_concurrent_turns_share_retry_and_clear_notice_when_tools_arrive(discove
     monkeypatch.setattr(chat, "refresh_profile_agents_mcp_tools", refresh)
     turns = [start(home, "shared-" + str(i), "session-" + str(i)) for i in range(2)]
     try:
-        assert entered.wait(WAIT)
+        assert entered.wait(EVENT_CEILING)
         # Both turns give up on the held retry without releasing discovery or the Agent.
         for ctx, result, returned, worker in turns:
-            assert ctx.pending.wait(WAIT)
+            assert ctx.pending.wait(EVENT_CEILING)
             assert any(e == "notice" and d.get("key") == "mcp_discovery_pending" for e, d in ctx.frames)
         assert len(calls) == 2, "a completed catalog scan plus one shared chat retry"
         release.set()
-        assert refreshed.wait(WAIT)
+        assert refreshed.wait(EVENT_CEILING)
         for ctx, result, returned, worker in turns:
-            assert ctx.cleared.wait(WAIT)
+            assert ctx.cleared.wait(EVENT_CEILING)
             assert any(e == "notice_clear" and d.get("key") == "mcp_discovery_pending" for e, d in ctx.frames)
     finally:
         release.set()
         turn_release.set()
         for ctx, result, returned, worker in turns:
-            worker.join(5)
+            worker.join(EVENT_CEILING)
     assert all(result["status"] == "completed" for _, result, _, _ in turns)
 
 
@@ -293,19 +290,19 @@ def test_profile_deletion_refuses_until_background_discovery_finishes(discovery,
     release.clear()
     ctx, result, returned, worker = start(home, "delete-pending")
     try:
-        assert returned.wait(WAIT)
+        assert returned.wait(EVENT_CEILING)
         monkeypatch.setattr(chat, "_PROFILE_RELEASE_TIMEOUT", 0.02)
         with pytest.raises(RpcError, match="MCP|discovery"):
             delete()
         assert deleted == [], "profile home was removed while discovery could still publish"
         assert commands.profile_mcp_tools_discovered(home), "refused deletion must preserve the live profile baseline"
         release.set()
-        assert chat._MCP_DISCOVERIES[str(home.resolve())].wait(WAIT)
+        monkeypatch.setattr(chat, "_PROFILE_RELEASE_TIMEOUT", EVENT_CEILING)
         assert delete() == {"ok": True}
         assert deleted == ["alpha"]
     finally:
         release.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
 
 
 def test_profile_deletion_forgets_readiness_for_recreated_home(discovery, profile_delete):
@@ -319,12 +316,12 @@ def test_profile_deletion_forgets_readiness_for_recreated_home(discovery, profil
     release.clear()
     ctx, result, returned, worker = start(home, "recreated", ctx=StopWhenParked())
     try:
-        assert returned.wait(WAIT)
+        assert returned.wait(EVENT_CEILING)
         assert result["status"] == "cancelled", "recreated profile skipped its first tool snapshot"
         assert ctx.agents_while_parked == 0
     finally:
         release.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
 
 
 def test_shutdown_joins_background_discovery_after_turn_finishes(discovery, monkeypatch):
@@ -336,9 +333,9 @@ def test_shutdown_joins_background_discovery_after_turn_finishes(discovery, monk
     release.clear()
     ctx, result, returned, worker = start(home, "shutdown-pending")
     joined = []
-    shutdown = threading.Thread(target=chat.drain_agents, kwargs={"timeout": WAIT})
+    shutdown = threading.Thread(target=chat.drain_agents, kwargs={"timeout": EVENT_CEILING})
     try:
-        assert returned.wait(WAIT)
+        assert returned.wait(EVENT_CEILING)
         # The turn ended with its discovery still held. Discovery finishes only once shutdown joins its worker.
         discovering = next(work for work in chat._RELEASES if getattr(work, "name", "").startswith("chat-mcp-"))
         join = discovering.join
@@ -350,15 +347,15 @@ def test_shutdown_joins_background_discovery_after_turn_finishes(discovery, monk
 
         discovering.join = join_then_finish
         shutdown.start()
-        shutdown.join(WAIT * 2)
+        shutdown.join(EVENT_CEILING * 2)
         assert not shutdown.is_alive()
         assert joined == [True], "shutdown abandoned an active discovery worker"
         assert not discovering.is_alive()
     finally:
         release.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
         if shutdown.ident is not None:
-            shutdown.join(5)
+            shutdown.join(EVENT_CEILING)
 
 
 def test_profile_delete_fences_new_discovery_until_home_is_removed(discovery, profile_delete, monkeypatch):
@@ -385,7 +382,7 @@ def test_fast_turn_refreshes_tools_when_discovery_finishes_during_agent_build(di
             self.tools = ["old-tool"]
             # Discovery's first cache refresh runs after this snapshot, before the Agent enters the cache.
             release.set()
-            assert chat._MCP_DISCOVERIES[str(home.resolve())].wait(WAIT)
+            assert chat._MCP_DISCOVERIES[str(home.resolve())].wait(EVENT_CEILING)
 
     def refresh(target):
         with chat._AGENT_CACHE_LOCK:
@@ -406,7 +403,7 @@ def settled(discovery, monkeypatch, caplog):
     home, release, entered, calls = discovery
     release.set()
     # Released discovery finishes at once, so the retry ends on its completion; the wait is only a ceiling here.
-    monkeypatch.setattr(chat, "_MCP_REDISCOVERY_WAIT", WAIT)
+    monkeypatch.setattr(chat, "_MCP_REDISCOVERY_WAIT", EVENT_CEILING)
     rows = [{"name": "notes", "status": "connected", "connected": True}]
     refreshed = []
     outputs = []

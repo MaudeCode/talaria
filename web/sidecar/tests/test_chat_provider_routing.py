@@ -74,7 +74,7 @@ def test_turns_carry_the_profile_provider_routing_and_rebuild_when_it_changes(tm
     (root / "profiles" / "plain").mkdir(parents=True)
     (root / "profiles" / "plain" / "config.yaml").write_text("openrouter:\n  min_coding_score: 1.5\n")
     env = isolated_env(root)
-    run = run_agent(["-c", PROBE % (ROUTING,), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE % (ROUTING,), str(AGENT_DIR)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     assert seen[0] == {

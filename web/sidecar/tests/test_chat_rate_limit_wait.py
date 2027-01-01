@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from conftest import EVENT_CEILING
 from test_chat_turn import Ctx, FakeAgent, _params, _patch
 from talaria_sidecar.methods import Registry, chat
 
@@ -63,7 +64,7 @@ def test_stop_during_the_wait_ends_the_turn(monkeypatch) -> None:
         self.block = threading.Event()
         (self.kwargs.get("thinking_callback") or (lambda text: None))(FREE_BUSY)
         waiting.set()
-        self.block.wait(5)
+        self.block.wait(EVENT_CEILING)
         return {"final_response": "", "messages": [], "interrupted": True}
 
     monkeypatch.setattr(FakeAgent, "run_conversation", run_conversation)
@@ -71,11 +72,11 @@ def test_stop_during_the_wait_ends_the_turn(monkeypatch) -> None:
     result: dict = {}
     worker = threading.Thread(target=lambda: result.update(chat.start(ctx, _params("rl-stop"))))
     worker.start()
-    assert waiting.wait(5)
+    assert waiting.wait(EVENT_CEILING)
     registry = Registry(runtime=None)  # type: ignore[arg-type]
     chat.register(registry)
     assert registry.methods["chat.interrupt"](Ctx(), {"stream_id": "rl-stop"})["ok"] is True
-    worker.join(5)
+    worker.join(EVENT_CEILING)
     assert not worker.is_alive()
     assert FakeAgent.instances[0].interrupts == [("Cancelled by user", True)]
     assert result["status"] == "cancelled", result

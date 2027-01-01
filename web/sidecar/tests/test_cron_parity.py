@@ -102,7 +102,7 @@ if job:
 tick(verbose=False)
 """
     for home in (hermes_home, execution_home):
-        run_agent(["-c", code, str(AGENT_DIR), created["id"]], env=isolated_env(home, home=tmp_path), check=True, capture_output=True, text=True, timeout=60)
+        run_agent(["-c", code, str(AGENT_DIR), created["id"]], env=isolated_env(home, home=tmp_path), check=True, capture_output=True, text=True)
     outputs = handshaken.result("cron.output", {"profile_home": str(execution_home), "job_id": created["id"]})
     assert outputs["outputs"], outputs
     assert "synthetic-execution-key" in outputs["outputs"][0]["content"]

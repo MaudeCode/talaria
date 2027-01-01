@@ -31,7 +31,7 @@ assert len(posts) == 1, posts
 assert posts[0]['actor']['id'] == 'cron:nightly', posts
 assert posts[0]['payload']['text'] == 'Synthetic scheduled result', posts
 """
-    result = run_agent(['-c', code, str(AGENT_DIR)], env=isolated_env(hermes_home), capture_output=True, text=True, timeout=30)
+    result = run_agent(['-c', code, str(AGENT_DIR)], env=isolated_env(hermes_home), capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

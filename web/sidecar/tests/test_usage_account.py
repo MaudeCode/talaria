@@ -189,7 +189,7 @@ def test_a_rate_limited_usage_endpoint_is_not_asked_again_before_its_retry_after
     root = tmp_path / ".hermes"
     root.mkdir()
     run = run_agent(["-c", RATE_LIMIT_PROBE, str(AGENT_DIR)], env=isolated_env(root, ANTHROPIC_TOKEN="sk-ant-oat01-own"),
-                    capture_output=True, text=True, timeout=120)
+                    capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     for name, token in (("pool", "Bearer sk-ant-oat01-work"), ("own", "Bearer sk-ant-oat01-own")):

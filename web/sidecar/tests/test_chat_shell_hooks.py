@@ -9,9 +9,8 @@ from __future__ import annotations
 import json
 import pathlib
 import threading
-import time
 
-from conftest import OneToolCallModel, SidecarProcess, requires_agent, serve_model
+from conftest import EVENT_CEILING, OneToolCallModel, SidecarProcess, requires_agent, serve_model, wait_for
 
 pytestmark = requires_agent
 
@@ -145,7 +144,7 @@ def test_a_hook_without_consent_never_runs(hermes_home: pathlib.Path) -> None:
 
 def _delivered(model, path: str) -> None:
     with model.delivered:
-        assert model.delivered.wait_for(lambda: path in model.deliveries, timeout=30), model.deliveries
+        assert model.delivered.wait_for(lambda: path in model.deliveries, timeout=EVENT_CEILING), model.deliveries
 
 
 def test_a_replaced_outbound_webhook_stops_on_the_next_turn(hermes_home: pathlib.Path) -> None:
@@ -203,9 +202,7 @@ def test_a_refine_that_is_the_first_agent_work_runs_the_profiles_guard(hermes_ho
             params = {"profile_home": str(hermes_home), "session_id": "web-refine", "model": "stub-model", "model_provider": "custom",
                       "enabled_toolsets": ["memory"], "messages": [{"role": "user", "content": "deploy with blue"}, {"role": "assistant", "content": "done"}]}
             assert "Reviewing this conversation" in proc.result("chat.refine", params)["output"]
-            deadline = time.monotonic() + 60
-            while not _runs(runs) and time.monotonic() < deadline:  # the review runs in the background
-                time.sleep(0.1)
+            wait_for(lambda: _runs(runs))  # the review runs in the background
         finally:
             proc.close()
     assert _runs(runs) == 1

@@ -61,7 +61,7 @@ def test_mcp_stdio_progress_reaches_the_sidecar_tool_row(tmp_path):
     server = home / 'server.py'
     server.write_text(SERVER)
     (home / 'config.yaml').write_text('mcp_servers:\n  progress:\n    command: ' + json.dumps(AGENT_PYTHON) + '\n    args: [' + json.dumps(str(server)) + ']\n')
-    run = run_agent(['-c', PROBE], env=isolated_env(home), capture_output=True, text=True, timeout=90)
+    run = run_agent(['-c', PROBE], env=isolated_env(home), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-5000:] + run.stdout[-2000:]
     result = json.loads(run.stdout.strip().splitlines()[-1])
     progress = [data for event, data in result['frames'] if event == 'tool_progress']

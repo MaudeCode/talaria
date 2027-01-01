@@ -67,7 +67,7 @@ def test_a_worker_for_a_profile_marked_after_admission_launches_nothing(tmp_path
     home = _marked_profile(tmp_path)
     outcomes = {}
     for mode in ("fresh", "recovering"):
-        run = run_agent(["-c", WORKER, str(home), mode], cwd=AGENT_DIR, capture_output=True, text=True, timeout=60,
+        run = run_agent(["-c", WORKER, str(home), mode], cwd=AGENT_DIR, capture_output=True, text=True,
                         env=isolated_env(tmp_path / "host", PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}"))
         assert run.returncode == 0, run.stdout + run.stderr
         outcomes[mode] = json.loads(run.stdout.splitlines()[-1])

@@ -16,7 +16,7 @@ sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__fi
 sys.path.append(os.environ["TEST_PACKAGES"])
 from local_recovery_probe import Model, child_env
 from authority_controls_peer import ModelPeer as ApprovalModel
-from conftest import SidecarProcess, answer_completion, owner_plugins
+from conftest import EVENT_CEILING, STEP_CEILING, SidecarProcess, answer_completion, owner_plugins
 from peer_phases import owner_daemon
 
 
@@ -26,7 +26,7 @@ class RoomModel(Model):
             return ApprovalModel.do_POST(self)
         if self.server.mode == "stop":
             self.server.blocked.set()
-            self.server.release.wait(30)
+            self.server.release.wait(EVENT_CEILING)
         if self.server.mode == "partial" and self.headers.get("Authorization") == "Bearer helper-fixture":
             self.rfile.read(int(self.headers["Content-Length"]))
             self.send_response(401)
@@ -49,7 +49,7 @@ def probe(home, peer, scenario):
         assert response["result"]["state"] == "available", response
         return response["result"]["value"]
     def wait_for(room_id, predicate):
-        deadline = time.monotonic() + 40
+        deadline = time.monotonic() + STEP_CEILING
         while True:
             value = call("state", room_id=room_id)
             if predicate(value):
@@ -94,7 +94,7 @@ def probe(home, peer, scenario):
             assert str(home) not in json.dumps(downloaded), downloaded
             large_download = call("attachment.download", room_id="fixture-room", event_id=sent["event"]["event_id"], attachment_id=large_manifest["attachment_id"])
             assert base64.b64decode(large_download["data_base64"]) == large_bytes
-            deadline = time.monotonic() + 60
+            deadline = time.monotonic() + STEP_CEILING
             while True:
                 log = call("log", room_id="fixture-room", since_seq=0, limit=100)
                 replies = [e for e in log["events"] if e["kind"] == "message.member"]
@@ -134,7 +134,7 @@ def probe(home, peer, scenario):
                 "operation": {"action": "approve", "room_id": "approval-room", **fields, "choice": "deny"}})
             assert duplicate["result"]["state"] != "available", duplicate
             answered = {(fields["task_id"], fields["request_id"])}
-            deadline = time.monotonic() + 40
+            deadline = time.monotonic() + STEP_CEILING
             while True:
                 current = call("state", room_id="approval-room")["driver_status"]
                 if not current["working"]:
@@ -167,7 +167,7 @@ def probe(home, peer, scenario):
             peer.mode = "partial"
             call("create", room_id="partial-room", name="Partial failure", members=members)
             call("send", room_id="partial-room", event_id="partial-send", payload={"text": "GROUP_PARTIAL"})
-            deadline = time.monotonic() + 40
+            deadline = time.monotonic() + STEP_CEILING
             while True:
                 log = call("log", room_id="partial-room", since_seq=0, limit=100)
                 if any(e["kind"] == "message.member" for e in log["events"]) and any(e["kind"] == "turn.failed" for e in log["events"]):
@@ -192,7 +192,7 @@ def probe(home, peer, scenario):
             assert cleared["event"]["payload"]["lead_member_id"] == "", cleared
             call("context", **{**settings, "event_id": "lead-again"})
             call("send", room_id="lead-room", event_id="lead-send", payload={"text": "GROUP_LEAD"})
-            deadline = time.monotonic() + 40
+            deadline = time.monotonic() + STEP_CEILING
             while True:
                 log = call("log", room_id="lead-room", since_seq=0, limit=100)
                 assigned = [e for e in log["events"] if e["kind"] == "room.assignment"]

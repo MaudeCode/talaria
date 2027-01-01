@@ -54,6 +54,6 @@ def test_an_exhausted_tool_budget_reports_the_limit_and_the_agents_summary_reque
     root = tmp_path / ".hermes"
     root.mkdir()
     env = isolated_env(root)
-    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     assert json.loads(run.stdout.strip().splitlines()[-1]) == {"status": "completed", "tool_limit_reached": True, "request_matches": True}

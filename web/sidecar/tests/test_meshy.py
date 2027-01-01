@@ -68,7 +68,7 @@ def native(tmp_path, monkeypatch):
             return 200, {'task': query.get('task'), 'type': 'text-to-3d-preview', **row}
         return 404, {}
 
-    def request(ctx, plugin, params, *, require_panel=True, timeout=10.0):
+    def request(ctx, plugin, params, *, require_panel=True, timeout=None):
         assert plugin['name'] == 'meshy' and require_panel is False and params['authenticated'] is True
         from urllib.parse import parse_qsl
         query = dict(parse_qsl(params['query']))

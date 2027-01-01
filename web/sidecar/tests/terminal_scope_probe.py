@@ -21,7 +21,7 @@ from tools.terminal_tool import _get_env_config, _resolve_container_task_id  # n
 ROOT = Path(os.environ["HERMES_HOME"])
 HOMES = {"default": ROOT, **{name: ROOT / "profiles" / name for name in ("alpha", "beta", "gamma")}}
 FIELDS = ("env_type", "docker_image", "ssh_host", "ssh_user")
-barrier = threading.Barrier(len(HOMES), timeout=30)
+barrier = threading.Barrier(len(HOMES))
 results: dict = {}
 
 

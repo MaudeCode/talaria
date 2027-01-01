@@ -36,7 +36,7 @@ def _take_checkpoint(home: pathlib.Path, workspace: pathlib.Path, reason: str) -
         assert agent_checkpoints("manager").CheckpointManager(enabled=True).ensure_checkpoint({str(workspace)!r}, {reason!r})
         """
     )
-    run_agent(["-c", script], env=_agent_env(home), check=True, timeout=60)
+    run_agent(["-c", script], env=_agent_env(home), check=True)
 
 
 def _agent_writes(home: pathlib.Path, workspace: pathlib.Path, files: dict[str, str]) -> None:
@@ -52,7 +52,7 @@ def _agent_writes(home: pathlib.Path, workspace: pathlib.Path, files: dict[str, 
             manager.record_agent_write(str(path))
         """
     )
-    run_agent(["-c", script], env=_agent_env(home), check=True, timeout=60)
+    run_agent(["-c", script], env=_agent_env(home), check=True)
 
 
 @pytest.fixture

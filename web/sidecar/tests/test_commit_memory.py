@@ -18,7 +18,7 @@ def test_commit_memory_hands_the_transcript_to_providers_in_the_session_profile(
     (alpha / ".env").write_text("ALPHA_ONLY=alpha\n")
     env = isolated_env(root)
     probe = Path(__file__).with_name("commit_memory_probe.py")
-    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     assert json.loads(run.stdout.strip().splitlines()[-1]) == {
         "result": {"committed": True},

@@ -11,7 +11,7 @@ def run_probe(tmp_path, scenario):
     home.mkdir()
     offline = share_pm_store(home)
     result = run_agent([str(pathlib.Path(__file__).with_name('probe_dashboard_plugins.py')), str(AGENT_DIR), scenario],
-                       env=isolated_env(home, **offline), capture_output=True, text=True, timeout=90)
+                       env=isolated_env(home, **offline), capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

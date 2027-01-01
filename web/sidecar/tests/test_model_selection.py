@@ -61,7 +61,7 @@ def test_real_selection_guards_and_read_only_context(tmp_path):
     ''')
     env = isolated_env(tmp_path / 'launch')
     env['PYTHONPATH'] = f'{SIDECAR_ROOT}:{AGENT_DIR}'
-    run = run_agent(['-c', script, str(tmp_path / 'profile')], env=env, capture_output=True, text=True, timeout=60)
+    run = run_agent(['-c', script, str(tmp_path / 'profile')], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
     assert json.loads(run.stdout.splitlines()[-1])['context_tokens'] == 200_000
 
@@ -141,7 +141,7 @@ def test_real_provider_name_conflicts_refused_before_clients(tmp_path):
     ''')
     env = isolated_env(tmp_path / 'launch')
     env['PYTHONPATH'] = f'{SIDECAR_ROOT}:{AGENT_DIR}'
-    run = run_agent(['-c', script, str(tmp_path / 'profile')], env=env, capture_output=True, text=True, timeout=60)
+    run = run_agent(['-c', script, str(tmp_path / 'profile')], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
     assert json.loads(run.stdout.splitlines()[-1])['refusals'] == 21
 
@@ -160,7 +160,7 @@ def test_real_agent_parser_answers_model_arguments(tmp_path):
     ''')
     env = isolated_env(tmp_path / 'launch')
     env['PYTHONPATH'] = f'{SIDECAR_ROOT}:{AGENT_DIR}'
-    run = run_agent(['-c', script], env=env, capture_output=True, text=True, timeout=60)
+    run = run_agent(['-c', script], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
 
 
@@ -209,7 +209,7 @@ def test_repeated_guard_checks_leave_inference_credentials_untouched(tmp_path):
              "access_token": f"sk-synthetic-pool-{i}", "base_url": lab} for i in (1, 2)]
     (root / "auth.json").write_text(json.dumps({"version": 1, "providers": {}, "credential_pool": {"lab": rows}}))
     run = run_agent(["-c", GUARD_PROBE, str(AGENT_DIR), lab, keyed],
-                    env=isolated_env(root), capture_output=True, text=True, timeout=120)
+                    env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     assert out["pool_unchanged"]

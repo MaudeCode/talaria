@@ -58,7 +58,7 @@ def test_turn_toolsets_follow_the_profile_config_unless_overridden(tmp_path) -> 
     (root / "profiles" / "engine").mkdir(parents=True)
     (root / "profiles" / "engine" / "config.yaml").write_text("context:\n  engine: lcm\nplatform_toolsets:\n  cli: [file, memory]\n")
     env = isolated_env(root)
-    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     (custom, plain, legacy, override, engine), (_, plain_tools, legacy_tools, _, _) = json.loads(run.stdout.strip().splitlines()[-1])
     # The profile's saved CLI list, nothing it omitted.
@@ -133,7 +133,7 @@ def test_disabled_toolsets_win_over_overrides_and_cached_agents(tmp_path) -> Non
     root = tmp_path / '.hermes'
     root.mkdir()
     (root / 'config.yaml').write_text('platform_toolsets:\n  cli: [file, todo]\n')
-    run = run_agent(['-c', POLICY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(['-c', POLICY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     result = json.loads(run.stdout.strip().splitlines()[-1])
     assert 'todo_list' in result['initial']['tools']
@@ -302,7 +302,7 @@ def test_harness_toolset_is_on_for_every_web_turn_unless_the_profile_disables_it
     root = tmp_path / '.hermes'
     root.mkdir()
     (root / 'config.yaml').write_text('platform_toolsets:\n  cli: [file]\n')
-    run = run_agent(['-c', HARNESS_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(['-c', HARNESS_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     harness_tools = {schema["name"] for schema, _, _ in harness_toolset._TOOLS}
@@ -328,7 +328,7 @@ def test_terminal_open_runs_the_agent_command_guard(tmp_path) -> None:
     """TAL-1974: the real Agent guard refuses a hardline command before ``server.terminal_open`` is asked."""
     root = tmp_path / '.hermes'
     root.mkdir()
-    run = run_agent(['-c', TERMINAL_GUARD_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(['-c', TERMINAL_GUARD_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     assert out["sent"] == [] and out["result"]["condition"] == "approval_denied" and "BLOCKED" in out["result"]["error"], out

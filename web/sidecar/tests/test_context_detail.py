@@ -5,7 +5,7 @@ from pathlib import Path
 import threading
 from types import SimpleNamespace
 
-from conftest import SidecarProcess, assert_matches, fake_module, requires_agent, run_agent, run_store_script
+from conftest import EVENT_CEILING, SidecarProcess, assert_matches, fake_module, requires_agent, run_agent, run_store_script
 from talaria_sidecar import agent_store
 from talaria_sidecar.methods import Registry, chat
 from talaria_sidecar.runtime import agent_mcp_name
@@ -167,7 +167,7 @@ def test_stored_reads_past_the_limit_are_refused_without_holding_a_call_slot(tmp
     def blocked(*a, **k):
         opened.append(1)
         entered.release()
-        release.wait(10)
+        release.wait(EVENT_CEILING)
         raise RuntimeError('synthetic read end')
     fake_module(monkeypatch, 'agent.context_breakdown', stored_context_breakdown=lambda *a: {})
     fake_module(monkeypatch, agent_mcp_name("tool_snapshot"), pinned_tool_defs=lambda pin: [])
@@ -177,7 +177,7 @@ def test_stored_reads_past_the_limit_are_refused_without_holding_a_call_slot(tmp
         for worker in workers:
             worker.start()
         for _ in workers:
-            assert entered.acquire(timeout=10)
+            assert entered.acquire(timeout=EVENT_CEILING)
         release_after_refusal.start()
         refused = _stored_read(tmp_path, monkeypatch, session_db=blocked)
         assert refused['reason'] == 'unavailable'
@@ -186,7 +186,7 @@ def test_stored_reads_past_the_limit_are_refused_without_holding_a_call_slot(tmp
         release_after_refusal.cancel()
         release.set()
         for worker in workers:
-            worker.join(10)
+            worker.join(EVENT_CEILING)
     # Finished reads give their permits back.
     assert _stored_read(tmp_path, monkeypatch, session_db=blocked)['reason'] == 'unavailable' and len(opened) == 5
 
@@ -272,7 +272,7 @@ print(json.dumps(out))
 def _native_cache_windows(hermes_home) -> dict:
     from conftest import AGENT_DIR, SIDECAR_ROOT, isolated_env
     done = run_agent(['-c', _CACHE_WINDOWS], env=isolated_env(hermes_home, PYTHONPATH=f'{SIDECAR_ROOT}:{AGENT_DIR}'),
-                     check=True, timeout=60, capture_output=True, text=True)
+                     check=True, capture_output=True, text=True)
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 

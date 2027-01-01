@@ -2,7 +2,6 @@
 import asyncio
 import os
 from pathlib import Path
-import select
 import sys
 
 from gateway.run import main, start_gateway
@@ -17,7 +16,7 @@ if __name__ == "__main__":
         # The entry point loads the web server only as it starts. Load it here instead, beside the previous owner.
         import hermes_cli.web_server  # noqa: F401
         sys.argv.pop()
-        if not select.select([sys.stdin], [], [], 120)[0] or sys.stdin.buffer.read(1) != b"1":
+        if sys.stdin.buffer.read(1) != b"1":
             raise SystemExit("missing gateway handoff")
         main()
     else:

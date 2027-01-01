@@ -83,7 +83,7 @@ SCENARIOS = textwrap.dedent(
 @requires_agent
 def test_withdraw_and_send_now_against_the_pinned_agent():
     env = {**os.environ, "PYTHONPATH": f"{SIDECAR_ROOT}{os.pathsep}{AGENT_DIR}"}
-    run = run_agent(["-c", SCENARIOS], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", SCENARIOS], cwd=AGENT_DIR, env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-2000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     # The withdrawn steer leaves the slot; the others keep their order and are still delivered.

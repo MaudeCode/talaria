@@ -144,14 +144,14 @@ try:
         assert owner.stdout.readline().strip() == 'ready'
         if did != 'live':
             owner.stdin.close()
-            assert owner.wait(timeout=20) == 0
+            assert owner.wait() == 0
     with scoped_home(named):
         assert ad.claim_completion_delivery('claimed', 'another-consumer')
     with scoped_home(base):
         events = process.drain(256)
         repeated = process.drain(256)
     owners[2].stdin.close()
-    assert owners[2].wait(timeout=20) == 0
+    assert owners[2].wait() == 0
     with scoped_home(base):
         after_exit = process.drain(256)
     print(json.dumps({'events': events, 'repeated': repeated, 'after_exit': after_exit}))
@@ -159,7 +159,7 @@ finally:
     for owner in owners:
         if owner.poll() is None:
             owner.kill()
-        owner.wait(timeout=20)
+        owner.wait()
 '''
 
 

@@ -19,7 +19,7 @@ def _agent_adds(home: pathlib.Path, entry: str) -> None:
         "import sys; sys.path.insert(0, sys.argv[1]); from tools.memory_tool_store import MemoryStore; "
         "store = MemoryStore(); store.load_from_disk(); result = store.add('memory', sys.argv[2]); assert result.get('success'), result"
     )
-    run_agent(["-c", code, str(AGENT_DIR), entry], check=True, cwd=AGENT_DIR, env=isolated_env(home), timeout=120)
+    run_agent(["-c", code, str(AGENT_DIR), entry], check=True, cwd=AGENT_DIR, env=isolated_env(home))
 
 
 def _writer(proc: SidecarProcess, home: pathlib.Path):

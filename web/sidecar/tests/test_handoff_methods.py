@@ -76,7 +76,7 @@ def _seed(home, session_id: str) -> None:
         db.close()
         """
     )
-    run_agent(["-c", script], env=isolated_env(home, PYTHONPATH=str(AGENT_DIR)), check=True, timeout=60)
+    run_agent(["-c", script], env=isolated_env(home, PYTHONPATH=str(AGENT_DIR)), check=True)
 
 
 def test_append_message_writes_one_row_and_bumps_message_count(hermes_home) -> None:

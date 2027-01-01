@@ -32,7 +32,7 @@ def test_standalone_resumes_native_guest_handoffs(tmp_path, scenario):
     if scenario != "plain_device":
         (owner / "auth.json").write_text(json.dumps({"version": 1, "providers": {"nous": guest}}))
         seeded = run_agent([str(probe), str(AGENT_DIR), "seed"],
-            env=isolated_env(owner, **env), capture_output=True, text=True, timeout=40)
+            env=isolated_env(owner, **env), capture_output=True, text=True)
         assert seeded.returncode == 0, seeded.stdout + seeded.stderr
         record = json.loads(seeded.stdout)["records"][0]
         assert record["state"] == "retrying" and record["attempts"] == 1

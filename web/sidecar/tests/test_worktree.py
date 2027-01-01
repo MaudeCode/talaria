@@ -101,7 +101,7 @@ def test_a_retained_worktree_survives_the_agents_sweep_after_a_restart(handshake
 
     handshaken.call("worktree.retain", {"paths": [str(kept)]})
     swept = run_agent(["-c", _SWEEP, str(repo)], env=isolated_env(hermes_home, PYTHONPATH=str(AGENT_DIR)),
-                      capture_output=True, text=True, timeout=120, check=True)
+                      capture_output=True, text=True, check=True)
     plan = json.loads(swept.stdout.strip().splitlines()[-1])
 
     assert (kept / "draft.txt").exists(), f"retained worktree was swept: {plan}"

@@ -59,7 +59,7 @@ print(json.dumps(out))
 def test_next_turn_threshold_is_the_primary_runtimes_after_a_fallback_turn(tmp_path) -> None:
     root = tmp_path / ".hermes"
     root.mkdir()
-    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     primary = out["primary"]

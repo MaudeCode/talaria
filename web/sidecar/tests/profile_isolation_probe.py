@@ -23,7 +23,7 @@ from talaria_sidecar.runtime import AgentRuntime  # noqa: E402
 ROOT = Path(os.environ["HERMES_HOME"])
 HOMES = {"default": ROOT, "alpha": ROOT / "profiles" / "alpha", "beta": ROOT / "profiles" / "beta"}
 KEYS = ("OPENAI_API_KEY", "ALPHA_ONLY", "LAUNCH_ENV_ONLY")
-barrier = threading.Barrier(len(HOMES), timeout=30)
+barrier = threading.Barrier(len(HOMES))
 results: dict = {}
 
 

@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import json
-import time
 
 import pytest
 
-from conftest import fake_module, requires_agent
+from conftest import EVENT_CEILING, fake_module, requires_agent, wait_for
 
 
 @requires_agent
@@ -58,14 +57,14 @@ def test_finalize_timeout_keeps_profile_custody_until_the_hook_exits(monkeypatch
     def finalize(**kwargs):
         assert kwargs == dict(session_id='closing-chat', platform='webui', reason='clear')
         entered.set()
-        assert release.wait(5), 'test did not release its hook'
+        assert release.wait(EVENT_CEILING), 'test did not release its hook'
         return ['late message']
 
     fake_module(monkeypatch, 'hermes_cli.lifecycle', finalize_session=finalize, session_end_messages=lambda results: results)
     def notify(home, session_id, lineage):
         assert home == tmp_path and session_id == 'closing-chat' and lineage is None
         entered.set()
-        assert release.wait(5), 'test did not release its hook'
+        assert release.wait(EVENT_CEILING), 'test did not release its hook'
 
     monkeypatch.setattr(chat, '_notify_archive', notify)
     monkeypatch.setattr(chat, 'scoped_home', scope)
@@ -77,7 +76,7 @@ def test_finalize_timeout_keeps_profile_custody_until_the_hook_exits(monkeypatch
         result = registry.methods['chat.finalize_session'](None, {
             'session_id': 'closing-chat', 'profile_home': str(tmp_path), 'reason': reason,
         })
-        assert entered.wait(5)
+        assert entered.wait(EVENT_CEILING)
         assert result == {'messages': []}
         worker = next(worker for worker, home in chat._RELEASES.items() if home == tmp_path)
         assert worker.is_alive()
@@ -86,8 +85,8 @@ def test_finalize_timeout_keeps_profile_custody_until_the_hook_exits(monkeypatch
         release.set()
         for pending, home in list(chat._RELEASES.items()):
             if home == tmp_path:
-                pending.join(5)
-        if worker is not None: worker.join(5)
+                pending.join(EVENT_CEILING)
+        if worker is not None: worker.join(EVENT_CEILING)
     assert worker is not None
     assert not worker.is_alive()
     assert worker not in chat._RELEASES
@@ -141,7 +140,7 @@ def test_archive_notification_diagnostics_have_no_callback_payload(monkeypatch, 
     assert result == {'messages': []}
     for worker, home in list(chat._RELEASES.items()):
         if home == tmp_path:
-            worker.join(5)
+            worker.join(EVENT_CEILING)
     assert not any(home == tmp_path for home in chat._RELEASES.values())
     # The lineage already starts at the root: each id reaches the emitter once.
     assert called == [(tmp_path, ['archive-root', 'archive-tip'], {
@@ -182,9 +181,7 @@ def register(ctx):
         'lineage': ['archive-root', 'archive-tip'],
     })
     assert reply.get('result') == {'messages': []}, reply
-    deadline = time.monotonic() + 15
-    while not (profile / 'archived.json').exists() and time.monotonic() < deadline:
-        time.sleep(.01)
+    wait_for((profile / 'archived.json').exists)
     # Close drains the already-delivered callback and its diagnostics before inspecting the result.
     handshaken.close()
     assert json.loads((profile / 'archived.json').read_text()) == {
@@ -208,7 +205,7 @@ def test_archive_acknowledges_each_notification_while_callbacks_are_blocked(monk
 
     def notify(home, session_id, lineage):
         entered.append(session_id)
-        assert release.wait(5), 'test did not release its callbacks'
+        assert release.wait(EVENT_CEILING), 'test did not release its callbacks'
 
     monkeypatch.setattr(chat, 'agent_scope', lambda home: contextlib.nullcontext(home))
     monkeypatch.setattr(chat, '_notify_archive', notify)
@@ -225,15 +222,15 @@ def test_archive_acknowledges_each_notification_while_callbacks_are_blocked(monk
     caller = threading.Thread(target=archive_batch)
     caller.start()
     try:
-        assert acknowledged.wait(5), 'archive batch did not acknowledge while callbacks remain blocked'
+        assert acknowledged.wait(EVENT_CEILING), 'archive batch did not acknowledge while callbacks remain blocked'
         assert replies == [{'messages': []}, {'messages': []}]
         assert len([worker for worker, home in chat._RELEASES.items() if home == tmp_path]) == 2
     finally:
         release.set()
-        caller.join(5)
+        caller.join(EVENT_CEILING)
         for worker, home in list(chat._RELEASES.items()):
             if home == tmp_path:
-                worker.join(5)
+                worker.join(EVENT_CEILING)
     assert not caller.is_alive()
     assert sorted(entered) == ['archive-one', 'archive-two']
     assert not any(home == tmp_path for home in chat._RELEASES.values())
@@ -269,7 +266,7 @@ def test_archive_callback_queue_bounds_threads_and_retains_queued_profile_custod
         entered.append(session_id)
         if len(entered) == 2:
             active.set()
-        assert release.wait(5), 'test did not release its callbacks'
+        assert release.wait(EVENT_CEILING), 'test did not release its callbacks'
 
     monkeypatch.setattr(threading.Thread, 'start', start)
     monkeypatch.setattr(chat, 'agent_scope', lambda home: contextlib.nullcontext(home))
@@ -285,7 +282,7 @@ def test_archive_callback_queue_bounds_threads_and_retains_queued_profile_custod
     try:
         for i in range(2):
             assert archive(i, running_home) == {'messages': []}
-        assert active.wait(5), 'test callbacks did not start'
+        assert active.wait(EVENT_CEILING), 'test callbacks did not start'
         for i in range(2, 8):
             assert archive(i, queued_home) == {'messages': []}
         assert len(started) == 2, 'archive requests must share the bounded daemon workers'
@@ -301,11 +298,11 @@ def test_archive_callback_queue_bounds_threads_and_retains_queued_profile_custod
         release.set()
         for work, home in list(chat._RELEASES.items()):
             if home in (running_home, queued_home):
-                work.join(5)
+                work.join(EVENT_CEILING)
         for _ in workers:
             pending.put(None)
         for thread in started:
-            thread.join(5)
+            thread.join(EVENT_CEILING)
     assert not any(home in (running_home, queued_home) for home in chat._RELEASES.values())
     assert sorted(entered) == ['archive-0', 'archive-1', 'archive-2', 'archive-3']
 
@@ -383,7 +380,7 @@ def test_session_open_refuses_excess_callbacks_that_outlive_the_wait(monkeypatch
 
     def invoke_hook(_name, **_kwargs):
         entered.set()
-        assert release.wait(10)
+        assert release.wait(EVENT_CEILING)
 
     fake_module(monkeypatch, 'hermes_cli.lifecycle', has_hook=lambda _name: True, invoke_hook=invoke_hook)
     monkeypatch.setattr(chat, 'agent_scope', lambda _home: nullcontext())
@@ -400,14 +397,14 @@ def test_session_open_refuses_excess_callbacks_that_outlive_the_wait(monkeypatch
     params = {'session_id': 'opening-chat', 'profile_home': str(tmp_path), 'reason': 'resume'}
     try:
         assert opened(None, params) == {'ok': True}
-        assert entered.wait(10)
+        assert entered.wait(EVENT_CEILING)
         assert opened(None, params) == {'ok': True}
         assert len(workers()) == 1
     finally:
         outstanding = workers()
         release.set()
         for worker in outstanding:
-            worker.join(10)
+            worker.join(EVENT_CEILING)
     assert not workers()
     assert capacity.acquire(blocking=False)
     capacity.release()

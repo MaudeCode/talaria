@@ -71,7 +71,7 @@ def test_turns_carry_the_profile_fallback_chain_and_rebuild_when_it_changes(tmp_
     (root / "config.yaml").write_text(CONFIG)
     (root / "profiles" / "plain").mkdir(parents=True)
     env = isolated_env(root)
-    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     routes = [[(entry["provider"], entry["model"]) for entry in chain or []] for chain in seen]

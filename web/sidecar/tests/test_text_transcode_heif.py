@@ -9,6 +9,7 @@ import types
 
 import pytest
 
+from conftest import EVENT_CEILING
 from talaria_sidecar.errors import Cancelled, InvalidParams, RpcError
 from talaria_sidecar.methods import Registry
 from talaria_sidecar.methods import text as text_methods
@@ -239,7 +240,7 @@ def test_rpc_handler_serializes_decodes_bounds_queue_and_cancels_waiters(monkeyp
             calls += 1
             max_active = max(max_active, active)
         entered.set()
-        assert release.wait(timeout=10.0)
+        assert release.wait(timeout=EVENT_CEILING)
         with lock:
             active -= 1
         return {"ok": True, "png_base64": base64.b64encode(_SAMPLE_PNG).decode("ascii"), "reason": "ok", "error": ""}
@@ -261,12 +262,12 @@ def test_rpc_handler_serializes_decodes_bounds_queue_and_cancels_waiters(monkeyp
     threads = [first, second]
     try:
         first.start()
-        assert entered.wait(timeout=10.0)
+        assert entered.wait(timeout=EVENT_CEILING)
 
         # Second call queues behind the active decode and takes the last in-flight slot (cap=2).
         second.start()
         with text_methods._HEIF_SLOT_AVAILABLE:
-            assert text_methods._HEIF_SLOT_AVAILABLE.wait_for(lambda: text_methods._heif_in_flight == 2, timeout=10.0)
+            assert text_methods._HEIF_SLOT_AVAILABLE.wait_for(lambda: text_methods._heif_in_flight == 2, timeout=EVENT_CEILING)
 
         # Third concurrent call fails fast with heif_transcode_busy without waiting.
         with pytest.raises(RpcError) as busy:
@@ -275,13 +276,13 @@ def test_rpc_handler_serializes_decodes_bounds_queue_and_cancels_waiters(monkeyp
 
         # Cancelling the queued waiter wakes it immediately without entering transcode_heif.
         waiter_ctx.cancel_event.set()
-        second.join(timeout=10.0)
+        second.join(timeout=EVENT_CEILING)
         assert not second.is_alive()
         assert isinstance(outcomes["second"], Cancelled)
         assert calls == 1
 
         release.set()
-        first.join(timeout=10.0)
+        first.join(timeout=EVENT_CEILING)
         assert not first.is_alive()
         assert isinstance(outcomes["first"], dict) and outcomes["first"]["ok"] is True
         assert max_active == 1
@@ -291,4 +292,4 @@ def test_rpc_handler_serializes_decodes_bounds_queue_and_cancels_waiters(monkeyp
         release.set()
         for thread in threads:
             if thread.is_alive():
-                thread.join(timeout=10.0)
+                thread.join(timeout=EVENT_CEILING)

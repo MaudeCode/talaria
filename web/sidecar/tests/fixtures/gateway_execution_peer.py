@@ -28,7 +28,7 @@ SCENARIOS = ["controls", "ignore-config", "restart-config", "restart-safe", "saf
 # scenarios that audit those launches, or read the whole profile, configure it.
 MCP_SCENARIOS = {"controls", "ignore-config", "safe", "safe-error"}
 from local_recovery_probe import Model, child_env, rpc, websocket
-from conftest import SidecarProcess, owner_plugins
+from conftest import STEP_CEILING, SidecarProcess, owner_plugins
 
 PHASES = Phases(STARTED)
 
@@ -153,8 +153,8 @@ def worker_reads(events):
         e["kind"] == "import" or any(f in json.dumps(e["value"]) for f in FORBIDDEN))})
 
 
-def settle(call, sid, deadline=60):
-    end = time.monotonic() + deadline
+def settle(call, sid):
+    end = time.monotonic() + STEP_CEILING
     while True:
         result = call("snapshot", sid)
         assert result["state"] == "attached", result
@@ -164,8 +164,8 @@ def settle(call, sid, deadline=60):
         time.sleep(POLL_SECONDS)
 
 
-def gone(pids, deadline=45):
-    end = time.monotonic() + deadline
+def gone(pids):
+    end = time.monotonic() + STEP_CEILING
     while True:
         alive = []
         for pid in pids:
@@ -286,7 +286,7 @@ def probe_restart(home: Path, workspace: Path, witness: Path, peer, env, mode: s
                 assert receipt_policy(home, sid) == {"safe_mode": safe, "ignore_user_config": True}
                 submitted = call("submit", sid, request_id="restart-" + mode, text=text)
                 assert submitted["receipt"], submitted
-                end = time.monotonic() + 60
+                end = time.monotonic() + STEP_CEILING
                 # Each Web snapshot opens a new owner connection. Read the durable
                 # admission while the worker runs, then verify settlement over Web.
                 with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
@@ -340,7 +340,7 @@ def probe_safe(home: Path, workspace: Path, witness: Path, peer, env):
             assert conflict["state"] == "refused", conflict
             blocked = call("submit", ids["safe"], request_id="safe-block", text="BLOCK_STARTED")
             assert blocked["receipt"], blocked
-            assert peer.blocked.wait(30), "safe turn did not reach the provider"
+            assert peer.blocked.wait(STEP_CEILING), "safe turn did not reach the provider"
             # A concurrent ordinary session on the same owner keeps its behavior and environment.
             turn(ids["normal"], "CONCURRENT_NORMAL")
             assert sentinels_in(request_for(peer, "CONCURRENT_NORMAL")) == set(SENTINELS)
@@ -377,7 +377,7 @@ def probe_safe_sibling(home: Path, alpha: Path, workspace: Path, witness: Path, 
             ids["safe"] = safe["snapshot"]["session_id"]
             blocked = owner.call("submit", ids["safe"], request_id="safe-block", text="BLOCK_STARTED")
             assert blocked["receipt"], blocked
-            assert peer.blocked.wait(30), "safe turn did not reach the provider"
+            assert peer.blocked.wait(STEP_CEILING), "safe turn did not reach the provider"
             owner.turn(ids["alpha"], "SIBLING_NORMAL", alpha)
             # The workspace rules are shared; every profile-owned sentinel is alpha's own.
             assert sentinels_in(request_for(peer, "SIBLING_NORMAL"), "ALPHA_") == set(SENTINELS) - {"RULES_SENTINEL"}

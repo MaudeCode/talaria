@@ -819,7 +819,7 @@ def test_real_agent_update_channel_syncs_per_install_record_under_update_lock(tm
         "PYTHONPATH": f"{AGENT_DIR}{os.pathsep}{Path(__file__).resolve().parents[1]}",
     }
     env.pop("HERMES_MANAGED", None)
-    run = run_agent(["-c", probe, str(home), str(checkout)], env=env, capture_output=True, text=True, timeout=30, check=False)
+    run = run_agent(["-c", probe, str(home), str(checkout)], env=env, capture_output=True, text=True, check=False)
     assert run.returncode == 0, run.stderr
     payload = json.loads(run.stdout)
     assert payload["status1"]["selectable"] is True

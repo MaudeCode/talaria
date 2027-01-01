@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, isolated_env, ledger_row, requires_agent, start_agent, wait_for
+from conftest import AGENT_DIR, EVENT_CEILING, SidecarProcess, isolated_env, ledger_row, requires_agent, start_agent, wait_for
 
 
 def _create(sidecar: SidecarProcess, home: pathlib.Path) -> str:
@@ -54,7 +54,7 @@ def test_a_live_owner_reads_running_and_refuses_run_now(handshaken: SidecarProce
         refused = handshaken.result("cron.run", {**params, "job_id": job_id})
         assert refused.get("status") == "already_running", refused
     finally:
-        owner.communicate(timeout=30)
+        owner.communicate(timeout=EVENT_CEILING)
     [job] = handshaken.result("cron.list", params)["jobs"]
     assert job.get("running_elsewhere") is False, job
 
@@ -119,10 +119,10 @@ def test_stopping_a_gateway_claimed_run_ends_it_and_books_cancelled(handshaken: 
         assert handshaken.result("cron.cancel", {**params, "reason": "second reason"})["status"] == "stopping"
         listed = _listed_running(handshaken, hermes_home, job_id)
         assert listed["live_execution"]["stopping"] is True, listed
-        assert owner.wait(timeout=60) == 0, owner.stderr.read()
+        assert owner.wait(timeout=EVENT_CEILING) == 0, owner.stderr.read()
     finally:
         owner.kill()
-        owner.communicate(timeout=30)
+        owner.communicate(timeout=EVENT_CEILING)
     _assert_booked_cancelled(handshaken, hermes_home, job_id, "first reason")
     assert handshaken.result("cron.cancel", params)["status"] == "not_running", "nothing is left to stop"
 
@@ -188,5 +188,5 @@ def test_run_now_holds_the_agent_fire_claim(handshaken: SidecarProcess, hermes_h
         refused = handshaken.result("cron.run", {**params, "job_id": job_id})
         assert refused.get("status") == "already_running", refused
     finally:
-        claimer.communicate(timeout=30)
+        claimer.communicate(timeout=EVENT_CEILING)
     assert len(handshaken.result("cron.output", {**params, "job_id": job_id, "limit": 10})["outputs"]) == 1

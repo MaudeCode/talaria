@@ -9,7 +9,7 @@ import threading
 import time
 
 import pytest
-from conftest import SidecarProcess, requires_agent
+from conftest import SidecarProcess, requires_agent, wait_for
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from test_process_delivery import _agent
 
@@ -27,13 +27,10 @@ def _checkpointed_ids(home: pathlib.Path) -> list[str]:
 
 
 def _drain_until(sidecar: SidecarProcess, home: pathlib.Path, process_id: str) -> dict:
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        for evt in sidecar.result("process.drain", {"profile_home": str(home)})["events"]:
-            if evt["process_id"] == process_id:
-                return evt
-        time.sleep(0.2)
-    raise AssertionError(f"no completion for {process_id}")
+    def completion():
+        events = sidecar.result("process.drain", {"profile_home": str(home)})["events"]
+        return next((evt for evt in events if evt["process_id"] == process_id), None)
+    return wait_for(completion, lambda: f"no completion for {process_id}")
 
 
 @requires_agent

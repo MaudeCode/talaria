@@ -21,7 +21,6 @@ from cron import jobs  # noqa: E402
 from talaria_sidecar.errors import RpcError  # noqa: E402
 from talaria_sidecar.methods import cron  # noqa: E402
 
-HOLD_S = 10.0
 ROOT = Path(os.environ["HERMES_HOME"])
 METHODS: dict = {}
 
@@ -70,10 +69,13 @@ LOCK = jobs._jobs_file_lock = _WatchedLock(jobs._jobs_file_lock)
 
 
 class _Reader(threading.Thread):
-    """One concurrent reader: it either finishes or reports that it waits on the store transaction."""
+    """One concurrent reader: it either finishes or reports that it waits on the store transaction.
 
-    def __init__(self, fn):
+    ``reached`` is the event its own hold sets; an end before that hold sets it too."""
+
+    def __init__(self, fn, reached=None):
         super().__init__(daemon=True)
+        self.reached = reached or threading.Event()
         self.fn, self.done, self.moved, self.result, self.error = fn, threading.Event(), threading.Event(), None, None
 
     def run(self):
@@ -85,17 +87,18 @@ class _Reader(threading.Thread):
         finally:
             self.done.set()
             self.moved.set()
+            self.reached.set()
 
     def settled(self):
-        assert self.moved.wait(HOLD_S), "reader neither finished nor waited for the store transaction"
+        self.moved.wait()
 
 
 def _assert_released(home: Path) -> None:
     assert getattr(jobs._jobs_lock_state, "depth", 0) == 0, "the calling thread still holds the store transaction"
     acquired = []
-    other = threading.Thread(target=lambda: acquired.append(LOCK.inner.acquire(timeout=2) and (LOCK.inner.release() or True)))
+    other = threading.Thread(target=lambda: acquired.append(LOCK.inner.acquire(blocking=False) and (LOCK.inner.release() or True)))
     other.start()
-    other.join(5)
+    other.join()
     assert acquired == [True], "the in-process jobs lock was not released"
     with jobs.use_cron_store(home):
         lock_file = jobs._jobs_lock_file()
@@ -132,7 +135,7 @@ def _create_case(label: str, *, named: bool, post: dict, failure: str | None = N
         job = real_create(*args, **kwargs)
         created["id"] = job["id"]
         between.set()
-        release.wait(HOLD_S)
+        release.wait()
         return job
 
     def update(job_id, updates):
@@ -147,16 +150,17 @@ def _create_case(label: str, *, named: bool, post: dict, failure: str | None = N
     run_tracked = cron.run_tracked
     jobs.create_job, jobs.update_job = create_then_hold, update
     cron.run_tracked = lambda job, *args, **kwargs: dispatched.append(dict(job)) or {"job_id": job["id"], "status": "captured"}
-    creator, readers = _Reader(lambda: METHODS["cron.create"](_Ctx(), params)), []
+    creator, readers = _Reader(lambda: METHODS["cron.create"](_Ctx(), params), between), []
     try:
         creator.start()
         if failure == "create":
-            creator.join(HOLD_S)
-            assert isinstance(creator.error, RpcError) and not between.is_set(), creator.error
+            creator.join()
+            assert isinstance(creator.error, RpcError) and not created, creator.error
             assert _stored(store) == [], _stored(store)
             _assert_released(store)
             return
-        assert between.wait(HOLD_S), "create never reached its first write"
+        between.wait()
+        assert created, creator.error
         job_id = created["id"]
         readers[:] = [
             _Reader(lambda: METHODS["cron.list"](_Ctx(), {"profile_home": str(store)})["jobs"]),
@@ -169,9 +173,9 @@ def _create_case(label: str, *, named: bool, post: dict, failure: str | None = N
             reader.settled()
     finally:
         release.set()
-        creator.join(HOLD_S)
+        creator.join()
         for reader in readers:
-            reader.join(HOLD_S)
+            reader.join()
         jobs.create_job, jobs.update_job, cron.run_tracked = real_create, real_update, run_tracked
     listed, got, ran = readers
     for reader in readers:
@@ -222,7 +226,7 @@ def _resume_race(label: str, schedule: str, edited: str, consistent) -> None:
         value = real_compute(*args, **kwargs)
         if threading.current_thread() is resumer and not held.is_set():
             held.set()
-            release.wait(HOLD_S)
+            release.wait()
         return value
 
     def edit():
@@ -230,17 +234,18 @@ def _resume_race(label: str, schedule: str, edited: str, consistent) -> None:
             return jobs.update_job(job_id, {"schedule": edited})
 
     jobs.compute_next_run = compute_then_hold
-    resumer = _Reader(lambda: METHODS["cron.resume"](_Ctx(), {"profile_home": str(home), "job_id": job_id}))
+    resumer = _Reader(lambda: METHODS["cron.resume"](_Ctx(), {"profile_home": str(home), "job_id": job_id}), held)
     editor = _Reader(edit)
     try:
         resumer.start()
-        assert held.wait(HOLD_S), f"{label}: resume never derived next_run_at"
+        held.wait()
+        assert not resumer.done.is_set(), resumer.error
         editor.start()
         editor.settled()
     finally:
         release.set()
-        resumer.join(HOLD_S)
-        editor.join(HOLD_S)
+        resumer.join()
+        editor.join()
         jobs.compute_next_run = real_compute
     assert resumer.error is None and editor.error is None, (resumer.error, editor.error)
     saved = next(job for job in _stored(home) if job["id"] == job_id)
@@ -308,7 +313,7 @@ def update() -> None:
                 return jobs.update_job(job_id, {"base_url": endpoint})
         writer = _Reader(edit)
         writer.start()
-        writer.join(HOLD_S)
+        writer.join()
         raced.append(writer.error)
 
     cron._admit_job = admit_then_race

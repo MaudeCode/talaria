@@ -80,7 +80,7 @@ from agent.context_compressor import SUMMARY_PREFIX
 from local_recovery_probe import Model as HeldModel, child_env, rpc, websocket as owner_websocket
 from authority_clarify_peer import ModelPeer as ClarifyPeer
 from authority_controls_peer import ModelPeer as ApprovalPeer
-from conftest import SidecarProcess, answer_completion, owner_plugins, start_agent
+from conftest import STEP_CEILING, SidecarProcess, answer_completion, owner_plugins, start_agent
 
 PHASES = Phases(STARTED)
 
@@ -103,10 +103,10 @@ def websocket(home, desc):
     return owner_websocket(home, desc, max_queue=None)
 
 
-async def polled(call, action, settled, ceiling=40):
+async def polled(call, action, settled):
     """The first ``action`` read that ``settled`` accepts. The owner announces neither a drain nor its handoff watcher's
     verdict to a sidecar reader, so this polls."""
-    deadline = time.monotonic() + ceiling
+    deadline = time.monotonic() + STEP_CEILING
     while True:
         read = await asyncio.to_thread(call, action)
         if settled(read):
@@ -115,9 +115,9 @@ async def polled(call, action, settled, ceiling=40):
         await asyncio.sleep(POLL_SECONDS)
 
 
-async def drained(call, ceiling=40):
+async def drained(call):
     """The session's snapshot once nothing is pending."""
-    return await polled(call, "snapshot", lambda read: read["snapshot"] and not read["snapshot"]["pending"], ceiling)
+    return await polled(call, "snapshot", lambda read: read["snapshot"] and not read["snapshot"]["pending"])
 
 
 def announced(home, sid):
@@ -138,7 +138,7 @@ async def probe(home, peer, desc, *, require_gap=False):
             sid = created["result"]["session_id"]
             submitted = await rpc(native, "prompt.submit", session_id=sid, submission_id="native-start", text="BLOCK_STARTED")
             assert "result" in submitted, submitted
-            assert await asyncio.to_thread(peer.blocked.wait, 25), "native turn did not reach provider"
+            assert await asyncio.to_thread(peer.blocked.wait, STEP_CEILING), "native turn did not reach provider"
             def call(action, **params):
                 return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": sid, "action": action, **params})
             async def exports(expected):
@@ -169,11 +169,11 @@ async def probe(home, peer, desc, *, require_gap=False):
             assert cancelled["receipt"]["status"] == "terminal" and cancelled["receipt"]["outcome"] == "cancelled", cancelled
             # Observation is detachable while the native inference remains blocked.
             watch_id = viewer.request("gateway.session", {"profile_home": str(home), "session_id": sid, "action": "watch"})
-            frame = await asyncio.to_thread(viewer.next_message, 20)
+            frame = await asyncio.to_thread(viewer.next_message)
             assert frame["method"] == "stream" and frame["params"]["event"] == "snapshot", frame
             if require_gap:
                 while True:
-                    frame = await asyncio.to_thread(viewer.next_message, 20)
+                    frame = await asyncio.to_thread(viewer.next_message)
                     if frame.get("method") == "stream" and frame["params"]["event"] == "snapshot" and frame["params"]["data"].get("replay_gap"):
                         assert frame["params"]["data"]["snapshot"]["session_id"] == sid, frame
                         break
@@ -183,7 +183,7 @@ async def probe(home, peer, desc, *, require_gap=False):
                 return
             viewer.request("rpc.cancel", {"id": watch_id})
             while True:
-                frame = await asyncio.to_thread(viewer.next_message, 20)
+                frame = await asyncio.to_thread(viewer.next_message)
                 if frame.get("id") == watch_id:
                     assert frame["result"]["state"] == "attached", frame
                     break
@@ -366,25 +366,23 @@ async def probe_reaction_watch(home, peer, desc):
             assert final["snapshot"]["reactions_supported"] is verified, final
             reaction_watch = viewer.request("gateway.session", {"profile_home": str(home), "session_id": sid, "action": "watch",
                                                                 "reaction_poll_seconds": REACTION_POLL_S})
-            frame = await asyncio.to_thread(viewer.next_message, 20)
+            frame = await asyncio.to_thread(viewer.next_message)
             assert frame["params"]["event"] == "snapshot", frame
             assert frame["params"]["data"]["snapshot"]["reactions_supported"] is verified, frame
             if verified:
                 reaction_row = final["snapshot"]["messages"][-1]["row_id"]
                 changed = await rpc(native, "message.react", session_id=sid, row_id=reaction_row, emoji="🎉", author="agent")
                 assert "result" in changed, changed
-                deadline, frames = time.monotonic() + 20, []
+                deadline, frames = time.monotonic() + STEP_CEILING, []
                 while True:
-                    try:
-                        frame = await asyncio.to_thread(viewer.next_message, max(0, deadline - time.monotonic()))
-                    except queue.Empty:
-                        raise AssertionError(f"no watch frame carried another viewer's reaction: {frames[-5:]}") from None
+                    frame = await asyncio.to_thread(viewer.next_message)
                     frames.append(frame)
                     data = frame.get("params", {}).get("data", {})
                     if frame.get("params", {}).get("event") == "snapshot" and any(r.get("reactions") == [{"author": "agent", "emoji": "🎉"}] for r in data["snapshot"]["messages"]):
                         break
+                    assert time.monotonic() < deadline, f"no watch frame carried another viewer's reaction: {frames[-5:]}"
             viewer.request("rpc.cancel", {"id": reaction_watch})
-            while (await asyncio.to_thread(viewer.next_message, 20)).get("id") != reaction_watch:
+            while (await asyncio.to_thread(viewer.next_message)).get("id") != reaction_watch:
                 pass
             if verified:
                 restored = await asyncio.to_thread(call, "snapshot")
@@ -403,7 +401,7 @@ async def probe_queued_controls(home, peer, desc):
             def call(action, **params):
                 return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": sid, "action": action, **params})
             await asyncio.to_thread(call, "submit", request_id="queue-running", text="BLOCK_STARTED")
-            assert await asyncio.to_thread(peer.blocked.wait, 25), "running turn did not reach provider"
+            assert await asyncio.to_thread(peer.blocked.wait, STEP_CEILING), "running turn did not reach provider"
             steer = await asyncio.to_thread(call, "submit", request_id="queue-steer", text="QUEUE_CORRECTION")
             edit = await asyncio.to_thread(call, "submit", request_id="queue-edit", text="NEVER_RUN_ORIGINAL")
             steered = await asyncio.to_thread(call, "steer_queued", admission_id=steer["receipt"]["admission_id"])
@@ -545,7 +543,7 @@ async def probe_handoff(home, peer, desc):
             assert read["handoff"]["state"] == "", read
             # A running turn with a queued one behind it: the owner refuses in its own transaction and writes no row.
             await asyncio.to_thread(call, "submit", request_id="handoff-running", text="BLOCK_STARTED")
-            assert await asyncio.to_thread(peer.blocked.wait, 25), "running turn did not reach provider"
+            assert await asyncio.to_thread(peer.blocked.wait, STEP_CEILING), "running turn did not reach provider"
             queued = await asyncio.to_thread(call, "submit", request_id="handoff-queued", text="HANDOFF_QUEUED")
             assert queued["receipt"]["status"] == "queued", queued
             busy = await asyncio.to_thread(call, "handoff_request", platform="telegram")
@@ -557,7 +555,7 @@ async def probe_handoff(home, peer, desc):
             requested = await asyncio.to_thread(call, "handoff_request", platform="telegram")
             assert (requested["handoff"]["outcome"], requested["handoff"]["home_name"]) == ("queued", "Phone"), requested
             assert requested["handoff"]["state"] in {"pending", "running", "failed"}, requested
-            settled = await polled(call, "handoff_state", lambda read: read["handoff"]["state"] not in {"pending", "running"}, 30)
+            settled = await polled(call, "handoff_state", lambda read: read["handoff"]["state"] not in {"pending", "running"})
             assert settled["handoff"]["state"] == "failed", settled
             assert settled["handoff"]["platform"] == "telegram" and "not active" in settled["handoff"]["error"], settled
             cancel = await asyncio.to_thread(call, "handoff_fail")
@@ -580,7 +578,7 @@ def start_bridge(home, path):
                          cwd=SIDECAR, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     lines = queue.Queue()
     threading.Thread(target=lambda: [*map(lines.put, helper.stdout), lines.put(None)], daemon=True).start()
-    assert lines.get(timeout=20) == "gateway session bridge listening\n", "the helper did not start"
+    assert lines.get(timeout=STEP_CEILING) == "gateway session bridge listening\n", "the helper did not start"
     return helper
 
 
@@ -613,13 +611,13 @@ async def probe_bridge(home, peer, desc):
         assert attached["state"] == "attached" and attached["snapshot"]["session_id"] == sid, attached
         first = await asyncio.to_thread(call, "submit", request_id="bridge-lost-ack", text="BLOCK_STARTED")
         assert first["state"] == "attached" and first["receipt"]["admission_id"], first
-        assert await asyncio.to_thread(peer.blocked.wait, 25), "the bridged turn did not reach the provider"
+        assert await asyncio.to_thread(peer.blocked.wait, STEP_CEILING), "the bridged turn did not reach the provider"
         running = await asyncio.to_thread(call, "snapshot")
         stale = await asyncio.to_thread(call, "interrupt", execution_generation=running["snapshot"]["execution_generation"] - 1)
         assert (stale["state"], stale["reason"]) == ("refused", "stale_generation"), stale
         # Helper shutdown detaches; it removes its own socket and never stops the owner's turn.
         helper.terminate()
-        assert helper.wait(10) == 0
+        assert helper.wait(STEP_CEILING) == 0
         assert not os.path.lexists(path)
         gone = await asyncio.to_thread(call, "snapshot")
         assert (gone["state"], gone["reason"]) == ("unavailable", "bridge_socket_missing"), gone
@@ -642,7 +640,7 @@ async def probe_bridge(home, peer, desc):
         sidecar.close()
         if helper is not None and helper.poll() is None:
             helper.terminate()
-            helper.wait(10)
+            helper.wait(STEP_CEILING)
 
 
 async def probe_transcript(home, peer, desc):
@@ -716,11 +714,11 @@ async def probe_frame_limit(home, peer, desc):
         shown = [row.get("text", row.get("content")) or "" for row in opened["snapshot"]["messages"]]
         assert shown and shown[-1].startswith("FRAME_LIMIT_8 "), [text[:20] for text in shown]
         watch = viewer.request("gateway.session", {"profile_home": str(home), "session_id": sid, "action": "watch"})
-        frame = await asyncio.to_thread(viewer.next_message, 20)
+        frame = await asyncio.to_thread(viewer.next_message)
         assert frame["params"]["event"] == "snapshot", frame
         assert frame["params"]["data"]["snapshot"]["messages"], frame["params"]["data"]["snapshot"].keys()
         viewer.request("rpc.cancel", {"id": watch})
-        while (await asyncio.to_thread(viewer.next_message, 20)).get("id") != watch:
+        while (await asyncio.to_thread(viewer.next_message)).get("id") != watch:
             pass
         sent = await asyncio.to_thread(call, "submit", request_id="frame-limit-send", text="FRAME_LIMIT_SEND")
         assert sent["state"] == "attached" and sent["receipt"]["admission_id"], sent
@@ -757,20 +755,20 @@ async def probe_model(home, peer, desc):
             def call(action, **params):
                 return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": sid, "action": action, **params})
             await asyncio.to_thread(call, "submit", request_id="model-turn", text="BLOCK_STARTED")
-            assert await asyncio.to_thread(peer.blocked.wait, 25)
+            assert await asyncio.to_thread(peer.blocked.wait, STEP_CEILING)
             running = (await asyncio.to_thread(call, "snapshot"))["snapshot"]
             picked = await asyncio.to_thread(call, "mutate", request_id="native-model-pick",
                 expected_revision=running["revision"], execution_generation=running["execution_generation"],
                 operation="model", payload={"model": "owner-fixture-picked", "provider": "custom"})
             assert picked["receipt"]["status"] == "deferred", picked
             model_watch = viewer.request("gateway.session", {"profile_home": str(home), "session_id": sid, "action": "watch"})
-            frame = await asyncio.to_thread(viewer.next_message, 20)
+            frame = await asyncio.to_thread(viewer.next_message)
             assert frame["params"]["event"] == "snapshot", frame
             peer.release.set()
             picked_model = False
             cache_cold = False
             while not (picked_model and cache_cold):
-                frame = await asyncio.to_thread(viewer.next_message, 20)
+                frame = await asyncio.to_thread(viewer.next_message)
                 assert frame.get("id") != model_watch, f"the watch ended before the pick landed: {frame}"
                 data = frame.get("params", {}).get("data", {})
                 if data.get("type") == "session.updated" and data.get("payload", {}).get("operation") == "model":
@@ -781,7 +779,7 @@ async def probe_model(home, peer, desc):
                 if data.get("type") == "session.usage" and data.get("payload") == {"prompt_cache_warm_until": 0}:
                     cache_cold = True
             viewer.request("rpc.cancel", {"id": model_watch})
-            while (await asyncio.to_thread(viewer.next_message, 20)).get("id") != model_watch:
+            while (await asyncio.to_thread(viewer.next_message)).get("id") != model_watch:
                 pass
     finally:
         peer.release.set()
@@ -816,7 +814,7 @@ class ReasoningChat:
         return self.current()["info"].get("reasoning_effort")
 
     async def settles_on(self, expected):
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + STEP_CEILING
         while (found := await asyncio.to_thread(self.level)) != expected:
             assert time.monotonic() < deadline, (expected, found)
             await asyncio.sleep(POLL_SECONDS)
@@ -852,7 +850,7 @@ async def probe_reasoning(home, peer, desc, sidecar):
         assert await asyncio.to_thread(level) == "high"
 
         await asyncio.to_thread(call, "submit", request_id="reasoning-turn", text="BLOCK_STARTED")
-        assert await asyncio.to_thread(peer.blocked.wait, 25)
+        assert await asyncio.to_thread(peer.blocked.wait, STEP_CEILING)
         deferred = await asyncio.to_thread(mutate, "reasoning-busy", "reasoning", {"effort": "minimal"})
         assert deferred["receipt"]["status"] == "deferred" and deferred["receipt"]["effort"] == "minimal", deferred
         assert deferred["snapshot"]["info"]["reasoning_effort"] == "high", deferred
@@ -881,7 +879,7 @@ async def probe_reasoning_restart(home, desc, proc, sidecar, restart):
     picked = await asyncio.to_thread(chat.mutate, "reasoning-set", "reasoning", {"effort": "high"})
     assert picked["state"] == "attached" and picked["snapshot"]["info"]["reasoning_effort"] == "high", picked
     proc.kill()
-    proc.wait(timeout=10)
+    proc.wait(timeout=STEP_CEILING)
     with restart(proc):
         chat.profile_level("low")
         assert await asyncio.to_thread(chat.level) == "high"
@@ -926,7 +924,7 @@ try {
 }
 ''')
         result = await asyncio.to_thread(subprocess.run, ['node', str(script)], env=os.environ.copy(),
-                                         capture_output=True, text=True, timeout=60)
+                                         capture_output=True, text=True, timeout=STEP_CEILING)
         assert result.returncode == 0, result.stdout + result.stderr
         response = json.loads(result.stdout.splitlines()[-1])
         voice = await rpc(native, 'config.get', session_id=sid, key='voice')
@@ -950,7 +948,7 @@ async def probe_control(home, peer, desc, kind, instruction=None):
             sid = created["result"]["session_id"]
             submitted = await rpc(native, "prompt.submit", session_id=sid, submission_id="control-input", text="Run fixture control")
             assert "result" in submitted, submitted
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + STEP_CEILING
             while True:
                 pending = await rpc(native, "session.resume", session_id=sid)
                 if pending["result"]["prompts"]:
@@ -1005,7 +1003,7 @@ async def probe_session_open(home, peer, desc, sidecar, viewer):
         mark = time.time()
         async with websocket(home, desc) as native:
             assert "result" in await rpc(native, "session.resume", session_id=sid)
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + STEP_CEILING
         while not delivered(mark):
             assert time.monotonic() < deadline, log.read_text()
             await asyncio.sleep(POLL_SECONDS)
@@ -1014,7 +1012,7 @@ async def probe_session_open(home, peer, desc, sidecar, viewer):
     async with websocket(home, desc) as native:
         created = await rpc(native, "session.create", request_id="open-create", source="cli", toolsets=["terminal"])
         sid = created["result"]["session_id"]
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + STEP_CEILING
     while delivered(0) != ["create"]:
         assert time.monotonic() < deadline, log.read_text() if log.exists() else "no on_session_open delivery"
         await asyncio.sleep(POLL_SECONDS)
@@ -1030,7 +1028,7 @@ async def probe_session_open(home, peer, desc, sidecar, viewer):
     submitted = time.monotonic()
     assert (await asyncio.to_thread(call, "submit", request_id="open-turn", text="Run fixture control"))["state"] == "attached"
     while not any("Run fixture control" in json.dumps(request.get("messages")) for request in peer.requests):
-        assert time.monotonic() - submitted < 25, "the submitted turn did not reach the provider"
+        assert time.monotonic() - submitted < STEP_CEILING, "the submitted turn did not reach the provider"
         await asyncio.sleep(.05)
     reached = time.monotonic() - submitted
     # The owner logs each turn it released past its OPEN_TURN_WAIT_S hold on a pending open, and the consumer holds
@@ -1041,7 +1039,7 @@ async def probe_session_open(home, peer, desc, sidecar, viewer):
             if f"on_session_open for {sid} still running" in line]
     assert not held, f"the submitted turn waited on an open ({reached:.1f} s to reach the provider): {held}"
     while not (parked := await asyncio.to_thread(call, "snapshot"))["snapshot"]["prompts"]:
-        assert time.monotonic() - submitted < 30, parked
+        assert time.monotonic() - submitted < STEP_CEILING, parked
         await asyncio.sleep(POLL_SECONDS)
     log.with_suffix(".slow").unlink()
     opened = await barrier(polled)
@@ -1050,7 +1048,7 @@ async def probe_session_open(home, peer, desc, sidecar, viewer):
     # The watch is the viewer opening the chat; every control alongside it is not.
     watched = time.time()
     watch_id = viewer.request("gateway.session", {"profile_home": str(home), "session_id": sid, "action": "watch"})
-    frame = await asyncio.to_thread(viewer.next_message, 20)
+    frame = await asyncio.to_thread(viewer.next_message)
     assert frame["method"] == "stream" and frame["params"]["event"] == "snapshot", frame
     prompt = parked["snapshot"]["prompts"][0]
     told = await asyncio.to_thread(call, "steer", execution_generation=prompt["execution_generation"], text="OPEN_STEER")
@@ -1059,10 +1057,10 @@ async def probe_session_open(home, peer, desc, sidecar, viewer):
                                        execution_generation=prompt["execution_generation"], choice="deny")
     assert answered["state"] == "attached", answered
     while (final := await asyncio.to_thread(call, "snapshot"))["snapshot"]["pending"] or final["snapshot"]["running"]:
-        assert time.monotonic() - submitted < 60, final
+        assert time.monotonic() - submitted < STEP_CEILING, final
         await asyncio.sleep(POLL_SECONDS)
     viewer.request("rpc.cancel", {"id": watch_id})
-    while (await asyncio.to_thread(viewer.next_message, 20)).get("id") != watch_id:
+    while (await asyncio.to_thread(viewer.next_message)).get("id") != watch_id:
         pass
     opened = await barrier(watched)
     assert opened == ["resume", "resume"], f"only the watch and the barrier are opens: {opened}"
@@ -1078,14 +1076,14 @@ async def probe_batch(home, peer, desc):
             params = {"profile_home": str(home), "session_id": sid}
             # The Web viewer is attached before the owner asks, as the server's watch is while a turn runs.
             watch_id = viewer.request("gateway.session", {**params, "action": "watch"})
-            frame = await asyncio.to_thread(viewer.next_message, 20)
+            frame = await asyncio.to_thread(viewer.next_message)
             assert frame["method"] == "stream" and frame["params"]["event"] == "snapshot", frame
             admitted = await rpc(native, "prompt.submit", session_id=sid, submission_id="native-batch",
                                  text="Ask for a color and a size", clarify_batch=True)
             assert "result" in admitted, admitted
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(STEP_CEILING):
                 while True:
-                    frame = await asyncio.to_thread(viewer.next_message, 20)
+                    frame = await asyncio.to_thread(viewer.next_message)
                     assert frame.get("id") != watch_id, f"the watch ended before Web received the batch: {frame}"
                     if frame.get("method") == "stream" and frame["params"]["event"] == "clarify_batch":
                         batch = frame["params"]["data"]
@@ -1104,15 +1102,15 @@ async def probe_batch(home, peer, desc):
                 "request_id": batch["request_id"], "question_id": "q1", "answer": "large"})
             assert last["state"] == "attached" and last["lock"] == {"status": "ok", "remaining": []}, last
             # The owner withdraws the settled request from every viewer; the server clears its card on that event.
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(STEP_CEILING):
                 while True:
-                    frame = await asyncio.to_thread(viewer.next_message, 20)
+                    frame = await asyncio.to_thread(viewer.next_message)
                     event = frame.get("params", {}).get("data", {}) if frame.get("method") == "stream" else {}
                     if event.get("type") == "request.cancel":
                         assert event["payload"]["id"] == batch["request_id"], event
                         assert event["payload"]["reason"] == "resolved", event
                         break
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + STEP_CEILING
             while True:
                 final = await asyncio.to_thread(sidecar.result, "gateway.session", {**params, "action": "snapshot"})
                 if not final["snapshot"]["pending"]:
@@ -1141,14 +1139,14 @@ async def probe_connections(home, peer, desc):
             sid = created["result"]["session_id"]
             params = {"profile_home": str(home), "session_id": sid}
             watch_id = viewer.request("gateway.session", {**params, "action": "watch"})
-            frame = await asyncio.to_thread(viewer.next_message, 20)
+            frame = await asyncio.to_thread(viewer.next_message)
             assert frame["params"]["event"] == "snapshot" and frame["params"]["data"]["snapshot"]["pending_connection"] is None, frame
             assert "result" in await rpc(native, "prompt.submit", session_id=sid, submission_id="native-connection", text="Enable owned-mcp")
 
             async def event(kind):
-                async with asyncio.timeout(30):
+                async with asyncio.timeout(STEP_CEILING):
                     while True:
-                        frame = await asyncio.to_thread(viewer.next_message, 20)
+                        frame = await asyncio.to_thread(viewer.next_message)
                         assert frame.get("id") != watch_id, f"the watch ended before Web received {kind}: {frame}"
                         if frame.get("method") == "stream" and frame["params"]["event"] == "event" and frame["params"]["data"].get("type") == kind:
                             return frame["params"]["data"]
@@ -1192,7 +1190,7 @@ async def probe_connections(home, peer, desc):
             gone = await asyncio.to_thread(call, "connection_status", **fence)
             assert (gone["state"], gone["reason"]) == ("refused", "UNKNOWN_OPERATION"), gone
             assert (await asyncio.to_thread(call, "snapshot"))["snapshot"]["pending_connection"] is None
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(STEP_CEILING):
                 while (await asyncio.to_thread(call, "snapshot"))["snapshot"]["running"]:
                     await asyncio.sleep(POLL_SECONDS)
             # Reading it all started no second turn: the model saw the card's result once.
@@ -1215,8 +1213,8 @@ async def probe_restart(home, peer, env, sidecar, viewer):
     when_idle = (agent / "gateway/restart_when_idle.py").exists()
 
     async def until(read, done):
-        """The owner's record once ``done`` holds it, read again under the probe's shared 30 s ceiling."""
-        deadline = time.monotonic() + 30
+        """The owner's record once ``done`` holds it, read again under the suite's ceiling."""
+        deadline = time.monotonic() + STEP_CEILING
         while not done(value := await read()):
             assert time.monotonic() < deadline, value
             await asyncio.sleep(POLL_SECONDS)
@@ -1232,13 +1230,13 @@ async def probe_restart(home, peer, env, sidecar, viewer):
         params = {"profile_home": str(home), "session_id": sid}
         # Web's watch was opened before the wait, as the server's is while the turn runs.
         watch_id = viewer.request("gateway.session", {**params, "action": "watch"})
-        frame = await asyncio.to_thread(viewer.next_message, 20)
+        frame = await asyncio.to_thread(viewer.next_message)
         assert frame["method"] == "stream" and frame["params"]["event"] == "snapshot", frame
         # The initial snapshot precedes the replay RPC. Wait for its first event so this
         # probe restarts an established watch, not a socket still sending its startup reads.
         seen = []
         while True:
-            frame = await asyncio.to_thread(viewer.next_message, 20)
+            frame = await asyncio.to_thread(viewer.next_message)
             assert frame.get("id") != watch_id, frame
             if frame["params"]["event"] == "event":
                 seen.append(frame["params"]["data"].get("type"))
@@ -1276,10 +1274,7 @@ async def probe_restart(home, peer, env, sidecar, viewer):
             await until(lambda: asyncio.to_thread(discover_gateway_endpoint, home), lambda found: found.reason_code == "restart_wait")
             # The watch learns the transition itself, so the server can stop sending without another read.
             while True:
-                try:
-                    frame = await asyncio.to_thread(viewer.next_message, 10)
-                except queue.Empty:
-                    raise AssertionError(f"the open watch never reported the restart wait: {seen}") from None
+                frame = await asyncio.to_thread(viewer.next_message)
                 assert frame.get("id") != watch_id, frame
                 if frame["params"]["event"] == "restarting":
                     break
@@ -1299,10 +1294,10 @@ async def probe_restart(home, peer, env, sidecar, viewer):
         # its reply, an unknown outcome. The owner's record below says the answer landed once.
         assert answered["state"] == "attached" or (answered["state"], answered["reason"]) == ("unavailable", "owner_connection_lost"), answered
         # The restart waited only for that work: the owner now exits on its own.
-        await asyncio.to_thread(proc.wait, 60)
+        await asyncio.to_thread(proc.wait, STEP_CEILING)
         # The watch opened before the wait observed the settlement and the turn's end until the owner exited.
         events = []
-        while (frame := await asyncio.to_thread(viewer.next_message, 20)).get("id") != watch_id:
+        while (frame := await asyncio.to_thread(viewer.next_message)).get("id") != watch_id:
             events.append(frame["params"]["event"])
             seen.append(frame["params"]["data"].get("type"))
         assert seen.count("approval.settled") == 1, seen
@@ -1354,7 +1349,7 @@ async def probe_profiles(home, peer, desc, proc, sidecar, restart):
             "profile_home": str(target), "session_id": sid, "action": action, **extra})
 
     async def settled(target, sid):
-        deadline = time.monotonic() + 40
+        deadline = time.monotonic() + STEP_CEILING
         while True:
             result = await call(target, sid, "snapshot")
             assert result["state"] == "attached", result
@@ -1368,7 +1363,7 @@ async def probe_profiles(home, peer, desc, proc, sidecar, restart):
         from hermes_state import SessionDB
 
         proc.kill()
-        proc.wait(timeout=10)
+        proc.wait(timeout=STEP_CEILING)
         # Only profiles needs a live primary turn. Give the successor a real
         # primary row to keep out of alpha's transcript without running it.
         with closing(SessionDB(home / "state.db")) as store:
@@ -1402,7 +1397,7 @@ async def probe_profiles(home, peer, desc, proc, sidecar, restart):
             root_id = created["result"]["session_id"]
             if not restart:
                 await rpc(root_view, "prompt.submit", session_id=root_id, submission_id="same-input", text="BLOCK_STARTED")
-                assert await asyncio.to_thread(peer.blocked.wait, 25), "primary LOCAL adapter did not run"
+                assert await asyncio.to_thread(peer.blocked.wait, STEP_CEILING), "primary LOCAL adapter did not run"
             created_alpha = await rpc(alpha_view, "session.create", request_id="same-request", source="tui", model="alpha-model", toolsets=[])
             alpha_id = created_alpha["result"]["session_id"]
             if not verified:
@@ -1468,7 +1463,7 @@ async def probe_dedicated(home, peer, desc, alpha, alpha_desc):
                 sid = created["result"]["session_id"]
                 ids[name] = sid
                 await rpc(viewer, "prompt.submit", session_id=sid, submission_id="same-input", text=name.upper() + "_HOME")
-                deadline = time.monotonic() + 30
+                deadline = time.monotonic() + STEP_CEILING
                 while True:
                     result = await asyncio.to_thread(sidecar.result, "gateway.session", {"profile_home": str(target), "session_id": sid, "action": "snapshot"})
                     assert result["state"] == "attached", result
@@ -1504,7 +1499,7 @@ async def probe_secure(home):
         for name in ("sudo", "secret"):
             await ws.send(json.dumps({"jsonrpc": "2.0", "id": "srq-" + name, "method": name,
                                       "params": {"session_id": "fixture", "command": "owned-fixture"}}))
-            async with asyncio.timeout(2):
+            async with asyncio.timeout(STEP_CEILING):
                 response = json.loads(await ws.recv())
             assert response == {"jsonrpc": "2.0", "id": "srq-" + name, "result": {"value": ""}}, response
         answered.set()
@@ -1513,7 +1508,7 @@ async def probe_secure(home):
         async with serve(requests, "127.0.0.1", 0, subprotocols=["hermes-gateway-v1"]) as server:
             endpoint = SimpleNamespace(api_origin=f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}")
             async with _connect(home, endpoint) as (_, events):
-                await asyncio.wait_for(answered.wait(), 3)
+                await asyncio.wait_for(answered.wait(), STEP_CEILING)
                 assert events.empty(), "secure prompts reached the Web observation queue"
         seen = []
         async def incompatible(ws):
@@ -1571,11 +1566,11 @@ def probe_recovery(home, peer, env):
                 created = await rpc(native, "session.create", request_id=name, source="cli", toolsets=[])
                 ids[name] = created["result"]["session_id"]
             await rpc(native, "prompt.submit", session_id=ids["unknown"], submission_id="started", text="BLOCK_STARTED")
-            assert await asyncio.to_thread(peer.blocked.wait, 25)
+            assert await asyncio.to_thread(peer.blocked.wait, STEP_CEILING)
             await rpc(native, "prompt.submit", session_id=ids["unknown"], submission_id="follower", text="AFTER_UNKNOWN")
             await native.send(json.dumps({"jsonrpc": "2.0", "id": "safe", "method": "prompt.submit", "params": {
                 "session_id": ids["safe"], "submission_id": "queued", "text": "RECOVER_QUEUED"}}))
-            deadline = time.monotonic() + 20
+            deadline = time.monotonic() + STEP_CEILING
             while True:
                 with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
                     row = db.execute("SELECT status FROM session_admissions WHERE request_id='queued'").fetchone()
@@ -1584,12 +1579,12 @@ def probe_recovery(home, peer, env):
                 assert time.monotonic() < deadline
                 await asyncio.sleep(.03)
             proc.kill()
-            await asyncio.to_thread(proc.wait, 10)
+            await asyncio.to_thread(proc.wait, STEP_CEILING)
 
     async def recovered(sidecar):
         def call(name, action="snapshot", **params):
             return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": ids[name], "action": action, **params})
-        deadline = time.monotonic() + 40
+        deadline = time.monotonic() + STEP_CEILING
         while True:
             safe = await asyncio.to_thread(call, "safe")
             if safe["state"] == "attached" and not safe["snapshot"]["pending"]:
@@ -1668,19 +1663,19 @@ async def probe_detail(home, peer, desc):
             prebuild = await asyncio.to_thread(viewer.result, 'gateway.session', context_params)
             assert prebuild['context_detail']['reason'] == 'not_built', prebuild
             watch = viewer.request('gateway.session', {'profile_home': str(home), 'session_id': sid, 'action': 'watch', 'show_reasoning': True})
-            first = await asyncio.to_thread(viewer.next_message, 20)
+            first = await asyncio.to_thread(viewer.next_message)
             assert first['params']['event'] == 'snapshot', first
             # Retained events precede the live turn. Finish that phase before submitting new work.
-            while (frame := await asyncio.to_thread(viewer.next_message, 20))['params']['event'] != 'replay_complete':
+            while (frame := await asyncio.to_thread(viewer.next_message))['params']['event'] != 'replay_complete':
                 assert frame.get('method') == 'stream', frame
             submitted = await rpc(native, 'prompt.submit', session_id=sid, submission_id='detail-input', text='NATIVE_DETAIL')
             assert 'result' in submitted, submitted
             events = []
             ran = False
             followup_complete = False
-            async with asyncio.timeout(75):
+            async with asyncio.timeout(STEP_CEILING):
                 while True:
-                    frame = await asyncio.to_thread(viewer.next_message, 20)
+                    frame = await asyncio.to_thread(viewer.next_message)
                     assert frame.get('method') == 'stream', frame
                     event = frame['params'].get('data', {})
                     if frame['params']['event'] != 'event':
@@ -1700,7 +1695,7 @@ async def probe_detail(home, peer, desc):
             assert 'session.usage' in kinds and 'message.complete' in kinds, kinds
             requests_before = len(peer.requests)
             # Background subagent events may follow the parent's idle event; inspect one stable owner snapshot.
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + STEP_CEILING
             while True:
                 inspected = await asyncio.to_thread(viewer.result, 'gateway.session', context_params)
                 context = inspected['context_detail']

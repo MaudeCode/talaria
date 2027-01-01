@@ -74,6 +74,6 @@ def test_real_agent_sends_no_old_endpoint_credential_to_a_new_route(tmp_path):
     ''')
     env = isolated_env(tmp_path / 'launch')
     env['PYTHONPATH'] = f'{SIDECAR_ROOT}:{AGENT_DIR}'
-    run = run_agent(['-c', script, str(tmp_path / 'profile'), str(FIXTURE)], env=env, capture_output=True, text=True, timeout=60)
+    run = run_agent(['-c', script, str(tmp_path / 'profile'), str(FIXTURE)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
     assert json.loads(run.stdout.splitlines()[-1])['requests'] == 3

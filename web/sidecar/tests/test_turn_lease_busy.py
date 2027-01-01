@@ -8,12 +8,11 @@ from __future__ import annotations
 import json
 import queue
 import sqlite3
-import time
-from contextlib import closing
+from contextlib import closing, suppress
 
 import pytest
 
-from conftest import FakeModel, SidecarProcess, answer_completion, requires_agent, serve_model
+from conftest import FakeModel, SidecarProcess, answer_completion, requires_agent, serve_model, wait_for
 
 pytestmark = requires_agent
 
@@ -23,8 +22,7 @@ def _wedge(args, **kwargs):
     # A tool that ignores its interrupt: it returns only when the test releases it.
     flag = pathlib.Path(os.environ["HERMES_HOME"])
     (flag / "wedged").write_text("1")
-    deadline = time.monotonic() + 120
-    while not (flag / "release").exists() and time.monotonic() < deadline:
+    while not (flag / "release").exists():
         time.sleep(0.05)
     return "{}"
 
@@ -73,20 +71,16 @@ class _Mux:
         self.proc = proc
         self.replies: dict[int, dict] = {}
 
-    def wait(self, request_id: int, timeout: float) -> dict | None:
-        deadline = time.monotonic() + timeout
+    def read(self, **silence) -> None:
+        message = self.proc.next_message(**silence)
+        if message is None:
+            raise RuntimeError(f"sidecar exited: {self.proc.stderr_lines[-10:]}")
+        if "id" in message and message.get("method") is None:
+            self.replies[message["id"]] = message
+
+    def wait(self, request_id: int) -> dict:
         while request_id not in self.replies:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return None
-            try:
-                message = self.proc.next_message(timeout=remaining)
-            except queue.Empty:
-                return None
-            if message is None:
-                raise RuntimeError(f"sidecar exited: {self.proc.stderr_lines[-10:]}")
-            if "id" in message and message.get("method") is None:
-                self.replies[message["id"]] = message
+            self.read()
         return self.replies[request_id]
 
 
@@ -100,12 +94,16 @@ def _wedged_session(home):
     proc = SidecarProcess(home)
     mux = _Mux(proc)
     # Warm the session so its state.db row exists: every supported release leases a turn on an existing row.
-    warm = mux.wait(proc.request("chat.start", _turn(home, "st-warm", "hello", [])), 120)
-    assert (warm or {}).get("result", {}).get("status") == "completed", (warm, proc.stderr_lines[-20:])
+    warm = mux.wait(proc.request("chat.start", _turn(home, "st-warm", "hello", [])))
+    assert warm.get("result", {}).get("status") == "completed", (warm, proc.stderr_lines[-20:])
     stuck = proc.request("chat.start", _turn(home, "st-stuck", "stuck", ["wedge"]))
-    deadline = time.monotonic() + 60
-    while not (home / "wedged").exists():
-        assert time.monotonic() < deadline and mux.wait(stuck, 0.1) is None, (mux.replies.get(stuck), proc.stderr_lines[-20:])
+
+    def wedged() -> bool:
+        with suppress(queue.Empty):
+            mux.read(timeout=0)
+        assert stuck not in mux.replies, (mux.replies[stuck], proc.stderr_lines[-20:])
+        return (home / "wedged").exists()
+    wait_for(wedged)
     with closing(sqlite3.connect(home / "state.db")) as db:
         assert db.execute("SELECT COUNT(*) FROM session_turn_leases").fetchone()[0] == 1
     return proc, mux, stuck
@@ -119,14 +117,13 @@ def _rows(home) -> list[tuple[str, str]]:
 def test_a_turn_right_after_stopping_a_stuck_turn_waits_only_until_the_agent_abandons_it(home) -> None:
     proc, mux, stuck = _wedged_session(home)
     try:
-        assert mux.wait(proc.request("chat.interrupt", {"stream_id": "st-stuck"}), 10)["result"]["ok"] is True
+        assert mux.wait(proc.request("chat.interrupt", {"stream_id": "st-stuck"}))["result"]["ok"] is True
         # Sent at once, like the server after a Stop: the wedge ignores the interrupt, so this is a busy-session turn
         # whose fresh agent waits on the stopped turn's lease until the Agent abandons the wedged tool and lets it go.
-        reply = mux.wait(proc.request("chat.start", _turn(home, "st-next", "next", [])), 30)
-        assert reply is not None, "the turn after a stopped stuck turn hung on its lease"
+        reply = mux.wait(proc.request("chat.start", _turn(home, "st-next", "next", [])))
         assert reply.get("result", {}).get("status") == "completed", reply
         assert reply["result"]["final_response"] == "pong"
-        assert mux.wait(stuck, 1)["result"]["status"] == "cancelled"
+        assert mux.wait(stuck)["result"]["status"] == "cancelled"
         assert _rows(home)[-2:] == [("user", "next"), ("assistant", "pong")]
     finally:
         (home / "release").write_text("1")
@@ -136,12 +133,11 @@ def test_a_turn_right_after_stopping_a_stuck_turn_waits_only_until_the_agent_aba
 def test_a_turn_while_the_previous_turn_is_still_running_is_refused_as_busy(home) -> None:
     proc, mux, stuck = _wedged_session(home)
     try:
-        reply = mux.wait(proc.request("chat.start", _turn(home, "st-next", "next", [])), 30)
-        assert reply is not None, "the turn beside a running turn hung on its lease"
+        reply = mux.wait(proc.request("chat.start", _turn(home, "st-next", "next", [])))
         assert reply.get("error", {}).get("data", {}).get("condition") == "session_busy", reply
         # The running turn keeps its lease and finishes normally.
         (home / "release").write_text("1")
-        assert mux.wait(stuck, 30)["result"]["status"] == "completed"
+        assert mux.wait(stuck)["result"]["status"] == "completed"
     finally:
         (home / "release").write_text("1")
         proc.close()

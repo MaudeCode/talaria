@@ -12,7 +12,7 @@ from conftest import AGENT_DIR, isolated_env, load_schema, requires_agent, run_a
 def test_native_catalog_install(tmp_path: Path):
     offline = share_pm_store(tmp_path)
     result = run_agent([str(Path(__file__).with_name('probe_plugin_catalog.py')), str(AGENT_DIR)],
-                       env=isolated_env(tmp_path, **offline), capture_output=True, text=True, timeout=120)
+                       env=isolated_env(tmp_path, **offline), capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     payload = next((line.removeprefix('TYPED_CATALOG=') for line in result.stdout.splitlines() if line.startswith('TYPED_CATALOG=')), None)
     assert payload is not None, 'Native probe did not publish typed evidence'

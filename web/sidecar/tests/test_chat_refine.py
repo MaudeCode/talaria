@@ -20,7 +20,7 @@ def test_refine_reviews_the_conversation_on_the_session_agent_in_its_profile(tmp
     alpha.mkdir(parents=True)
     (alpha / ".env").write_text("ALPHA_ONLY=alpha\n")
     probe = Path(__file__).with_name("refine_probe.py")
-    run = run_agent([str(probe), str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent([str(probe), str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     profile = {"home": str(alpha), "secret": "alpha"}

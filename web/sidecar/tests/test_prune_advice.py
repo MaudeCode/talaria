@@ -17,7 +17,7 @@ COMMANDS = "/autoprune on to enable, /autoprune off to keep everything (never as
 
 def _seed(home: pathlib.Path) -> None:
     code = "import sys, pathlib; from hermes_state import SessionDB; db = SessionDB(db_path=pathlib.Path(sys.argv[1]) / 'state.db'); db.create_session('cli-1', source='cli'); db.close()"
-    run_agent(["-c", code, str(home)], env=isolated_env(home, PYTHONPATH=str(AGENT_DIR)), check=True, timeout=60)
+    run_agent(["-c", code, str(home)], env=isolated_env(home, PYTHONPATH=str(AGENT_DIR)), check=True)
 
 
 def _advice(proc: SidecarProcess, home: pathlib.Path):

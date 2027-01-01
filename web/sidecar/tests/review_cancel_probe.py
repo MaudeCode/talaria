@@ -71,11 +71,12 @@ def reviews_left(parent) -> list:
 
 
 def quiesce() -> None:
-    """Wait, under one ceiling, for every release and review cancel the sidecar has running (its ``_RELEASES`` record).
+    """Wait for every release and review cancel the sidecar has running (its ``_RELEASES`` record).
     A cancel ends only after its fork acknowledged the interrupt, so its interrupts and slot claim have landed."""
     with chat._RELEASES_LOCK:
         threads = [thread for thread in chat._RELEASES if isinstance(thread, threading.Thread)]
-    chat._join(threads, time.monotonic() + 10)
+    for thread in threads:
+        thread.join()
 
 
 def admitted(acknowledge: bool = True):
@@ -87,9 +88,8 @@ def admitted(acknowledge: bool = True):
 
 
 def settled(review) -> list:
-    """The fork's interrupts once the Agent's off-thread interrupt had time to land."""
-    deadline = time.monotonic() + 3
-    while not review.interrupts and time.monotonic() < deadline:
+    """The fork's interrupts once the Agent's off-thread interrupt landed, or its threads ended without one."""
+    while not review.interrupts and any(t.name in ("chat-review-cancel", "bg-review-cancel") for t in threading.enumerate()):
         time.sleep(0.02)
     return review.interrupts
 
