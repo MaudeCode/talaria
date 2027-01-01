@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A Hermes Agent update no longer fails when a busy server takes more than 10 seconds to list its running processes.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}

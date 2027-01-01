@@ -26,6 +26,18 @@ def test_snapshot_excludes_an_unreaped_dead_child_with_a_readable_birth(supervis
     assert set(result) == {'41001', '41002'}
 
 
+def test_a_busy_host_lists_its_processes_slowly_and_custody_still_reads_them(monkeypatch):
+    from talaria_sidecar import agent_services as services
+
+    def slow(argv, timeout, **kwargs):
+        if timeout < 30:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return subprocess.CompletedProcess(argv, 0, '41002 41001\n', '')
+
+    monkeypatch.setattr(subprocess, 'run', slow)
+    assert services._process_table() == {41002: 41001}
+
+
 @pytest.mark.parametrize('boundary', ['inventory', 'birth-1', 'after-birth-1', 'inventory-2', 'birth-2', 'after-birth-2', 'inventory-3'])
 @pytest.mark.parametrize('children', [1, 3])
 def test_snapshot_brackets_exits_at_each_read(supervised_inventory, monkeypatch, boundary, children):
