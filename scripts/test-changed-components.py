@@ -1512,6 +1512,7 @@ class AppPlanTests(unittest.TestCase):
     def plan(self, *options):
         result = subprocess.run([os.sys.executable, str(SCRIPT), *options, "--app-plan", "json"], cwd=self.root,
                                 env=self.env, text=True, capture_output=True, check=True)
+        self.assertIn("App test plan for ", result.stderr)  # The readable plan `test-ios --changed` prints.
         return json.loads(result.stdout)
 
     def committed(self):

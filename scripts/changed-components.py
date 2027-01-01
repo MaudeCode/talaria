@@ -714,8 +714,8 @@ def main():
                         help="Print a hash of every input of the pre-push hook's Web lint and typecheck.")
     parser.add_argument("--local", action="store_true",
                         help="Compare the working tree, untracked files included, with its merge-base with --base (default origin/main).")
-    parser.add_argument("--app-plan", nargs="?", const="outputs", choices=("outputs", "json", "text"),
-                        help="Also plan the App tests (TAL-2390): Actions outputs (default), the plan's JSON or a readable plan.")
+    parser.add_argument("--app-plan", nargs="?", const="outputs", choices=("outputs", "json"),
+                        help="Also plan the App tests (TAL-2390): Actions outputs (default) or the plan's JSON, with a readable plan on stderr.")
     parser.add_argument("--unlabelled-pr", action="store_true",
                         help="For a PR without hosted-tests, run edited hosted methods once when the full target was selected.")
     parser.add_argument("--browser-plan", action="store_true",
@@ -809,10 +809,8 @@ def main():
     if args.app_plan and app_plan is None:
         app_plan = app_test_plan.full_plan("Every suite runs: no diff, or one that could not be classified.")
     if args.app_plan == "json":
+        print(app_test_plan.describe(app_plan), file=sys.stderr)
         print(json.dumps(app_plan, indent=2))
-        return
-    if args.app_plan == "text":
-        print(app_test_plan.describe(app_plan))
         return
     if args.reuse and os.getenv("GITHUB_EVENT_NAME") == "push" and os.getenv("GITHUB_REF") == "refs/heads/main":
         lanes = app_plan["lanes"] if app_plan is not None else {}
