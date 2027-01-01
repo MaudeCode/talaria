@@ -17,6 +17,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 
 from conftest import AGENT_DIR, AGENT_PYTHON, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, owner_plugins, requires_agent
+from fixtures.peer_phases import setup_owner_env, warm_sidecar
 
 
 def assert_manual_run_booked(stored, before):
@@ -103,7 +104,7 @@ def owner(tmp_path):
                        TALARIA_TEST_TERMINAL_RELEASE=str(model.terminal_release),
                        TALARIA_TEST_CONVERSATION_RETURNED=str(model.conversation_returned))
     gateway_code = """
-import asyncio, json, os
+import asyncio, json, os, sys
 from pathlib import Path
 from gateway import session_cron
 from gateway.run import main
@@ -148,20 +149,34 @@ async def observe_cancel(authority, name, params, actor=None):
     return result
 
 session_cron.operation = observe_cancel
+if sys.argv[1:] == ['--successor']:
+    # Only imports overlap the previous owner; a closed pipe never starts one.
+    sys.argv.pop()
+    if sys.stdin.buffer.read(1) != b'1':
+        raise SystemExit('missing gateway handoff')
 main()
 """
     log_path = tmp_path / "gateway.log"
     with log_path.open("w") as log:
-        gateway = None
-        def start_gateway():
+        def launch(*args, **kwargs):
+            return subprocess.Popen([AGENT_PYTHON, "-c", gateway_code, *args], cwd=AGENT_DIR,
+                                    stdout=log, stderr=subprocess.STDOUT, **kwargs)
+        gateway = model.gateway = launch(env=env, stdin=subprocess.DEVNULL)
+        successor = sidecar = None
+        def import_successor():
+            """Import a replacement beside the live owner. It settles a lost turn and never infers, so skip its warm-up."""
+            nonlocal successor
+            successor = launch("--successor", env=setup_owner_env(env), stdin=subprocess.PIPE)
+        def restart_gateway():
             nonlocal gateway
-            gateway = subprocess.Popen([AGENT_PYTHON, "-c", gateway_code], cwd=AGENT_DIR, env=env,
-                                       stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
-            model.gateway = gateway
-        start_gateway()
-        model.restart_gateway = start_gateway
-        sidecar = None
+            assert successor and gateway.poll() is not None, "import the successor, then reap the previous gateway"
+            gateway = model.gateway = successor
+            gateway.stdin.write(b"1")
+            gateway.stdin.close()
+        model.import_successor, model.restart_gateway = import_successor, restart_gateway
         try:
+            sidecar = SidecarProcess(home, env={"OPENAI_API_KEY": "loopback-only", "OPENAI_BASE_URL": origin})
+            warmed = warm_sidecar(sidecar, tmp_path / "unserved")
             def ready():
                 assert gateway.poll() is None, log_path.read_text()[-4000:]
                 try:
@@ -169,8 +184,8 @@ main()
                 except (OSError, ValueError):
                     return False
             wait_for(ready, 120)
+            warmed()
             model.wait_ready = lambda: wait_for(ready, 120)
-            sidecar = SidecarProcess(home, env={"OPENAI_API_KEY": "loopback-only", "OPENAI_BASE_URL": origin})
             job = sidecar.result("cron.create", {"profile_home": str(home), "job": {
                 "schedule": "0 0 1 1 *", "prompt": "CRON_CANCEL_SENTINEL", "model": "cron-loopback-model",
                 "provider": "custom", "deliver": "local",
@@ -181,6 +196,10 @@ main()
             model.release.set()
             if sidecar:
                 sidecar.close()
+            if successor and successor is not gateway:  # The handoff never came.
+                successor.kill()
+                successor.wait(timeout=10)
+                successor.stdin.close()
             if gateway.poll() is None:
                 gateway.terminate()
                 try:
@@ -345,6 +364,7 @@ def test_lost_submitter_recovers_same_admission_without_another_run(owner, resta
 @requires_agent
 def test_owner_disconnect_and_restart_leave_unknown_guarded_without_resubmission(owner):
     home, model, sidecar, job = owner
+    model.import_successor()
     params = {"profile_home": str(home), "job_id": job["id"]}
     request = sidecar.request("cron.run", params)
     assert model.started.wait(60), sidecar.stderr_lines[-20:]
