@@ -24,9 +24,10 @@
         "TalariaKitTests/MarkdownMathFormattingBudgetTests",
         "TalariaKitTests/MarkdownMathLayoutCacheTests",
         "TalariaKitTests/MarkdownMathRendererTests",
+        "TalariaTests/ChatMarkdownInlineStackDepthTests/testRepeatedInlineMathParagraphRendersOnAPhoneStack",
         "TalariaTests/MarkdownMathRendererTests"
       ],
-      "review": "The formatter reaches the App through two consumers. MarkdownMathSegmenter calls mayContainMath and replacingInlineMath for every message and feeds MarkdownMathLayoutCache; the package renderer, formatting-budget and layout-cache tests drive both through the segmenter. DisplayMathView falls back to renderedText for LaTeX SwiftMath cannot parse. Inline math reaches the App as InlineMathReference images: ChatMessageLinkRegions draws a paragraph holding them through DisplayMathView's InlineMathParagraphText and TranscriptMediaContentView's inline image provider draws them in headings and table cells; the hosted MarkdownMathRendererTests render both."
+      "review": "The formatter reaches the App through two consumers. MarkdownMathSegmenter calls mayContainMath and replacingInlineMath for every message and feeds MarkdownMathLayoutCache; the package renderer, formatting-budget and layout-cache tests drive both through the segmenter. DisplayMathView falls back to renderedText for LaTeX SwiftMath cannot parse. Inline math reaches the App as InlineMathReference images: ChatMessageLinkRegions draws a paragraph holding them through DisplayMathView's InlineMathParagraphText and TranscriptMediaContentView's inline image provider draws them in headings and table cells; the hosted MarkdownMathRendererTests render both, and ChatMarkdownInlineStackDepthTests lays out a paragraph of them on a phone's stack."
     },
     {
       "name": "talk-mode",
@@ -457,12 +458,13 @@
         "app/TalariaKit/Sources/TalariaKit/Features/Chat/ChatStreamCoordinator.swift"
       ],
       "tests": [
+        "TalariaKitTests/ChatStreamCoordinatorTests",
         "TalariaKitTests/LiveActivityTests",
         "TalariaKitTests/SharedContractTests",
         "TalariaTests/LiveActivityTests",
         "TalariaTests/StreamHostedTests/testRunEndingOnScreenAcknowledgesItsCompletion"
       ],
-      "review": "How run activities are reconciled, seeded, registered with Relay and marked viewed. The two App managers and the launch path call it, as does ChatStreamCoordinator at a run's end. Both LiveActivityTests drive those, and a stream test proves that ChatView acknowledges a completion it showed."
+      "review": "How run activities are reconciled, seeded, registered with Relay and marked viewed. The two App managers and the launch path call it, as does ChatStreamCoordinator at a run's end (ChatStreamCoordinatorTests). Both LiveActivityTests drive those, and a stream test proves that ChatView acknowledges a completion it showed."
     },
     {
       "name": "new-chat-widgets",

@@ -6,8 +6,8 @@ it. Narrowing is structural for test code and reviewed for production code:
 
 - A changed line inside one test method selects that method in its class and every subclass. A changed helper, nested type
   or stored property of a test class selects the tests of the class and its subclasses that name it, through other members
-  too. setUp, an override, the class header and anything else XCTest or the runtime runs without a name select the whole
-  class and its subclasses. A change in test support selects every test that reaches the changed declaration by name,
+  too. setUp, an override, the class header, a stored property whose initial value runs code and anything else that runs
+  without a name select the whole class and its subclasses. A change in test support selects every test that reaches the changed declaration by name,
   transitively through other declarations. A declaration that runs without its name being written (init, body, overrides,
   members of a type with conformances) reaches every user of its type as well. Comment and whitespace lines change nothing.
 - Production code narrows only through a rule in app/ci/test-ownership.json: its files, every first-order consumer a
@@ -254,6 +254,14 @@ class Member:
     end: int
     refs: set
     decl: Decl | None = None
+    eager: bool = False  # Making any test's instance runs code for its initial value.
+
+
+def eager(kind, prefix, code):
+    """Whether this is a stored instance property whose initial value names anything: a literal runs no code."""
+    value = re.sub(r'"s*"', "", code.partition("=")[2])  # clean() leaves a string's characters as `s`.
+    return kind in ("let", "var") and not {"static", "class", "lazy"} & modifiers(prefix) and \
+        bool(set(IDENT.findall(value)) - {"true", "false", "nil"})
 
 
 def values(lines, numbers, skipped):
@@ -269,7 +277,9 @@ def values(lines, numbers, skipped):
             continue
         if depth <= 0 and (current is None or DECLARES.search(line)):
             value = TOP_LEVEL_VALUE.match(line)
-            current = Member(value and value.group(1), bool(value and PRIVATE & modifiers(line[:value.start(1)])), number, number, set())
+            prefix = line[:value.start(1)] if value else ""
+            kind = prefix.split()[-1] if value else None
+            current = Member(value and value.group(1), bool(PRIVATE & modifiers(prefix)), number, number, set())
             depth = 0
             found.append(current)
         for ch in line:
@@ -278,6 +288,7 @@ def values(lines, numbers, skipped):
                 current.name = None
         current.end = number
         current.refs.update(IDENT.findall(line))
+        current.eager = eager(kind, prefix, "\n".join(lines[current.start - 1:number]))
     return found
 
 
@@ -293,8 +304,9 @@ def members(decl, lines):
              Member(None, False, decl.end, decl.end, tokens(decl.end, decl.end))]
     for child in decl.children:  # XCTest or the runtime can run an override or an Objective-C member by itself.
         named = plain(child) and not {"override", "objc", "dynamic"} & child.modifiers
+        code = "\n".join(lines[child.start - 1:child.end]) if "=" in child.header else ""  # A computed property has no `=`.
         found.append(Member(child.name if named else None, bool(PRIVATE & child.modifiers), child.start, child.end,
-                            tokens(child.start, child.end), child))
+                            tokens(child.start, child.end), child, eager(child.kind, child.prefix, code)))
     inside = {number for child in decl.children for number in range(child.start, child.end + 1)}
     return found + values(lines, range(opened + 1, decl.end), inside)
 
@@ -503,7 +515,7 @@ class Universe:
     def member_reach(self, cls, member, path):
         """The tests a changed member of a test class reaches: those of the class and its subclasses that name it, through
         other members too. `path` is the file that alone can name a private member, or None. The whole class runs once a
-        member without a name is reached, and when nothing names the member."""
+        member without a name or an eager property is reached, and when nothing names the member."""
         lineage = self.lineage(cls)
         tops = [unit for unit in self.units if unit.parent is None and unit.name.split(".")[0] in lineage]
         for top in tops:
@@ -512,15 +524,17 @@ class Universe:
                 return self.every_test(cls)  # A witness runs without its name.
         remaining = [(top, each) for top in tops for each in self.parts_of(top, self.lines[top.path])]
         declared = any(each.name == member for _, each in remaining)
-        names, result, pending = {member: path}, set(), True
+        names, result, tested, pending = {member: path}, set(), set(), True
         while pending:
             pending, rest = False, []
             for top, each in remaining:
                 if not any(name in each.refs and only in (None, top.path) for name, only in names.items() if name != each.name):
                     rest.append((top, each))
                 elif each.decl is not None and self.is_test(each.decl):
-                    result |= self.method(top.name, each.name)
-                elif each.name is None:
+                    result |= self.method(top.name, each.decl.name)
+                    names[each.decl.name], pending = None, True  # Another test can call it.
+                    tested.add(each.decl.name)
+                elif each.name is None or each.eager:
                     return self.every_test(cls)
                 else:
                     only = top.path if each.hidden else None
@@ -530,11 +544,11 @@ class Universe:
         if not result and declared:
             return self.every_test(cls)
         for unit in self.units:  # Other code writes the class's name to reach a member.
-            if unit.refs & lineage and self.test_class_of(unit) not in lineage and \
-                    any(only in (None, unit.path) for only in names.values()):
+            if unit.refs & lineage and self.test_class_of(unit) not in lineage and any(
+                    only in (None, unit.path) and (name not in tested or name in unit.refs) for name, only in names.items()):
                 result |= self.method(unit.parent.name, unit.name) if self.is_test(unit) else \
                     self.reached({unit.name} if unit.is_type else runs_as(unit))
-        self.trail |= set(names) - {member}
+        self.trail |= set(names) - {member} - tested
         return result
 
     def class_reach(self, top, lines, touched):
@@ -544,8 +558,8 @@ class Universe:
             if not touched(each):
                 continue
             if each.decl is not None and self.is_test(each.decl):
-                result |= self.method(top.name, each.name)
-            elif each.name is None:
+                result |= self.method(top.name, each.decl.name) | self.reached({each.decl.name})
+            elif each.name is None or each.eager:
                 result |= self.every_test(top.name)
             else:
                 result |= self.once(self.member_reach, top.name, each.name, top.path if each.hidden else None)

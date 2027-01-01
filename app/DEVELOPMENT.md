@@ -215,8 +215,8 @@ empty, with the reasons:
 
 - A change inside one test method runs that method. A changed helper or stored
   property of a test class runs the tests that use it, in the class and its
-  subclasses. `setUp`, `tearDown`, overrides and the class header run the whole
-  class and its subclasses.
+  subclasses. `setUp`, `tearDown`, overrides, the class header and a stored
+  property whose initial value runs code select the whole class and its subclasses.
 - A change in test support runs every test that reaches the changed declaration,
   through other helpers too; the reasons name the helpers it went through.
 - Production code narrows through a reviewed rule in `ci/test-ownership.json`. A

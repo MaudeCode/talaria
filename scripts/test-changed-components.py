@@ -1636,6 +1636,24 @@ class GammaHostedTests: XCTestCase {
         8
     }
 
+    private let installed = GammaHostedTests.install()
+    private lazy var opened = GammaHostedTests.open()
+    private let closed: Int = {
+        GammaHostedTests.close()
+    }()
+
+    private static func install() -> Int {
+        9
+    }
+
+    private static func open() -> Int {
+        10
+    }
+
+    private static func close() -> Int {
+        11
+    }
+
     func testDraws() {
         XCTAssertEqual(render(), 14)
     }
@@ -1648,6 +1666,22 @@ class GammaHostedTests: XCTestCase {
         XCTAssertEqual(title, "gamma")
     }
 
+    func testOpens() {
+        XCTAssertEqual(opened + installed + closed, 30)
+    }
+
+    private func called() -> Int {
+        12
+    }
+
+    func testCalled() {
+        XCTAssertEqual(called(), 12)
+    }
+
+    func testCalls() {
+        testCalled()
+    }
+
     func testPlain() {}
 }
 """)
@@ -1655,7 +1689,19 @@ class GammaHostedTests: XCTestCase {
 
 final class DeltaHostedTests: GammaHostedTests {
     func testInheritedDraw() {
-        XCTAssertEqual(render(), 14)
+        XCTAssertEqual(render() + extra(), 27)
+    }
+
+    func testInheritedCall() {
+        testCalled()
+    }
+
+    override func testPlain() {
+        XCTAssertEqual(extra(), 13)
+    }
+
+    private func extra() -> Int {
+        13
     }
 }
 
@@ -1684,6 +1730,14 @@ final class EpsilonHostedTests: XCTestCase {
             ("a stored property behind both", "size = 3", "size = 1 + 2", sorted([*drawn, outside])),
             ("a property with a private setter", '"gamma"', '"gam" + "ma"', sorted([*both("testTitle"), outside])),
             ("a helper setUp uses", "        4\n", "        2 + 2\n", whole),
+            ("a helper that making any test's instance runs", "        9\n", "        4 + 5\n", whole),
+            ("a helper behind a closure that making any test's instance runs", "        11\n", "        5 + 6\n", whole),
+            ("a helper a lazy property runs", "        10\n", "        4 + 6\n", both("testOpens")),
+            ("a stored property whose initial value runs code", "GammaHostedTests.install()", "GammaHostedTests.install() + 0", whole),
+            ("a helper behind a test that other tests call", "        12\n", "        6 + 6\n",
+             sorted([*both("testCalled", "testCalls"), "DeltaHostedTests/testInheritedCall"])),
+            ("a helper an overridden test uses too", "        13\n", "        6 + 7\n",
+             ["DeltaHostedTests/testInheritedDraw", "DeltaHostedTests/testPlain"]),
             ("setUp itself", "state = reset()", "state = reset() + 0", whole),
             ("a helper nothing uses", "        7\n", "        3 + 4\n", whole),
             ("a line that declares two properties", "second = 2", "second = 1 + 1", whole),
@@ -1692,7 +1746,7 @@ final class EpsilonHostedTests: XCTestCase {
         for name, old, new, expected in cases:
             with self.subTest(name):
                 self.git("reset", "-q", "--hard", self.base)
-                self.edit(gamma, old, new)
+                self.edit(delta if "overridden" in name else gamma, old, new)
                 self.assertEqual(self.lanes(self.committed()), {
                     "TalariaKitTests": ("empty", []), "TalariaTests": ("explicit", [f"TalariaTests/{test}" for test in expected])})
 
@@ -1897,10 +1951,10 @@ final class OtherHostedTests: XCTestCase {
             ("a private type behind another", f"    func testServes() throws {{ _ = try Server() }}\n{plain}",
              f"private struct Server {{\n    init() throws {{ _ = try Recorded() }}\n}}\n\n"
              f"private struct Recorded {{\n    init() throws {{ _ = try {read} }}\n}}\n", ["ReaderHostedTests/testServes"]),
+            # Making any test's instance runs the helper.
             ("a private helper behind a stored property",
              f"    private static func load() -> Data? {{ try? {read} }}\n    private let session = load()\n"
-             f"    func testUses() {{ _ = session }}\n    func testLoads() {{ _ = Self.load() }}\n{plain}", "",
-             ["ReaderHostedTests/testLoads", "ReaderHostedTests/testUses"]),
+             f"    func testUses() {{ _ = session }}\n    func testLoads() {{ _ = Self.load() }}\n{plain}", "", ["ReaderHostedTests"]),
             ("a private helper behind a file-scope value",
              f"    func testUses() {{ _ = recorded }}\n    func testLoads() {{ _ = load() }}\n{plain}",
              f"private let recorded = load()\n\nprivate func load() -> Data? {{ try? {read} }}\n", ["ReaderHostedTests"]),
