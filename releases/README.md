@@ -69,9 +69,9 @@ dependency:
 
 | Workflow | Job | Native dependency |
 |---|---|---|
-| `app-tests.yml` | `app-build` | `app/ci/build-for-testing` once; in hosted mode, uploaded as the `app-test-build` artifact for the test job, then `swift test` for TalariaKit on the same runner |
-| `app-tests.yml` | `app-test` | `xcodebuild test-without-building` in the simulator: the hosted unit tests (TalariaTests) in four class shards (`app/ci/hosted-test-shard`) on manual runs and on pull requests labelled `hosted-tests`; the selected tests and a pull request's repeats otherwise |
-| `app-tests.yml` | `package-test` | `swift test` for TalariaKit (every native contract class and the decoding of Web's recorded responses) in build and contracts modes |
+| `app-tests.yml` | `app-build` | `app/ci/build-for-testing` once; in hosted mode, uploaded as the `app-test-build` artifact for the test jobs, then, for a full hosted lane, `swift test` for TalariaKit on the same runner |
+| `app-tests.yml` | `app-test` | `xcodebuild test-without-building` in the simulator: the hosted unit tests (TalariaTests) in up to four shards that `app/ci/hosted-test-shard` plans, in full on full runs and only the tests the diff reaches otherwise |
+| `app-tests.yml` | `package-test` | `swift test` for TalariaKit (every native contract class and the decoding of Web's recorded responses) in build and contracts modes, and beside a selective hosted lane |
 | `ci.yml` | `app-macos-tooling` | exercises the macOS `lockf`/`simctl` runner scripts with fakes |
 | `ios-release-build.yml` | `build` | `xcodebuild archive`, and signing, IPA export and verification through the shared `ios-signing` and `ios-publish` actions |
 | `release-set.yml` | `app-dry-build` | unsigned `xcodebuild archive` |
@@ -90,38 +90,41 @@ selected build, and then Relay, Web, the App and the manifest publish. To
 release a commit the full run tested, dispatch the release with that run's
 commit as `sha`.
 
-`app-tests.yml` splits TalariaTests by class into four simulator jobs that
-share the one build (`app/ci/hosted-test-shard`): three fixed, measured sets of
-the slowest classes and a last shard that runs every other class, so a new
-class always runs. Its `App hosted tests` job then requires each shard's list
-of the classes it ran to show every class exactly once. The split comes from
-the class times PR CI run 41980667369 measured (1289 s of tests), which the
-script records: SessionList with Transcript (267 s), Chat with Insights (300 s),
-Stream with SessionActions and RegularSplit (318 s) and every other class
-(404 s). `hosted_test_shard_test.py` fails when
-the recorded times leave a shard more than 90 s over the mean. Each shard job
-boots its simulator while the build runs, then prepares it in the background
-(`ci/background`) while it waits for and downloads the build. Booting and
-preparing took 3 to 8 minutes on hosted runners, mostly the notification
-service's restarts, so a shard job takes about 6 minutes of tests plus that.
-In hosted mode the build job runs the package tests after its upload, so the
-shards never wait on them, and the build job and the four shards fill the five
-macOS slots. A pull request without the `hosted-tests` label takes the build
-and the package tests, side by side, plus the selected hosted shards and its
-repeat jobs when its diff has them; the shard planner keeps the total within
-five (TAL-2402).
+`app-tests.yml` splits TalariaTests into simulator jobs that share the one build.
+`app/ci/hosted-test-shard` plans them for each run from the classes the tested
+checkout declares and the measured times in `app/ci/hosted-test-weights.json`
+(per class and method, with a fallback for new ones, and the job timeline). It
+puts the heaviest class first on the least loaded shard and takes the fewest
+shards predicted to finish within 10% of the fastest width, at most four. The
+last iPhone 17 shard of a full lane also runs every class the others do not, so
+a class the planner missed still runs. A lane with native iPhone Duo tests gives
+one of the four to the Duo shard. The `App hosted tests` job then requires every
+planned identifier to have run exactly once, in its own shard. When the suite
+changes, refresh the weights from green full runs; the file records its runs.
+
+Each shard job boots and prepares its simulator while the build runs. On a full
+hosted lane the build job runs the package tests after its upload, so the shards
+never wait on them, and the build job and four shards fill the five macOS slots.
+A selective hosted lane runs its package tests in their own job, and the planner
+leaves that job a slot (TAL-2402). Outside pull requests at most two shard jobs
+run at once, longest first (TAL-3641).
 
 Nothing re-runs a release by itself: the operator may re-run its failed jobs on
 the same commit, and a source fix is a new commit and a new dispatch. The
 publication jobs record their phases (npm publish and readback, GHCR copy,
-TestFlight transfer and processing) in the step summary. No macOS job restores a
-build or package cache: CI measured hosted-macOS cache restores slower than cold
-builds.
+TestFlight transfer and processing) in the step summary. CI's `app-build` job
+caches the App's Swift package checkouts (`app/DerivedData/SourcePackages`), keyed
+by both `Package.resolved` files, but not the rest of DerivedData, which a fresh
+checkout's mtimes would rebuild anyway. The package tests (`app-package-tests`)
+cache TalariaKit's SwiftPM checkouts and its build products, and set the sources'
+mtimes from their commits so those products are reused (TAL-3516). Release App
+builds restore no cache.
 
-The signed build imports the distribution certificate into a keychain the job
-creates under `$RUNNER_TEMP` with a random, masked password, searches it first,
-and deletes it in an `always()` step. Provisioning profiles come from
-`apple-actions/download-provisioning-profiles`.
+The signed build sets up signing with the shared `ios-signing` action
+(`MaudeCode/.github/actions/ios-signing`, pinned by commit). It imports the
+distribution certificate into the job's own keychain and installs a checked App
+Store profile for the App and each extension. Its post step removes the keychain,
+the profiles and the App Store Connect key whether the job passed or failed.
 
 CI's Web contract probe, on Linux, holds Web's responses to the committed
 `contracts/fixtures/live-responses.json`, which the App package tests decode, so
@@ -200,8 +203,10 @@ tail unless `/health` answers 200 within 60 seconds.
 
 `build.py COMPONENT --plan PLAN --output NEW_DIRECTORY` builds without publishing:
 an unsigned App archive with verified bundle versions, the Web contracts and
-server npm tarballs plus a multi-platform OCI archive, or checked Relay functions validated against an
-anonymous local backend. Use an output directory outside the source checkout.
+server npm tarballs plus a multi-platform OCI archive, or typechecked and stamped
+Relay functions. CI owns Relay's test suite and its validation against an anonymous
+local backend, so the Relay build runs neither (TAL-3437). Use an output directory
+outside the source checkout.
 Local execution writes `build-result.json`; Actions execution additionally writes
 a receipt tied to the actual run. An unsigned App archive is not an installable
 device-validation build.
@@ -367,15 +372,13 @@ release set exists. Before the first set, omit the predecessor. Preparation
 builds all three components, records a null `previousAppSource`, and generates
 notes from the root commit on the selected source's first-parent history.
 
-The cutover builds every changed component, then deploys Relay, publishes Web,
-the feedback bridge image and uploads the App at once, and publishes the manifest last. Nothing publishes
+The cutover builds every changed component, then deploys Relay, publishes Web and
+uploads the App at once, and publishes the manifest last. Nothing publishes
 before `build-gate` has every build. The ordering keeps only the
 constraints that hold (TAL-414):
 
 - Relay deploys before Web and the App publish: the new Web and App expect the
   new Relay, and the previous Relay serves them until the deployment succeeds.
-- The feedback bridge image publishes after the Relay deployment it ships with,
-  beside Web and the App; neither waits for it.
 - Web and the App publish at once; neither needs the other published.
   The TestFlight upload, whose processing to `VALID` is the longest publication,
   therefore starts right after the Relay deployment.
@@ -389,7 +392,7 @@ longer stop each other. Either can then be public without the manifest, and
 both work with the released peers. **Re-run failed jobs** on the same run
 retries the failed one, whose retry accepts the identical bytes already
 published, and then `publish-set`. The App-only recovery workflow still covers
-a failed App upload after Relay, the bridge image and Web succeeded.
+a failed App upload after Relay and Web succeeded.
 A `release-set.yml` dispatch with `dry_run=true` rehearses the same gates without
 publication credentials when a change to the release tooling needs it.
 Unchanged components skip their build/publication jobs. Required

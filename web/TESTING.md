@@ -9,7 +9,7 @@ provider, or the network. Run commands from `web/` unless noted.
 |---|---|---|
 | Contracts | `npm run typecheck -w packages/contracts && npm run lint -w packages/contracts && npm test -w packages/contracts` | schema tests, sidecar fixtures, OpenAPI snapshot, monorepo `contracts/fixtures` (publisher snapshot signing, activity scenes) |
 | OpenAPI | `npm run openapi && git diff --exit-code -- ../contracts/web-api.openapi.json ../contracts/whats-new.schema.json` | the committed documents are the app↔web artifacts; the What's New schema also feeds the release-note generator |
-| Server | `npm run typecheck -w packages/server && npm run lint -w packages/server && npm test -w packages/server` | Vitest with the fake sidecar; ~330 tests |
+| Server | `npm run typecheck -w packages/server && npm run lint -w packages/server && npm test -w packages/server` | Vitest with the fake sidecar, in four projects: `state-db-latency`, `built-frontend`, and `server-shared` and `server-isolated`, which split the other files by whether they mock modules |
 | Sidecar | `sidecar/scripts/test.sh` | pytest against `TALARIA_WEB_AGENT_DIR`, else the active pinned Agent release, cached and reused as described below; never `~/.hermes` |
 | Frontend | `cd packages/frontend && npm run i18n:gate && npm run typecheck && npm run lint && npm test && npm run build:fast` | Vitest + in-memory contract server; the build must reproduce `static/dist` |
 | Browser | `../scripts/check-web-browser` (root) or `npm run e2e -w packages/frontend` | Playwright desktop + mobile against the built Node server; uses `sidecar/scripts/replay_sidecar.py` unless `TALARIA_WEB_AGENT_DIR` is set |
@@ -283,7 +283,7 @@ inputs (`raw-control`), and, in `src/features/settings`, page-local `<h2>`–`<h
 `<FieldRow` outside `SettingsRows.tsx` and `SettingsGroup.tsx` (`settings-row`). TAL-2131 adds `text-success` outside
 `StatusDot` and meters (`success-text`), and, under `features/settings`, `profiles`, `workspaces`, `logs` and
 `connectors`, any `Badge` or `rounded-full` element with a border (`pill`) and any `<Button` outside a `<DialogFooter>`
-(`word-button`). `scripts/ui-rules-baseline.json` holds today's count per rule
+(`word-button`). `packages/frontend/scripts/ui-rules-baseline.json` holds today's count per rule
 and file. A count above it fails with each `file:line`; a count below it fails until
 `node ../../../scripts/check-ui-rules.mjs --config scripts/ui-rules.json --update` lowers the baseline, which never raises a count. The only way to allow a
 new instance is a hand-written entry in the baseline's `exceptions` array,

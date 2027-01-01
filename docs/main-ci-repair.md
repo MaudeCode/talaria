@@ -70,8 +70,19 @@ ticket's key, in your closing report. Repair every other failure.
    Playwright's `--repeat-each 20`, otherwise at most 20 runs in a loop that
    stops at the first failure. Keep the first failure's log and result bundle.
    If the isolated test passes, replay the smallest group that reproduces it:
-   its class or spec file, then its shard (`app/scripts/test-ios --shard`) in
-   the observed order, then the simulator or runner environment the log shows.
+   its class or spec file (`app/scripts/test-ios TalariaTests/<Class>`), then
+   its shard, then the simulator or runner environment the log shows. For a Web
+   browser shard, run the report's `scripts/check-web-browser --shard=<n>/<m>`.
+   For an App shard, download its `app-test-results-<n>` artifact, list the
+   tests it ran and pass them all to the report's `app/scripts/test-ios`
+   command, keeping any environment variable the report sets (the native Duo
+   shard needs one):
+
+   ```sh
+   xcrun xcresulttool get test-results tests --path TestResults.xcresult --compact > results.json
+   app/ci/hosted-test-shard cases results.json | sort -u
+   ```
+
    When all of those pass locally, go on: a timeout or race on the hosted
    runner often passes on a faster Mac. Diagnose from the run's own evidence
    (its result bundle, crash reports and process samples) and from the failed
