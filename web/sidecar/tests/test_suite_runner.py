@@ -32,9 +32,11 @@ def project(tmp_path):
 
 
 def run(project, workers, *args):
+    env = {**os.environ, "TALARIA_WEB_AGENT_DIR": str(project), "TALARIA_SIDECAR_WORKERS": str(workers)}
+    if workers is None:
+        del env["TALARIA_SIDECAR_WORKERS"]
     return subprocess.run(
-        [str(project / "scripts/test.sh"), *args],
-        env={**os.environ, "TALARIA_WEB_AGENT_DIR": str(project), "TALARIA_SIDECAR_WORKERS": str(workers)},
+        [str(project / "scripts/test.sh"), *args], env=env,
         capture_output=True, text=True, timeout=45,
     )
 
@@ -732,31 +734,58 @@ def test_balance_splits_modules_by_recorded_duration():
     assert runner.balance(list(weights), weights, 2) == groups
 
 
+OWNER = 'tests/test_owner.py::owner'
+
+
+@pytest.mark.parametrize('mode,other,owners,slowest', [(5.0, 20.0, 1, 44.0), (5.0, 4.0, 2, 38.0), (None, 5.0, 2, 39.0)],
+                         ids=['together', 'split', 'unrecorded'])
+def test_cases_sharing_a_module_fixture_split_only_when_that_is_faster(mode, other, owners, slowest):
+    # Every group that gets one of the four cases pays the fixture's 24 s start (TAL-3651): 44 s in one of two groups, or
+    # 34 s in each, one of them beside the other case. Cases without a recorded time weigh their layer's median.
+    runner = load_runner()
+    shared = [f'tests/test_owner.py::test_mode[{n}]' for n in range(4)]
+    nodes = ['tests/test_a.py::test_other', *shared]
+    recorded = {OWNER: 24.0, 'tests/test_a.py::test_other': other, **({'tests/test_owner.py::test_mode': mode} if mode else {})}
+    weights = runner.case_weights(nodes, dict.fromkeys(nodes, 'compatibility'), recorded)
+    groups = runner.balance(nodes, weights, 2, runner.fixture_starts(nodes, {node: [OWNER] for node in shared}, recorded))
+    assert sorted(sum((group for _, group in groups), [])) == sorted(nodes)
+    assert sum(bool(set(group) & set(shared)) for _, group in groups) == owners
+    assert max(estimate for estimate, _ in groups) == slowest
+
+
 def test_unknown_cases_weigh_their_layer_median():
     runner = load_runner()
     recorded = {'tests/test_a.py::test_x': 2.0, 'tests/test_a.py::test_y': 4.0, 'tests/test_a.py::test_z': 10.0,
                 'tests/test_c.py::test_native': 30.0}
-    nodes = ['tests/test_a.py::test_x[1]', 'tests/test_a.py::test_y', 'tests/test_a.py::test_z',
+    recorded['tests/test_a.py::test_x[2]'] = 9.0
+    nodes = ['tests/test_a.py::test_x[1]', 'tests/test_a.py::test_x[2]', 'tests/test_a.py::test_y', 'tests/test_a.py::test_z',
              'tests/test_a.py::test_new', 'tests/test_c.py::test_native', 'tests/test_c.py::test_new']
     layers = {node: 'compatibility' if 'test_c' in node else 'fast' for node in nodes}
     assert runner.case_weights(nodes, layers, recorded) == {
-        'tests/test_a.py::test_x[1]': 2.0, 'tests/test_a.py::test_y': 4.0, 'tests/test_a.py::test_z': 10.0,
-        'tests/test_a.py::test_new': 4.0, 'tests/test_c.py::test_native': 30.0, 'tests/test_c.py::test_new': 30.0}
+        'tests/test_a.py::test_x[1]': 2.0, 'tests/test_a.py::test_x[2]': 9.0, 'tests/test_a.py::test_y': 4.0, 'tests/test_a.py::test_z': 10.0,
+        'tests/test_a.py::test_new': 6.5, 'tests/test_c.py::test_native': 30.0, 'tests/test_c.py::test_new': 30.0}
 
 
 def test_recorded_durations_are_deterministic_per_function(tmp_path):
     runner = load_runner()
-    def case(node, seconds):
-        return f'<testcase name="x" time="{seconds}"><properties><property name="talaria_nodeid" value="{node}"/></properties></testcase>'
+    def case(node, seconds, fixture=''):
+        return (f'<testcase name="x" time="{seconds}"><properties><property name="talaria_nodeid" value="{node}"/>'
+                + (f'<property name="talaria_fixture" value="{fixture}"/>' if fixture else '') + '</properties></testcase>')
     report = tmp_path / 'merged.xml'
-    report.write_text('<testsuites><testsuite tests="3">' + case('tests/test_b.py::test_p[1]', '1.0')
-                      + case('tests/test_b.py::test_p[2]', '3.0') + case('tests/test_a.py::test_q', '0.25') + '</testsuite></testsuites>')
+    # A parametrized case that is slow on its own keeps its own time, so its quick siblings cannot hide it.
+    report.write_text('<testsuites><testsuite tests="4">' + case('tests/test_b.py::test_p[1]', '1.0')
+                      + case('tests/test_b.py::test_p[2]', '3.0') + case('tests/test_b.py::test_p[3]', '20.0') + case('tests/test_a.py::test_q', '0.25') + '</testsuite>'
+                      # The first case of each worker that used the fixture also paid its start.
+                      + '<testsuite>' + case('tests/test_owner.py::test_m[1]', '24.0', OWNER) + case('tests/test_owner.py::test_m[2]', '4.0', OWNER)
+                      + '</testsuite><testsuite>' + case('tests/test_owner.py::test_m[3]', '26.0', OWNER) + case('tests/test_owner.py::test_m[4]', '6.0', OWNER)
+                      + '</testsuite></testsuites>')
     outputs = []
     for name in ('first.json', 'second.json'):
         runner.record_durations(report, tmp_path / name)
         outputs.append((tmp_path / name).read_bytes())
     assert outputs[0] == outputs[1]
-    assert json.loads(outputs[0]) == {'tests/test_a.py::test_q': 0.25, 'tests/test_b.py::test_p': 2.0}
+    assert json.loads(outputs[0]) == {'tests/test_a.py::test_q': 0.25, 'tests/test_b.py::test_p': 2.0, 'tests/test_b.py::test_p[3]': 20.0,
+                                      'tests/test_owner.py::test_m': 5.0, OWNER: 20.0}
 
 
 def test_a_slow_module_splits_across_workers(project):
@@ -774,6 +803,66 @@ def test_a_slow_module_splits_across_workers(project):
     names = [case.find("properties/property[@name='talaria_nodeid']").get('value') for case in ET.parse(report).iter('testcase')]
     assert sorted(names) == sorted([f'tests/test_slow.py::test_case[{n}]' for n in range(4)] + ['tests/test_quick.py::test_quick'])
     assert len({path.read_text() for path in pids.iterdir()}) == 2, 'the slow module never split across workers'
+
+
+def test_a_shard_runs_its_tight_cases_two_at_a_time_before_the_rest():
+    runner = load_runner()
+    tight, quick = [f'tests/test_a.py::test_tight[{n}]' for n in range(3)], [f'tests/test_a.py::test_quick[{n}]' for n in range(40)]
+    nodes = [*quick, *tight]
+    layers, weights = dict.fromkeys(nodes, 'compatibility'), {**dict.fromkeys(tight, 20.0), **dict.fromkeys(quick, 2.0)}
+    plan = runner.worker_plan(nodes, layers, weights, {}, 3, (1, 8))
+    assert [set(group) <= set(tight) for _, _, _, group in plan] == [True, True, False, False, False]
+    assert sorted(sum((group for *_, group in plan), [])) == sorted(nodes)
+    assert runner.has_room(plan[:1], 3) and not runner.has_room(plan[:2], 3) and not runner.has_room(plan[1:3], 3)
+    assert runner.has_room(plan[2:4], 3) and not runner.has_room(plan[2:], 3)
+    assert not runner.has_room(plan[:1], 1)
+    # A run without --shard keeps every slot busy.
+    assert len(runner.worker_plan(nodes, layers, weights, {}, 3, None)) == 3
+
+
+def test_a_shard_imports_the_agent_before_its_first_case(project, monkeypatch):
+    (project / 'gateway').mkdir()
+    (project / 'gateway/run.py').write_text(f"import pathlib\npathlib.Path({str(project / 'imported')!r}).touch()\n")
+    (project / 'run_agent.py').touch()
+    (project / 'tests/test_case.py').write_text(
+        f"import pathlib\ndef test_warm(): assert pathlib.Path({str(project / 'imported')!r}).exists()\n")
+    monkeypatch.setenv('TALARIA_WEB_PYTHON', sys.executable)
+    result = run(project, 1, '--shard=1/1')
+    assert result.returncode == 0, result.stdout + result.stderr
+    # The other layers never need an Agent, so they leave it alone.
+    (project / 'imported').unlink()
+    (project / 'tests/test_case.py').write_text('def test_cold(): pass\n')
+    result = run(project, 1, '--layer=fast', '--shard=1/1')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (project / 'imported').exists()
+
+
+def test_a_shared_module_fixture_starts_in_one_shard_and_worker(project):
+    # The split knows each case's module fixture from the collection, and the report names it for --record-durations.
+    # Without TALARIA_SIDECAR_WORKERS every shard plans for the same number of workers, whatever its host.
+    starts = project / 'starts'
+    (project / 'tests/case_durations.json').write_text(json.dumps({
+        OWNER: 2.0, 'tests/test_owner.py::test_mode': 0.1, 'tests/test_other.py::test_other': 3.0}))
+    (project / 'tests/test_owner.py').write_text(textwrap.dedent(f"""
+        import pytest
+        @pytest.fixture(scope='module')
+        def owner():
+            with open({str(starts)!r}, 'a') as log:
+                log.write('start ')
+        @pytest.mark.parametrize('mode', range(4))
+        def test_mode(owner, mode): pass
+    """))
+    (project / 'tests/test_other.py').write_text("import pytest\n@pytest.mark.parametrize('n', range(5))\ndef test_other(n): pass\n")
+    named = []
+    for index in (1, 2):
+        report = project / f'shard-{index}.xml'
+        result = run(project, None, f'--shard={index}/2', f'--junitxml={report}')
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f'workers={load_runner().SHARD_WORKERS},' in result.stdout
+        named += [case.find("properties/property[@name='talaria_nodeid']").get('value') for case in ET.parse(report).iter('testcase')
+                  if case.find(f"properties/property[@name='talaria_fixture'][@value='{OWNER}']") is not None]
+    assert sorted(named) == [f'tests/test_owner.py::test_mode[{n}]' for n in range(4)]
+    assert starts.read_text() == 'start '
 
 
 def test_layers_share_one_bounded_worker_pool(project):

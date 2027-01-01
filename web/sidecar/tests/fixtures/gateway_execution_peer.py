@@ -23,10 +23,10 @@ sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__fi
 sys.path.append(os.environ["TEST_PACKAGES"])
 from peer_phases import POLL_SECONDS, Phases, held_request, report_modes, setup_owner_env
 
-SCENARIOS = ["controls", "restart-config", "restart-safe", "safe", "safe-sibling", "safe-error"]
+SCENARIOS = ["controls", "ignore-config", "restart-config", "restart-safe", "safe", "safe-sibling", "safe-error"]
 # The MCP sentinel witnesses a safe worker's launches. Every owner boot waits out its connect timeout, so only the
 # scenarios that audit those launches, or read the whole profile, configure it.
-MCP_SCENARIOS = {"controls", "safe", "safe-error"}
+MCP_SCENARIOS = {"controls", "ignore-config", "safe", "safe-error"}
 from local_recovery_probe import Model, child_env, rpc, websocket
 from conftest import SidecarProcess, owner_plugins
 
@@ -228,17 +228,28 @@ def natives(ids, workspace, owners, **options):
 
 
 def probe_controls(home: Path, workspace: Path, witness: Path, peer, env):
-    """Positive controls: the ordinary owner reads the profile; ignore_config drops only its config."""
-    owner, audit, ids = Owner(home, workspace, peer), Witness(witness / "audit.jsonl"), {}
+    """Positive control: the ordinary owner reads the whole profile."""
+    owner, ids = Owner(home, workspace, peer), {}
     try:
-        with daemon(home, env) as (_, desc):
+        with daemon(home, env, warm_sidecars=(owner.sidecar,)) as (_, desc):
             probed = owner.sidecar.result("gateway.create", {"profile_home": str(home), "probe": True})
             assert probed == {"state": "attached", "reason": None, "snapshot": None, "receipt": None}, probed
             natives(ids, workspace, [("normal", home, desc)])
-            audit.take()
             owner.turn(ids["normal"], "NORMAL_CONTROL")
             assert sentinels_in(request_for(peer, "NORMAL_CONTROL")) == set(SENTINELS), request_for(peer, "NORMAL_CONTROL")
             assert (witness / "plugin-imported").exists()
+        print(json.dumps({"scenario": "controls", "sessions": ids, "provider_requests": len(peer.requests)}))
+    finally:
+        peer.release.set()
+        owner.sidecar.close()
+
+
+def probe_ignore_config(home: Path, workspace: Path, witness: Path, peer, env):
+    """ignore_config drops only the profile's config."""
+    owner, audit, ids = Owner(home, workspace, peer), Witness(witness / "audit.jsonl"), {}
+    try:
+        # Each turn runs in a managed worker with its own imports.
+        with daemon(home, setup_owner_env(env), warm_sidecars=(owner.sidecar,)):
             config_only = owner.create("ignore_config", "diagnostic-config")
             assert config_only["state"] == "attached" and config_only["snapshot"]["messages"] == [], config_only
             ids["config"] = config_only["snapshot"]["session_id"]
@@ -248,7 +259,7 @@ def probe_controls(home: Path, workspace: Path, witness: Path, peer, env):
             config_events = audit.take()
             assert any(path.endswith("SOUL.md") for path in worker_opened(config_events)), config_events
             assert not any(path.endswith(("config.yaml", ".env")) for path in worker_opened(config_events)), config_events
-        print(json.dumps({"scenario": "controls", "sessions": ids, "provider_requests": len(peer.requests)}))
+        print(json.dumps({"scenario": "ignore-config", "sessions": ids, "provider_requests": len(peer.requests)}))
     finally:
         peer.release.set()
         owner.sidecar.close()
@@ -316,7 +327,7 @@ def probe_safe(home: Path, workspace: Path, witness: Path, peer, env):
     owner, audit, ids = Owner(home, workspace, peer), Witness(witness / "audit.jsonl"), {}
     call, create, turn = owner.call, owner.create, owner.turn
     try:
-        with daemon(home, env) as (_, desc):
+        with daemon(home, env, warm_sidecars=(owner.sidecar,)) as (_, desc):
             natives(ids, workspace, [("normal", home, desc)])
             audit.take()
             safe = create("safe", "diagnostic-safe")
@@ -359,7 +370,7 @@ def probe_safe_sibling(home: Path, alpha: Path, workspace: Path, witness: Path, 
     """A sibling profile's own owner keeps its behavior, environment and credential while a safe turn is running."""
     owner, audit, ids = Owner(home, workspace, peer), Witness(witness / "audit.jsonl"), {}
     try:
-        with PHASES.siblings(agent, home, env, alpha) as [_, (_, alpha_desc)]:
+        with PHASES.siblings(agent, home, env, alpha, warm_sidecars=(owner.sidecar,)) as [_, (_, alpha_desc)]:
             natives(ids, workspace, [("alpha", alpha, alpha_desc)])
             safe = owner.create("safe", "diagnostic-safe")
             assert safe["state"] == "attached" and safe["snapshot"]["messages"] == [], safe
@@ -386,7 +397,8 @@ def probe_safe_error(home: Path, workspace: Path, witness: Path, peer, env):
     owner, audit = Owner(home, workspace, peer), Witness(witness / "audit.jsonl")
     turn = owner.turn
     try:
-        with daemon(home, env):
+        # Each turn runs in a managed worker with its own imports.
+        with daemon(home, setup_owner_env(env), warm_sidecars=(owner.sidecar,)):
             safe = owner.create("safe", "diagnostic-safe")
             assert safe["state"] == "attached" and safe["snapshot"]["messages"] == [], safe
             sid = safe["snapshot"]["session_id"]
@@ -436,7 +448,7 @@ def main():
             if scenario == "safe-sibling":
                 probe_safe_sibling(home, alpha, workspace, witness, peer, env)
             else:
-                {"controls": probe_controls, "restart-config": lambda *a: probe_restart(*a, "ignore_config"),
+                {"controls": probe_controls, "ignore-config": probe_ignore_config, "restart-config": lambda *a: probe_restart(*a, "ignore_config"),
                  "restart-safe": lambda *a: probe_restart(*a, "safe"), "safe": probe_safe,
                  "safe-error": probe_safe_error}[scenario](home, workspace, witness, peer, env)
         ran = [scenario]

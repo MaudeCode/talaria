@@ -151,6 +151,7 @@ async def observe_cancel(authority, name, params, actor=None):
 session_cron.operation = observe_cancel
 if sys.argv[1:] == ['--successor']:
     # Only imports overlap the previous owner; a closed pipe never starts one.
+    import hermes_cli.web_server  # The entry point loads it only as it starts.
     sys.argv.pop()
     if sys.stdin.buffer.read(1) != b'1':
         raise SystemExit('missing gateway handoff')

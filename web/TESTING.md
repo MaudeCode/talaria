@@ -190,9 +190,15 @@ sidecar/scripts/test.sh --layer=process tests/test_suite_runner.py
 
 The runner balances `--shard` sets and workers by
 `sidecar/tests/case_durations.json`, the recorded seconds per case for each test
-function; an unrecorded case weighs its layer's median. Every layer's groups share
+function, and for each parametrized case of 12 s or more; an unrecorded case weighs its layer's median. The record also holds the
+seconds one start of a shared module fixture takes, under `<module>::<fixture>`. Each
+worker that runs one of the fixture's cases is charged that start, so those cases stay
+in one worker unless splitting them is faster (TAL-3651). Every layer's groups share
 one pool of at most `TALARIA_SIDECAR_WORKERS` processes, longest estimate first,
-and each worker runs exactly its listed cases.
+and each worker runs exactly its listed cases. The split depends on the worker count,
+so every `--shard` run uses five workers unless the variable is set. A shard runs the
+cases recorded at 12 s or more first and two at a time, which keeps them inside the
+30 s budget.
 Refresh the record from a full active-pin run's merged report: the `testsuite`
 elements of every CI `agent-compatibility-<release>-shard-<n>` artifact's
 `<release>.shard-<n>.junit.xml` under one `testsuites` root. Pick a run whose shard

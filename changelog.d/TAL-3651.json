@@ -1,0 +1,1 @@
+{"skip": "CI runs the Sidecar tests with five workers per shard and keeps the tests that share one running Agent together. No user-visible changes."}

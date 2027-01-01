@@ -100,10 +100,7 @@ class Phases:
     @contextmanager
     def daemon(self, agent, home, env, *, warm_sidecars=(), **kwargs):
         """``owner_daemon`` with its boot and stop charged to startup and teardown."""
-        imports = [warm_sidecar(sidecar, home.parent / f"unserved-{index}") for index, sidecar in enumerate(warm_sidecars)]
-        with self.daemons(owner_daemon(agent, home, env, **kwargs)) as [owner]:
-            for warmed in imports:
-                warmed()
+        with self.daemons(owner_daemon(agent, home, env, **kwargs), home=home, warm_sidecars=warm_sidecars) as [owner]:
             yield owner
 
     @contextmanager
@@ -132,16 +129,18 @@ class Phases:
             finally:
                 stop_owner(proc)  # Also covers a failed first boot or handoff.
 
-    def siblings(self, agent, home, env, alpha):
+    def siblings(self, agent, home, env, alpha, *, warm_sidecars=()):
         """Two standalone profiles sharing the same disposable host."""
         alpha_env = dict(env, HERMES_HOME=str(alpha), OPENAI_API_KEY="alpha-only")
         return self.daemons(owner_daemon(agent, home, env, barrier=True, fixture=PEER_DAEMON),
-                            owner_daemon(agent, alpha, alpha_env, barrier=True, fixture=PEER_DAEMON))
+                            owner_daemon(agent, alpha, alpha_env, barrier=True, fixture=PEER_DAEMON),
+                            home=home, warm_sidecars=warm_sidecars)
 
     @contextmanager
-    def daemons(self, *contexts):
-        """Boot independent owners together and charge the group once, in wall time."""
+    def daemons(self, *contexts, home=None, warm_sidecars=()):
+        """Boot independent owners together, with each sidecar's Agent import, and charge the group once, in wall time."""
         entered = time.monotonic()
+        imports = [warm_sidecar(sidecar, home.parent / f"unserved-{index}") for index, sidecar in enumerate(warm_sidecars)]
         with ExitStack() as stack:
             if len(contexts) == 1:
                 owners = [stack.enter_context(contexts[0])]
@@ -152,6 +151,8 @@ class Phases:
                 with ThreadPoolExecutor(max_workers=len(contexts)) as pool:
                     boots = [pool.submit(slot.enter_context, context) for slot, context in zip(slots, contexts)]
                 owners = [boot.result() for boot in boots]
+            for warmed in imports:
+                warmed()
             self.startup += time.monotonic() - entered
             try:
                 yield owners
