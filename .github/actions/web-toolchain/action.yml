@@ -36,7 +36,7 @@ runs:
         name: web-build
         path: web
 
-    - name: Require all three build outputs before disabling local rebuilds
+    - name: Require every build output before disabling local rebuilds
       if: inputs.prebuilt == 'true'
       shell: bash
       working-directory: web
@@ -44,6 +44,7 @@ runs:
         test -s packages/contracts/dist/index.js
         test -s packages/server/dist/bin/talaria-web.js
         test -s static/dist/index.html
+        test -s packages/frontend/dist/client/.vite/manifest.json
         echo "TALARIA_PREBUILT_WEB=1" >> "$GITHUB_ENV"
 
     - name: Set up Python

@@ -67,6 +67,9 @@ jobs:
             web/packages/contracts/dist
             web/packages/server/dist
             web/static/dist
+            web/packages/frontend/dist/client/.vite/manifest.json
+          # The Playwright specs look up chunk names in Vite's manifest, whose directory is hidden.
+          include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
           overwrite: true
