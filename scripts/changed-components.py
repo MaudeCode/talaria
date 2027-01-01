@@ -188,9 +188,10 @@ def path_suites(path):
     # The release-note generator and stamp read the What's New schema (TAL-1616); Relay never does (TAL-2174).
     if path == "contracts/whats-new.schema.json":
         return CONSUMERS - {"relay"} | {"tooling"}
-    # Only Web's drift check reads the OpenAPI document; the contract suites cover what the App decodes (TAL-1674).
+    # Only Web's drift check reads the OpenAPI document (TAL-1674). The probe holds Web's responses to their fixture,
+    # which starts the Mac decode when it changes (TAL-3646).
     if path == "contracts/web-api.openapi.json":
-        return {"web_server"} | CONTRACT_SUITES
+        return {"web_server", "contracts"}
     if path == "contracts/fixtures/live-responses.json":
         return set(CONTRACT_SUITES)  # The probe writes these responses and TalariaKit decodes them.
     if path == "contracts/fixtures/notification-alerts.json":
