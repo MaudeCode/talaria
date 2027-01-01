@@ -362,17 +362,19 @@ jobs:
           shutdown_after_job: false
 
       # The keyboard's slide-to-type introduction marked as shown (TAL-668), the notification service answering
-      # (TAL-651) and a photo the tests own (TAL-633). It needs only the booted simulator, so it runs in the background
-      # while the job waits for and downloads the build, and "Test without building" collects it (TAL-1599). Only the
-      # shard whose tests wait on the notification server waits for it here (TAL-2352). The boot's end starts the
-      # render server's settle deadline in "Test without building" (TAL-2705).
+      # (TAL-651), and photo/document preparation where the shard's tests use them (TAL-633, TAL-751, TAL-3517). It
+      # needs only the booted simulator, so it runs in the background while the job waits for and downloads the build,
+      # and "Test without building" collects it (TAL-1599). Start the memory sampler right after boot so boot-time
+      # render-server bursts are observed continuously (TAL-3517).
       - name: Prepare the simulator
         if: env.DUO_SKIPPED != '1'
         run: |
           echo "SIMULATOR_BOOTED_AT=$(date +%s)" >> "${GITHUB_ENV}"
+          nohup ci/memory-sampler watch "${MEMORY_LOG}" "${XCODEBUILD_LOG}" > /dev/null 2>&1 < /dev/null &
+          echo $! > "${RUNNER_TEMP}/memory-sampler.pid"
           printf '%s' "${SHARD_PLAN}" > "${RUNNER_TEMP}/shard.json"
           options=$(ci/hosted-test-shard prepare-options "${RUNNER_TEMP}/shard.json")
-          # shellcheck disable=SC2086 # One-word options, one per line; none where the shard needs notifications.
+          # shellcheck disable=SC2086 # One-word options, one per line.
           ci/background start simulator-prepare scripts/prepare-ui-simulator ${options} "${{ steps.sim.outputs.udid }}"
 
       # Returns once the background poll has seen the build's upload step succeed; fails once it sees the build fail
@@ -435,6 +437,7 @@ jobs:
         timeout-minutes: ${{ inputs.diagnostic && 45 || 40 }}
         env:
           SIMULATOR_ID: ${{ steps.sim.outputs.udid }}
+          HOSTED_LANE: ${{ inputs.hosted_lane }}
           GH_TOKEN: ${{ github.token }}
           # A hosted runner took about 20 s before xcodebuild printed anything; a stall still ends minutes before the
           # step's limit.
@@ -442,18 +445,19 @@ jobs:
           TALARIA_RUNNER_PREPARATION_TIMEOUT: "120"
         run: |
           set -euo pipefail
-          nohup ci/memory-sampler watch "${MEMORY_LOG}" "${XCODEBUILD_LOG}" > /dev/null 2>&1 < /dev/null &
-          echo $! > "${RUNNER_TEMP}/memory-sampler.pid"
           # A job's log is unreadable until the job ends, so each failing test also goes out as a commit status the
           # moment it fails (TAL-673).
           ci/report-test-failures "${XCODEBUILD_LOG}" "$(git rev-parse HEAD)" "${FAILURE_STATUS}" < /dev/null &
           reporter=$!
           trap 'kill "${reporter}" 2>/dev/null || true' EXIT
+          mkdir -p .codex-tmp/xctest
+          ci/hosted-test-shard warmup-scopes "${RUNNER_TEMP}/shard.json" > .codex-tmp/xctest/warmup-scopes
           # A read loop: macOS ships Bash 3.2, which has no array-reading builtin.
           arguments=$(ci/hosted-test-shard args "${RUNNER_TEMP}/shard.json")
           selection=()
           while IFS= read -r argument; do selection+=("${argument}"); done <<< "${arguments}"
           start_seconds=${SECONDS}
+          settle_seconds=0
           xctestrun=(Build/Products/*.xctestrun)
           # No run collects the simulator's diagnostics: on a hosted runner that waited 600 s on every run, passing or
           # failing, and never returned any (TAL-669). The result bundle keeps each failure's screenshots and logs.
@@ -465,27 +469,23 @@ jobs:
           simulator_id=${SIMULATOR_ID}
           # shellcheck disable=SC2034 # scripts/xctest-launch reads it.
           destination="platform=iOS Simulator,id=${SIMULATOR_ID}"
-          # The freshly booted simulator's render server bursts to 2-5 GB in about half the shards, 1.5 to 7 minutes
-          # after the boot, and starves every test it overlaps (TAL-696): two tests that take 3-15 s took 39-40 s inside
-          # one (run 45068210315), since the runtime deletion before the boot (TAL-2385) lets the tests start sooner
-          # after it. So the tests start once the burst came and went, or 450 s after the boot, past the latest onset
-          # seen in 21 shards of seven runs (407 s) (TAL-2705). A recovery reboot starts a fresh render server that
-          # bursts on the same post-boot schedule (run 48629200991, TAL-3097), so both launches settle through one
-          # helper and leave the wait out of the shard's test time.
-          # The native Duo shard waits out the Duo's second burst too, which only one seen by the wait ends: it
-          # stalled the host 7 to 15.3 minutes after the boot in four of six Duo shards, and the first burst had
-          # already come before each of them launched (main runs 45084666213 to 45113702525, TAL-2708).
+          # Adaptive render-server stabilization (TAL-3517): small selective runs (<= 15 planned tests) skip the fixed
+          # post-boot wait unless SimRenderServer is actively >= 400 MB (draining up to 180 s). Full shards keep
+          # burst-drain protection (peak > 1024 MB drains to 3 samples < 400 MB; active bursts drain up to +180 s) while
+          # allowing quiescent runners (< 300 MB and swap < 512 MB) to start once SIMULATOR_BOOTED_AT + 240 elapses.
+          # Recovery reboots settle through the same helper; settle duration is reported separately in the step summary.
           # shellcheck disable=SC2329 # xctest_ready and xctest_recover call it.
           settle_render_server() {
-            local now settle
+            local now cap quiescent
             now=$(date +%s)
-            settle=$(( SIMULATOR_BOOTED_AT + 450 - now ))
-            ci/memory-sampler settle $(( settle > 0 ? settle : 0 ))
-            if [[ "$(jq -r '.duo // false' "${RUNNER_TEMP}/shard.json")" == true ]]; then
-              settle=$(( SIMULATOR_BOOTED_AT + 960 - $(date +%s) ))
-              ci/memory-sampler settle $(( settle > 0 ? settle : 0 )) fresh
+            if [[ "${HOSTED_LANE:-full}" == explicit ]] && (( $(jq -r '.planned_tests // (.planned | length)' "${RUNNER_TEMP}/shard.json") <= 15 )); then
+              ci/memory-sampler settle 180 selective
+            else
+              cap=$(( SIMULATOR_BOOTED_AT + 450 - now ))
+              quiescent=$(( SIMULATOR_BOOTED_AT + 240 - now ))
+              ci/memory-sampler settle $(( cap > 0 ? cap : 0 )) $(( quiescent > 0 ? quiescent : 0 ))
             fi
-            start_seconds=$(( start_seconds + $(date +%s) - now ))
+            settle_seconds=$(( settle_seconds + $(date +%s) - now ))
           }
           # shellcheck disable=SC2329 # scripts/xctest-launch calls it.
           xctest_ready() {
@@ -516,9 +516,13 @@ jobs:
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 60 \
             -parallel-testing-enabled NO || status=$?
-          duration_seconds=$((SECONDS - start_seconds))
-          echo "### Hosted test shard ${SHARD}" >> "${GITHUB_STEP_SUMMARY}"
-          echo "- Test without building: ${duration_seconds}s" >> "${GITHUB_STEP_SUMMARY}"
+          duration_seconds=$((SECONDS - start_seconds - settle_seconds))
+          (( duration_seconds >= 0 )) || duration_seconds=0
+          {
+            echo "### Hosted test shard ${SHARD}"
+            echo "- Render-server settle: ${settle_seconds}s"
+            echo "- Test without building: ${duration_seconds}s"
+          } >> "${GITHUB_STEP_SUMMARY}"
           if [[ "${status}" == 70 ]]; then
             echo "::error title=Simulator runner fault::Runner fault before any test ran: the simulator or its test runner faulted, also after a reboot with CoreSimulator restarted. No test failed; rerun the job."
             echo "- Runner fault before any test ran: the simulator or its test runner faulted twice. No test failed." >> "${GITHUB_STEP_SUMMARY}"

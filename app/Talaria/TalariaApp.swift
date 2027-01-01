@@ -369,6 +369,15 @@ struct TalariaApp: App {
     private let cacheContainer: ModelContainer
     #if DEBUG
     private let uiTestFixture: UITestFixtureEnvironment?
+    private let isLightweightTestHost: Bool
+    static func isLightweightXCTestHost(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> Bool {
+        guard environment["XCTestConfigurationFilePath"] != nil else { return false }
+        guard environment["TALARIA_XCTEST_LIVE_APP"] != "1" else { return false }
+        return !arguments.contains(UITestFixtureEnvironment.launchArgument)
+    }
     #endif
 
     init() {
@@ -378,12 +387,14 @@ struct TalariaApp: App {
         let arguments = ProcessInfo.processInfo.arguments
 
         #if DEBUG
+        let lightweightTestHost = Self.isLightweightXCTestHost(arguments: arguments)
+        isLightweightTestHost = lightweightTestHost
         let fixture = arguments.contains(UITestFixtureEnvironment.launchArgument)
             ? UITestFixtureEnvironment.make()
             : nil
         uiTestFixture = fixture
-        usesUITestFixture = fixture != nil
-        let indexesSpotlight = Bundle.main.bundleIdentifier?.hasSuffix(".xctest") != true
+        usesUITestFixture = fixture != nil || lightweightTestHost
+        let indexesSpotlight = !lightweightTestHost && Bundle.main.bundleIdentifier?.hasSuffix(".xctest") != true
         #else
         usesUITestFixture = false
         let indexesSpotlight = true
@@ -410,7 +421,8 @@ struct TalariaApp: App {
             )
         }
         #if DEBUG
-        let authManager = fixture?.authManager ?? liveAuthManager()
+        let authManager = fixture?.authManager
+            ?? (lightweightTestHost ? UITestFixtureEnvironment.makeLightweightTestHostAuthManager() : liveAuthManager())
         #else
         let authManager = liveAuthManager()
         #endif
@@ -448,13 +460,17 @@ struct TalariaApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            ContentView(
-                authManager: authManager,
-                draftStore: uiTestFixture?.draftStore,
-                whatsNew: whatsNew,
-                sharedImports: sharedImports
-            )
-                .preferredColorScheme(AppTheme.storedValue(appThemeRawValue).colorScheme)
+            if isLightweightTestHost {
+                Color.clear
+            } else {
+                ContentView(
+                    authManager: authManager,
+                    draftStore: uiTestFixture?.draftStore,
+                    whatsNew: whatsNew,
+                    sharedImports: sharedImports
+                )
+                    .preferredColorScheme(AppTheme.storedValue(appThemeRawValue).colorScheme)
+            }
             #else
             ContentView(authManager: authManager, whatsNew: whatsNew, sharedImports: sharedImports)
                 .preferredColorScheme(AppTheme.storedValue(appThemeRawValue).colorScheme)
@@ -475,6 +491,9 @@ struct TalariaApp: App {
 /// (TAL-2387). Each window's `ContentView` keeps only its own routing and presentation.
 extension TalariaApp {
     private func appPhaseDidChange(_ phase: ScenePhase) {
+        #if DEBUG
+        if isLightweightTestHost { return }
+        #endif
         if phase != .active {
             // Save identity edits still waiting on their typing pause (TAL-123).
             authManager.flushServerIdentityEdits()

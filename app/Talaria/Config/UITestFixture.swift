@@ -276,6 +276,21 @@ struct UITestFixtureEnvironment {
             draftStore: ChatDraftStore(persistence: UITestFixtureDraftPersistence(drafts: initialDrafts))
         )
     }
+
+    /// Empty in-memory `AuthManager` for lightweight XCTest host launches (TAL-3517): touches neither the device
+    /// Keychain nor `UserDefaults.standard`.
+    static func makeLightweightTestHostAuthManager() -> AuthManager {
+        let keychain = UITestFixtureKeychainStore()
+        let defaultsName = "dev.kil.talaria.xctest-host"
+        let defaults = UserDefaults(suiteName: defaultsName)!
+        defaults.removePersistentDomain(forName: defaultsName)
+        return AuthManager(
+            keychain: keychain,
+            cookieStorage: URLSessionConfiguration.ephemeral.httpCookieStorage!,
+            profileEntityCache: ProfileEntityCache(defaults: nil),
+            serverRegistry: ServerRegistry(keychain: keychain, identityDefaults: defaults)
+        )
+    }
 }
 
 /// Responses held until the test calls `release()`, so a loading state stays up however long a slow runner takes

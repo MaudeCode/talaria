@@ -207,6 +207,8 @@ prepare_run_marker() {
 prepare_run_marker "$visual_reference_marker" "${TALARIA_RECORD_VISUAL_REFERENCES:-}"
 prepare_run_marker "$runtime_dir/native-history-drag" "${TALARIA_NATIVE_HISTORY_DRAG:-}"
 prepare_run_marker "$runtime_dir/test-screenshots" "${TALARIA_TEST_SCREENSHOTS:-}"
+warmup_scopes=$("$repo_root/ci/hosted-test-shard" warmup-scopes --identifiers "$@")
+prepare_run_marker "$runtime_dir/warmup-scopes" "$warmup_scopes"
 
 # CI's flags for what no test run reads (ci/build-for-testing). A generic destination needs no simulator, and would also
 # compile x86_64.

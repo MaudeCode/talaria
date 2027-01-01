@@ -245,6 +245,8 @@ class TestIOSRunnerTest < Minitest::Test
     boot = shard["steps"].index { |step| step["name"] == "Boot the simulator" }
     # Only the shard whose tests wait on the notification server waits for it (ci/hosted-test-shard, TAL-2352).
     assert_equal(['echo "SIMULATOR_BOOTED_AT=$(date +%s)" >> "${GITHUB_ENV}"',
+                  'nohup ci/memory-sampler watch "${MEMORY_LOG}" "${XCODEBUILD_LOG}" > /dev/null 2>&1 < /dev/null &',
+                  'echo $! > "${RUNNER_TEMP}/memory-sampler.pid"',
                   "printf '%s' \"${SHARD_PLAN}\" > \"${RUNNER_TEMP}/shard.json\"",
                   'options=$(ci/hosted-test-shard prepare-options "${RUNNER_TEMP}/shard.json")',
                   'ci/background start simulator-prepare scripts/prepare-ui-simulator ${options} "${{ steps.sim.outputs.udid }}"'],
@@ -344,11 +346,17 @@ class TestIOSRunnerTest < Minitest::Test
   end
 
   def test_hosted_tests_record_memory_on_every_run
-    # A hosted runner once swapped until every query timed out (TAL-419); every run keeps its memory samples.
+    # A hosted runner once swapped until every query timed out (TAL-419); every run keeps its memory samples from right
+    # after simulator boot so boot-time bursts are observed continuously (TAL-3517).
     steps = workflow_jobs("app-tests.yml").fetch("app-test")["steps"].map { |step| [step["name"], step] }.to_h
+    prepare = steps.fetch("Prepare the simulator")["run"]
     suite = steps.fetch("Test without building")["run"]
-    assert_includes(suite, 'nohup ci/memory-sampler watch "${MEMORY_LOG}" "${XCODEBUILD_LOG}"')
+    assert_includes(prepare, 'nohup ci/memory-sampler watch "${MEMORY_LOG}" "${XCODEBUILD_LOG}"')
+    refute_includes(suite, "ci/memory-sampler watch")
     assert_includes(suite, "set -euo pipefail")
+    assert_includes(suite, 'echo "- Render-server settle: ${settle_seconds}s"')
+    assert_includes(suite, 'echo "- Test without building: ${duration_seconds}s"')
+    assert_includes(suite, 'ci/hosted-test-shard warmup-scopes "${RUNNER_TEMP}/shard.json" > .codex-tmp/xctest/warmup-scopes')
     assert_includes(suite, 'xctest_launch "${RESULT_BUNDLE_PATH}" "${XCODEBUILD_LOG}"')
     assert_includes(suite, '-parallel-testing-enabled NO || status=$?')
     report, upload = steps.values_at("Report memory", "Upload memory samples")
@@ -673,8 +681,8 @@ class TestIOSRunnerTest < Minitest::Test
        File.join(ci_dir, "background"), File.join(ci_dir, "hosted-test-shard"),
        File.join(ci_dir, "memory-sampler"), File.join(scripts_dir, "prepare-ui-simulator")].each { |p| File.chmod(0o755, p) }
 
-      run = lambda do |duo:, initial_clock:, command:, env: {}, expect_success: true|
-        File.write(File.join(temp_dir, "shard.json"), JSON.generate("duo" => duo))
+      run = lambda do |duo:, initial_clock:, command:, env: {}, planned_tests: 40, expect_success: true|
+        File.write(File.join(temp_dir, "shard.json"), JSON.generate("duo" => duo, "planned_tests" => planned_tests))
         File.write(clock, "#{initial_clock}\n")
         File.write(log, "")
         script = <<~SH
@@ -682,9 +690,10 @@ class TestIOSRunnerTest < Minitest::Test
           SIMULATOR_BOOTED_AT=1000
           simulator_id=SIM-1
           start_seconds=10
+          settle_seconds=0
           #{helpers}
           #{command}
-          printf 'BOOTED_AT=%s START_SECONDS=%s\n' "$SIMULATOR_BOOTED_AT" "$start_seconds"
+          printf 'BOOTED_AT=%s START_SECONDS=%s SETTLE_SECONDS=%s\n' "$SIMULATOR_BOOTED_AT" "$start_seconds" "$settle_seconds"
         SH
         output, errors, status = Open3.capture3(
           fake_tool_env(bin).merge("HOME" => home_dir, "RUNNER_TEMP" => temp_dir,
@@ -696,25 +705,38 @@ class TestIOSRunnerTest < Minitest::Test
       end
 
       events, state = run.call(duo: false, initial_clock: 1100, command: "xctest_ready")
-      assert_equal(["background wait simulator-prepare", "memory-sampler settle 350"], events)
-      assert_equal("BOOTED_AT=1000 START_SECONDS=60", state)
+      assert_equal(["background wait simulator-prepare", "memory-sampler settle 350 140"], events)
+      assert_equal("BOOTED_AT=1000 START_SECONDS=10 SETTLE_SECONDS=50", state)
 
-      # Recovery reboots the simulator long after the initial boot (1500 > 1000 + 450); it must anchor the settle
-      # deadline to the recovery boot (1600) after prepare finishes (1640) and exclude the wait from start_seconds.
+      # Recovery reboots the simulator long after the initial boot (1500 > 1000 + 450); it must anchor the adaptive
+      # settle window to the recovery boot (1600) after prepare finishes (1640) and record settle_seconds separately.
       events, state = run.call(duo: false, initial_clock: 1500, command: "xctest_recover")
       assert_includes(events, "prepare --no-notifications SIM-1")
-      assert_equal(["memory-sampler settle 410"], events.select { |line| line.start_with?("memory-sampler ") })
-      assert_operator(events.index("prepare --no-notifications SIM-1"), :<, events.index("memory-sampler settle 410"))
-      assert_equal("BOOTED_AT=1600 START_SECONDS=60", state)
+      assert_equal(["memory-sampler settle 410 200"], events.select { |line| line.start_with?("memory-sampler ") })
+      assert_operator(events.index("prepare --no-notifications SIM-1"), :<, events.index("memory-sampler settle 410 200"))
+      assert_equal("BOOTED_AT=1600 START_SECONDS=10 SETTLE_SECONDS=50", state)
 
+      # The native Duo shard uses the same single adaptive settle pass (no redundant second 960 s fresh wait, TAL-3517).
       events, state = run.call(duo: true, initial_clock: 1100, command: "xctest_ready")
-      assert_equal(["background wait simulator-prepare", "memory-sampler settle 350", "memory-sampler settle 810 fresh"], events)
-      assert_equal("BOOTED_AT=1000 START_SECONDS=110", state)
+      assert_equal(["background wait simulator-prepare", "memory-sampler settle 350 140"], events)
+      assert_equal("BOOTED_AT=1000 START_SECONDS=10 SETTLE_SECONDS=50", state)
 
       events, state = run.call(duo: true, initial_clock: 1500, command: "xctest_recover")
-      assert_equal(["memory-sampler settle 410", "memory-sampler settle 870 fresh"],
+      assert_equal(["memory-sampler settle 410 200"],
                    events.select { |line| line.start_with?("memory-sampler ") })
-      assert_equal("BOOTED_AT=1600 START_SECONDS=110", state)
+      assert_equal("BOOTED_AT=1600 START_SECONDS=10 SETTLE_SECONDS=50", state)
+
+      # Small selective runs (explicit lane with <= 15 planned tests) use selective settle mode; larger explicit runs
+      # keep the full adaptive gate (TAL-3517).
+      events, state = run.call(duo: false, initial_clock: 1100, command: "xctest_ready",
+                               env: { "HOSTED_LANE" => "explicit" }, planned_tests: 15)
+      assert_equal(["background wait simulator-prepare", "memory-sampler settle 180 selective"], events)
+      assert_equal("BOOTED_AT=1000 START_SECONDS=10 SETTLE_SECONDS=50", state)
+
+      events, state = run.call(duo: false, initial_clock: 1100, command: "xctest_ready",
+                               env: { "HOSTED_LANE" => "explicit" }, planned_tests: 16)
+      assert_equal(["background wait simulator-prepare", "memory-sampler settle 350 140"], events)
+      assert_equal("BOOTED_AT=1000 START_SECONDS=10 SETTLE_SECONDS=50", state)
 
       # xctest-launch calls xctest_recover inside `||`, where `set -e` is disabled; a failed prepare must still fail recovery.
       events, _ = run.call(duo: false, initial_clock: 1500, command: "xctest_recover || exit $?",

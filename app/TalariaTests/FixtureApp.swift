@@ -227,16 +227,53 @@ struct FixturePushHost<Content: View>: View {
     }
 }
 
+/// Warm-up flows `HostedTestBundle` can run before a hosted test selection starts (TAL-3517).
+enum HostedWarmupScope: String, CaseIterable, Hashable {
+    case chat
+    case sidebar
+    case companion
+    case push
+    case auxModels = "aux-models"
+    case settings
+
+    static let all = Set(allCases)
+
+    /// Parses the `.codex-tmp/xctest/warmup-scopes` marker content; missing, empty, or unknown tokens fall back to all
+    /// six flows so direct Xcode runs and newly added scopes never skip required warm-ups.
+    static func resolve(from content: String?) -> Set<Self> {
+        guard let content else { return all }
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ","))
+        let tokens = content.components(separatedBy: separators).filter { !$0.isEmpty }
+        guard !tokens.isEmpty else { return all }
+        if tokens == ["none"] { return [] }
+        var resolved = Set<Self>()
+        for token in tokens {
+            guard let scope = Self(rawValue: token) else { return all }
+            resolved.insert(scope)
+        }
+        return resolved
+    }
+}
+
 /// A process's first chat render takes 20 to 50 s on a hosted runner, against about 3 s for the next: the Swift runtime
 /// resolves the generic conformances SwiftUI asks for by scanning every loaded image. Its first Markdown transcript and
 /// keyboard add up to 40 s more, past the 10 s waits of whichever test comes first. A chat opened from the Chats list
 /// then draws with a render pipeline the bare chat does not use; the runner compiles it on the main thread, which held
 /// the screen for 9 s (TAL-2275). The first animated push does one-time main-thread work no still draw does: up to 4 s
 /// of main-thread CPU on a Mac after a fresh build, and the composer-push test's push took 9 s on a runner, 28 s under
-/// load (TAL-2543). They belong to the run, so they happen before any test starts (TAL-1891). The bundle's principal
-/// class.
+/// load (TAL-2543). They belong to the run, so they happen before any test starts (TAL-1891). `ci/hosted-test-shard`
+/// and `scripts/test-ios` write `.codex-tmp/xctest/warmup-scopes` so each run warms only the flows its selected classes
+/// exercise (TAL-3517). The bundle's principal class.
 @objc(HostedTestBundle)
 final class HostedTestBundle: NSObject, XCTestObservation {
+    static let warmupScopesMarkerURL = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appendingPathComponent(".codex-tmp/xctest/warmup-scopes")
+
+    /// Scopes executed during `testBundleWillStart`; observable by tests verifying selective warm-up behavior.
+    @MainActor private(set) static var executedWarmupScopes: Set<HostedWarmupScope> = []
+
     override init() {
         super.init()
         XCTestObservationCenter.shared.addTestObserver(self)
@@ -244,11 +281,19 @@ final class HostedTestBundle: NSObject, XCTestObservation {
 
     func testBundleWillStart(_ testBundle: Bundle) {
         MainActor.assumeIsolated {
+            let content = try? String(contentsOf: Self.warmupScopesMarkerURL, encoding: .utf8)
+            let scopes = HostedWarmupScope.resolve(from: content)
+            Self.executedWarmupScopes = scopes
+            if scopes.isEmpty {
+                print("HostedTestBundle warm-up: none (skipped)")
+                return
+            }
+            let ordered = HostedWarmupScope.allCases.filter { scopes.contains($0) }.map(\.rawValue).joined(separator: ",")
             var finished = false
             // No test is running, so its teardown blocks never run; its fixtures are torn down below.
             let warmer = XCTestCase()
             Task { @MainActor in
-                if let window = try? await warmer.hostFixtureChat(["--ui-test-long-bodies"]) {
+                if scopes.contains(.chat), let window = try? await warmer.hostFixtureChat(["--ui-test-long-bodies"]) {
                     _ = await warmer.awaitElement(in: window, label: "Short reply 25.", timeout: 60)
                     if let composer = await warmer.composerTextView(in: window) {
                         composer.becomeFirstResponder()
@@ -256,7 +301,8 @@ final class HostedTestBundle: NSObject, XCTestObservation {
                     }
                     window.isHidden = true
                 }
-                if let fixture = try? FixtureApp(for: warmer), let window = try? warmer.hostWindow(fixture.sessionList()) {
+                if scopes.contains(.sidebar),
+                   let fixture = try? FixtureApp(for: warmer), let window = try? warmer.hostWindow(fixture.sessionList()) {
                     try? await warmer.openSidebar(in: window)
                     if let row = await warmer.awaitElement(in: window, timeout: 60, where: {
                         $0.accessibilityLabel?.hasPrefix(UITestFixtureURLProtocol.sessionTitle) == true
@@ -267,7 +313,7 @@ final class HostedTestBundle: NSObject, XCTestObservation {
                 // The companion page beside a chat drew for the first time inside whichever companion test came first on the
                 // native Duo shard, about 2 s on a runner, which put a 20 s test over its target (TAL-2712). The settled
                 // turn shows it without a send.
-                if #available(iOS 27.1, *),
+                if scopes.contains(.companion), #available(iOS 27.1, *),
                    let fixture = try? FixtureApp(["--ui-test-chat-companion", UITestFixtureEnvironment.companionFocusArgument,
                                                   UITestFixtureEnvironment.companionTurnArgument], for: warmer),
                    let window = try? warmer.hostWindow(fixture.sessionList(), size: HostedSize.duoInnerLandscape, traits: {
@@ -284,7 +330,8 @@ final class HostedTestBundle: NSObject, XCTestObservation {
                         })
                     }
                 }
-                if let fixture = try? FixtureApp(for: warmer), let session = try? await fixture.session() {
+                if scopes.contains(.push),
+                   let fixture = try? FixtureApp(for: warmer), let session = try? await fixture.session() {
                     var pushed = false
                     let chat = fixture.chat(session, asNavigationDestination: false)
                         .background(NavigationAppearanceCompletionObserver { pushed = true })
@@ -299,7 +346,8 @@ final class HostedTestBundle: NSObject, XCTestObservation {
                 }
                 // The auxiliary picker has a different SwiftUI body specialization from Default Model.
                 // Its first push can spend the hosted test's allowance rendering that body.
-                if let fixture = try? FixtureApp(for: warmer), let window = try? warmer.hostWindow(NavigationStack {
+                if scopes.contains(.auxModels),
+                   let fixture = try? FixtureApp(for: warmer), let window = try? warmer.hostWindow(NavigationStack {
                     AuxiliaryModelsSettingsView(server: UITestFixtureEnvironment.serverURL)
                         .environment(fixture.environment.authManager)
                 }) {
@@ -315,16 +363,18 @@ final class HostedTestBundle: NSObject, XCTestObservation {
                 }
                 // Settings, its iPad layout and its search field drew for the first time inside whichever Settings test came
                 // first: 16 to 38 s per size on a runner against about 3 s locally or after another Settings test (TAL-2405).
-                for size in [HostedSize.phone, HostedSize.padLandscape] {
-                    guard let fixture = try? FixtureApp(for: warmer),
-                          let window = try? warmer.hostWindow(fixture.sessionList(), size: size) else { continue }
-                    try? await warmer.openSidebar(in: window)
-                    _ = await warmer.awaitCondition(timeout: 60) { warmer.settingsAvatar(in: window) != nil }
-                    guard let avatar = warmer.settingsAvatar(in: window), HostedAccessibility.activate(avatar) else { continue }
-                    _ = await warmer.awaitCondition(timeout: 60) { warmer.settingsSearchButton(in: window) != nil }
-                    guard let search = warmer.settingsSearchButton(in: window), HostedAccessibility.activate(search) else { continue }
-                    _ = await warmer.awaitCondition(timeout: 60) { window.firstView(ofType: UITextField.self)?.isFirstResponder == true }
-                    window.firstView(ofType: UITextField.self)?.resignFirstResponder()
+                if scopes.contains(.settings) {
+                    for size in [HostedSize.phone, HostedSize.padLandscape] {
+                        guard let fixture = try? FixtureApp(for: warmer),
+                              let window = try? warmer.hostWindow(fixture.sessionList(), size: size) else { continue }
+                        try? await warmer.openSidebar(in: window)
+                        _ = await warmer.awaitCondition(timeout: 60) { warmer.settingsAvatar(in: window) != nil }
+                        guard let avatar = warmer.settingsAvatar(in: window), HostedAccessibility.activate(avatar) else { continue }
+                        _ = await warmer.awaitCondition(timeout: 60) { warmer.settingsSearchButton(in: window) != nil }
+                        guard let search = warmer.settingsSearchButton(in: window), HostedAccessibility.activate(search) else { continue }
+                        _ = await warmer.awaitCondition(timeout: 60) { window.firstView(ofType: UITextField.self)?.isFirstResponder == true }
+                        window.firstView(ofType: UITextField.self)?.resignFirstResponder()
+                    }
                 }
                 await FixtureApp.tearDownOpenFixtures()
                 finished = true
@@ -334,6 +384,7 @@ final class HostedTestBundle: NSObject, XCTestObservation {
             // requests, and its assertions failed whichever test was running (TAL-2688).
             while !finished { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05)) }
             UIView.setAnimationsEnabled(true)
+            print("HostedTestBundle warm-up: \(ordered)")
         }
     }
 }

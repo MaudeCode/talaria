@@ -9,17 +9,28 @@
 # on a best-effort basis so every freshly booted simulator restarts a hung dasd and unblocks SpringBoard (avoiding late
 # 1.8-2.9 GB SimRenderServer bursts mid-shard, TAL-3148), while continuing if the probe fails or times out because none
 # of the shard's tests wait on notifications (ci/hosted-test-shard prepare-options, TAL-2352).
-# Usage: scripts/prepare-ui-simulator [--keyboard-only | --without-notifications] <simulator-udid>
+# Usage: scripts/prepare-ui-simulator [--keyboard-only] [--without-notifications] [--without-photos] [--without-documents] <simulator-udid>
 
 set -euo pipefail
 keyboard_only=false
 notifications=true
-case "${1:-}" in
-    --keyboard-only) keyboard_only=true; shift ;;
-    --without-notifications) notifications=false; shift ;;
-esac
+photos=true
+documents=true
+while [[ "${1:-}" == --* ]]; do
+    case "$1" in
+        --keyboard-only) keyboard_only=true; shift ;;
+        --without-notifications) notifications=false; shift ;;
+        --without-photos) photos=false; shift ;;
+        --without-documents) documents=false; shift ;;
+        --) shift; break ;;
+        *)
+            echo "Usage: scripts/prepare-ui-simulator [--keyboard-only] [--without-notifications] [--without-photos] [--without-documents] <simulator-udid>" >&2
+            exit 64
+            ;;
+    esac
+done
 (( $# == 1 )) || {
-    echo "Usage: scripts/prepare-ui-simulator [--keyboard-only | --without-notifications] <simulator-udid>" >&2
+    echo "Usage: scripts/prepare-ui-simulator [--keyboard-only] [--without-notifications] [--without-photos] [--without-documents] <simulator-udid>" >&2
     exit 64
 }
 simulator_id=$1
@@ -111,5 +122,5 @@ prepare_step keyboard xcrun simctl spawn "$simulator_id" defaults write com.appl
 # TAL-2469), once the download is over. Even --without-notifications shards run this probe best-effort so a hung dasd
 # restarts right after boot rather than bursting SimRenderServer mid-shard (TAL-3148).
 prepare_step notifications "$scripts/ready-simulator-notifications" --already-booted "$simulator_id"
-prepare_step photo "$scripts/seed-simulator-photo" "$simulator_id"
-prepare_step documents "$scripts/ready-simulator-documents" "$simulator_id"
+[[ "$photos" == false ]] || prepare_step photo "$scripts/seed-simulator-photo" "$simulator_id"
+[[ "$documents" == false ]] || prepare_step documents "$scripts/ready-simulator-documents" "$simulator_id"
