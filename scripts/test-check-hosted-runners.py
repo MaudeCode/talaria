@@ -161,6 +161,10 @@ jobs:
         image: ${{{{ matrix.mode == 'a' && 'postgres:16' || '' }}}}
       unresolved:
         image: ${{{{ inputs.service_image }}}}
+      unresolved-with-empty:
+        image: ${{{{ inputs.service_image || '' }}}}
+      unresolved-with-pinned:
+        image: ${{{{ inputs.service_image || 'postgres:16{pinned}' }}}}
     steps: [{{run: "true"}}]
   unpinned-container-str:
     runs-on: ubuntu-latest
@@ -181,6 +185,8 @@ jobs:
             "ci.yml: job unpinned-service: service cache image 'redis:7' is not pinned to a sha256 digest",
             "ci.yml: job unpinned-service: service conditional-bad image 'postgres:16' is not pinned to a sha256 digest",
             "ci.yml: job unpinned-service: service unresolved image '${{ inputs.service_image }}' is not pinned to a sha256 digest",
+            "ci.yml: job unpinned-service: service unresolved-with-empty image '${{ inputs.service_image }}' is not pinned to a sha256 digest",
+            "ci.yml: job unpinned-service: service unresolved-with-pinned image '${{ inputs.service_image }}' is not pinned to a sha256 digest",
             "ci.yml: job unpinned-container-str: container image 'node:24-slim' is not pinned to a sha256 digest",
             "ci.yml: job unpinned-container-map: container image 'ghcr.io/example/tool:1.0' is not pinned to a sha256 digest",
             "ci.yml: job container-without-image: container image None is not pinned to a sha256 digest",
@@ -199,6 +205,11 @@ jobs:
             (root / ".github/actions/orphan-yaml").mkdir(parents=True)
             (root / ".github/actions/orphan-yaml/action.yaml").write_text(
                 "runs:\n  using: composite\n  steps:\n    - run: npm install -g foo@latest\n")
+            (root / ".github/actions/both-manifests").mkdir(parents=True)
+            (root / ".github/actions/both-manifests/action.yaml").write_text(
+                "runs:\n  using: composite\n  steps:\n    - run: 'true'\n")
+            (root / ".github/actions/both-manifests/action.yml").write_text(
+                "runs:\n  using: composite\n  steps:\n    - uses: example/hidden@v3\n")
             (root / ".github/workflows/ci.yml").write_text("""
 on: push
 jobs:
@@ -210,6 +221,7 @@ jobs:
             found = hosted.violations(root)
         self.assertEqual(found, [
             "./.github/actions/ref-yaml: example/ref@v1 is not pinned to a full commit SHA",
+            "./.github/actions/both-manifests: example/hidden@v3 is not pinned to a full commit SHA",
             "./.github/actions/orphan-yaml: pin npm install and npx packages instead of @latest",
             "./.github/actions/orphan-yml: example/orphan-yml@v2 is not pinned to a full commit SHA",
         ])

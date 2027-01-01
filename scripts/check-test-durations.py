@@ -12,6 +12,7 @@ With --slowest N it prints the N slowest cases instead and judges no budget.
 Run: python3 scripts/check-test-durations.py [--slowest N] REPORT...
 """
 import argparse
+import ast
 import json
 import re
 import sys
@@ -25,8 +26,23 @@ VITEST_SUFFIXES = (".test.ts", ".test.tsx", ".test.js", ".test.mjs", ".test.mts"
 PLAYWRIGHT_SUFFIXES = (".spec.ts", ".spec.tsx")
 
 
+JS_TOKEN_OR_COMMENT = re.compile(
+    r"""('(?:\\.|[^'\\\r\n])*'|"(?:\\.|[^"\\\r\n])*"|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/""",
+    re.S,
+)
+JS_TEST_DECL = re.compile(
+    r"""\b(?:it|test)(?:\.[A-Za-z_]\w*)*\s*\(\s*(['"`])((?:\\.|(?!\1)[^\\\r\n])*)\1"""
+)
+SWIFT_TYPE_DECL = re.compile(r"\b(?:class|struct|actor|extension)\s+([A-Za-z_]\w*)\b")
+
+
 def _unescape_js(text):
-    return text.replace("\\'", "'").replace('\\"', '"')
+    return text.replace("\\'", "'").replace('\\"', '"').replace("\\`", "`").replace("\\\\", "\\")
+
+
+def _js_declared_titles(text):
+    stripped = JS_TOKEN_OR_COMMENT.sub(lambda match: match.group(1) or " ", text)
+    return {_unescape_js(match.group(2)) for match in JS_TEST_DECL.finditer(stripped)}
 
 
 def _js_file_has_title(path, title):
@@ -35,8 +51,8 @@ def _js_file_has_title(path, title):
     leaf = title.rsplit(" › ", 1)[-1].rsplit(" > ", 1)[-1].strip()
     if not leaf:
         return False
-    text = _unescape_js(path.read_text(encoding="utf-8", errors="replace"))
-    return title in text or leaf in text
+    declared = _js_declared_titles(path.read_text(encoding="utf-8", errors="replace"))
+    return title in declared or leaf in declared
 
 
 def _pytest_entry_exists(root, suite, title):
@@ -44,32 +60,127 @@ def _pytest_entry_exists(root, suite, title):
     if not SWIFT_IDENTIFIER.fullmatch(bare):
         return False
     sidecar = root / "web/sidecar"
-    def_pattern = re.compile(rf"^\s*(?:async\s+)?def\s+{re.escape(bare)}\s*\(", re.M)
     direct = sidecar / (suite.replace(".", "/") + ".py")
-    if direct.is_file() and def_pattern.search(direct.read_text(encoding="utf-8", errors="replace")):
-        return True
+    if direct.is_file():
+        try:
+            tree = ast.parse(direct.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            return False
+        return any(
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == bare
+            for node in tree.body
+        )
     parts = suite.split(".")
     if len(parts) >= 2:
         parent = sidecar / ("/".join(parts[:-1]) + ".py")
         if parent.is_file():
-            text = parent.read_text(encoding="utf-8", errors="replace")
-            if re.search(rf"^\s*class\s+{re.escape(parts[-1])}\b", text, re.M) and def_pattern.search(text):
-                return True
+            try:
+                tree = ast.parse(parent.read_text(encoding="utf-8", errors="replace"))
+            except SyntaxError:
+                return False
+            cls_name = parts[-1]
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef) and node.name == cls_name:
+                    if any(
+                        isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)) and item.name == bare
+                        for item in node.body
+                    ):
+                        return True
     return False
 
 
-def _swift_texts(root):
-    texts = []
+def _strip_swift_comments_and_strings(text):
+    """Replace Swift comments and string literals with spaces while preserving line structure and braces."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            end = text.find("\n", i)
+            if end == -1:
+                break
+            out.append("\n")
+            i = end + 1
+        elif ch == "/" and nxt == "*":
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if text[i:i + 2] == "/*":
+                    depth += 1
+                    i += 2
+                elif text[i:i + 2] == "*/":
+                    depth -= 1
+                    i += 2
+                else:
+                    if text[i] == "\n":
+                        out.append("\n")
+                    i += 1
+            out.append(" ")
+        elif ch == '"':
+            if text[i:i + 3] == '"""':
+                i += 3
+                while i < n and text[i:i + 3] != '"""':
+                    if text[i] == "\\" and i + 1 < n:
+                        i += 2
+                    else:
+                        if text[i] == "\n":
+                            out.append("\n")
+                        i += 1
+                i += 3
+                out.append(" ")
+            else:
+                i += 1
+                while i < n and text[i] != '"':
+                    if text[i] == "\\" and i + 1 < n:
+                        i += 2
+                    else:
+                        i += 1
+                i += 1
+                out.append(" ")
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _swift_type_bodies(text):
+    """Yield (type_name, body_text) for every class/struct/actor/extension block in a Swift file."""
+    cleaned = _strip_swift_comments_and_strings(text)
+    n = len(cleaned)
+    for match in SWIFT_TYPE_DECL.finditer(cleaned):
+        brace = cleaned.find("{", match.end())
+        if brace == -1:
+            continue
+        depth = 0
+        pos = brace
+        while pos < n:
+            if cleaned[pos] == "{":
+                depth += 1
+            elif cleaned[pos] == "}":
+                depth -= 1
+                if depth == 0:
+                    yield match.group(1), cleaned[brace + 1:pos]
+                    break
+            pos += 1
+
+
+def _swift_methods_by_suite(root):
+    methods = {}
     for directory in (root / "app/TalariaTests", root / "app/TalariaKit/Tests"):
         if directory.is_dir():
             for path in sorted(directory.rglob("*.swift")):
-                texts.append(path.read_text(encoding="utf-8", errors="replace"))
-    return texts
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for suite_name, body in _swift_type_bodies(text):
+                    methods.setdefault(suite_name, set()).update(
+                        re.findall(r"\bfunc\s+([A-Za-z_]\w*)\s*\(", body)
+                    )
+    return methods
 
 
 def stale_entries(over_budget, root=ROOT):
     """Return sorted overBudget keys whose referenced test file or test method no longer exists in `root`."""
-    swift_cache = None
+    swift_methods = None
     stale = []
     for key in sorted(over_budget):
         suite, sep, title = key.partition("::")
@@ -94,11 +205,9 @@ def stale_entries(over_budget, root=ROOT):
             if not _pytest_entry_exists(root, suite, title):
                 stale.append(key)
         elif SWIFT_IDENTIFIER.fullmatch(suite) and SWIFT_IDENTIFIER.fullmatch(title):
-            if swift_cache is None:
-                swift_cache = _swift_texts(root)
-            type_pattern = re.compile(rf"\b(?:class|struct|actor|extension)\s+{re.escape(suite)}\b")
-            func_pattern = re.compile(rf"\bfunc\s+{re.escape(title)}\s*\(")
-            if not any(type_pattern.search(text) and func_pattern.search(text) for text in swift_cache):
+            if swift_methods is None:
+                swift_methods = _swift_methods_by_suite(root)
+            if title not in swift_methods.get(suite, ()):
                 stale.append(key)
         else:
             stale.append(key)

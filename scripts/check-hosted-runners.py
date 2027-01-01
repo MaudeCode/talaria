@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parent.parent
 HOSTED = re.compile(r"(?:ubuntu|macos|windows)-[a-z0-9.-]+|ubuntu-slim|xcode-\d+")
 NAS_CREDENTIALS = re.compile(r"TALARIA_\w*S3")
 LITERAL = re.compile(r"'((?:[^']|'')*)'")
-COMPARISON = re.compile(r"(?:==|!=)\s*$")
 # First-party actions/* may float on a major tag; everything else must be immutable.
 PINNED = re.compile(r"(?:\./.+|actions/[\w.-]+(?:/[\w./-]+)?@[\w.-]+|[\w.-]+/[\w./-]+@[0-9a-f]{40})")
 DOCKERFILES = ("web/Dockerfile",)
@@ -34,25 +33,103 @@ def load(path):
         text=True))
 
 
+def _split_top_level(expr, op):
+    """Split a GitHub Actions expression on top-level `op` (`||` or `&&`), respecting quotes and parentheses."""
+    parts, start, depth, i, n = [], 0, 0, 0, len(expr)
+    while i < n:
+        ch = expr[i]
+        if ch == "'":
+            i += 1
+            while i < n:
+                if expr[i] == "'":
+                    if i + 1 < n and expr[i + 1] == "'":
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0 and expr[i:i + len(op)] == op:
+            parts.append(expr[start:i].strip())
+            i += len(op)
+            start = i
+            continue
+        i += 1
+    parts.append(expr[start:].strip())
+    return parts
+
+
+def _strip_outer_parens(expr):
+    expr = expr.strip()
+    while expr.startswith("(") and expr.endswith(")"):
+        depth, wraps = 0, True
+        i, n = 0, len(expr)
+        while i < n:
+            if expr[i] == "'":
+                i += 1
+                while i < n:
+                    if expr[i] == "'":
+                        if i + 1 < n and expr[i + 1] == "'":
+                            i += 2
+                            continue
+                        i += 1
+                        break
+                    i += 1
+                continue
+            if expr[i] == "(":
+                depth += 1
+            elif expr[i] == ")":
+                depth -= 1
+                if depth == 0 and i < n - 1:
+                    wraps = False
+                    break
+            i += 1
+        if not wraps:
+            break
+        expr = expr[1:-1].strip()
+    return expr
+
+
+def _output_branches(expr):
+    """Every output branch a GitHub Actions expression can evaluate to (excluding pure && predicates)."""
+    expr = _strip_outer_parens(expr)
+    or_parts = _split_top_level(expr, "||")
+    if len(or_parts) > 1:
+        return [branch for part in or_parts for branch in _output_branches(part)]
+    and_parts = _split_top_level(expr, "&&")
+    if len(and_parts) > 1:
+        return _output_branches(and_parts[-1])
+    return [expr]
+
+
 def candidates(label, job):
-    """Every label an expression can yield: its non-compared string literals and the matrix values it names."""
+    """Every value an expression can yield: its output branch literals, matrix expansions, or unresolved branches."""
     if "${{" not in label:
         return [label]
-    found = []
-    for match in LITERAL.finditer(label):
-        before, after = label[:match.start()], label[match.end():]
-        if not COMPARISON.search(before) and not re.match(r"\s*(?:==|!=)", after):
-            found.append(match.group(1))
+    lone = re.fullmatch(r"\$\{\{(.*?)\}\}", label.strip(), re.S)
+    if not lone:
+        return [label]
     matrix = (job.get("strategy") or {}).get("matrix") or {}
-    for match in re.finditer(r"matrix\.([A-Za-z0-9_-]+)", label):
-        before, after = label[:match.start()], label[match.end():]
-        if COMPARISON.search(before) or re.match(r"\s*(?:==|!=)", after):
+    found = []
+    for branch in _output_branches(lone.group(1)):
+        lit = LITERAL.fullmatch(branch)
+        if lit:
+            found.append(lit.group(1).replace("''", "'"))
             continue
-        key = match.group(1)
-        values = matrix.get(key)
-        entries = [*(values if isinstance(values, list) else [values] if values is not None else []),
-                   *(entry.get(key) for entry in matrix.get("include", []) if isinstance(entry, dict) and key in entry)]
-        found += [value if isinstance(value, str) else json.dumps(value) for value in entries]
+        mat = re.fullmatch(r"matrix\.([A-Za-z0-9_-]+)", branch)
+        if mat:
+            key = mat.group(1)
+            values = matrix.get(key)
+            entries = [*(values if isinstance(values, list) else [values] if values is not None else []),
+                       *(entry.get(key) for entry in matrix.get("include", []) if isinstance(entry, dict) and key in entry)]
+            if entries:
+                found += [value if isinstance(value, str) else json.dumps(value) for value in entries]
+                continue
+        found.append(f"${{{{ {branch} }}}}")
     return found or [label]
 
 
@@ -99,6 +176,20 @@ def container_image_violations(where, job):
     return found
 
 
+def scan_local_action(root, action_ref, seen):
+    """Visit a local action directory once, checking both action.yml and action.yaml when present."""
+    normalized = action_ref.rstrip("/")
+    if normalized in seen:
+        return []
+    seen.add(normalized)
+    found = []
+    for action in action_manifests(root / normalized):
+        if NAS_CREDENTIALS.search(action.read_text(encoding="utf-8")):
+            found.append(f"{normalized}: references TALARIA_*S3* NAS credentials")
+        found += unpinned(root, normalized, (load(action).get("runs") or {}).get("steps"), seen)
+    return found
+
+
 def unpinned(root, where, steps, seen):
     """Third-party uses in these steps, and in the local composite actions they call, that are not SHA-pinned."""
     found = []
@@ -111,11 +202,7 @@ def unpinned(root, where, steps, seen):
         if not PINNED.fullmatch(uses):
             found.append(f"{where}: {uses} is not pinned to a full commit SHA")
         elif uses.startswith("./"):
-            normalized = uses.rstrip("/")
-            if normalized not in seen:
-                seen.add(normalized)
-                for action in action_manifests(root / normalized):
-                    found += unpinned(root, normalized, (load(action).get("runs") or {}).get("steps"), seen)
+            found += scan_local_action(root, uses, seen)
     return found
 
 
@@ -123,7 +210,7 @@ def local_actions(root=ROOT):
     actions_dir = root / ".github/actions"
     if not actions_dir.is_dir():
         return []
-    return sorted(actions_dir.rglob("action.y*ml"))
+    return sorted({manifest.parent for manifest in actions_dir.rglob("action.y*ml")})
 
 
 def workflows(root=ROOT):
@@ -160,13 +247,9 @@ def violations(root=ROOT, scope=None):
                 if not HOSTED.fullmatch(label):
                     found.append(f"{name}: job {job_name} can run on {label!r}, which is not a GitHub-hosted runner")
     if scope is None:
-        for manifest in local_actions(root):
-            action_ref = f"./{manifest.parent.relative_to(root).as_posix()}"
-            if NAS_CREDENTIALS.search(manifest.read_text(encoding="utf-8")):
-                found.append(f"{action_ref}: references TALARIA_*S3* NAS credentials")
-            if action_ref not in actions:
-                actions.add(action_ref)
-                found += unpinned(root, action_ref, (load(manifest).get("runs") or {}).get("steps"), actions)
+        for action_dir in local_actions(root):
+            action_ref = f"./{action_dir.relative_to(root).as_posix()}"
+            found += scan_local_action(root, action_ref, actions)
     return found
 
 
