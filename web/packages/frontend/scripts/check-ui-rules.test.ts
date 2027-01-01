@@ -164,12 +164,13 @@ const spec = 'web/packages/frontend/e2e/demo.spec.ts'
 const serverTest = 'web/packages/server/src/demo.test.ts'
 const component = 'web/packages/frontend/src/demo.test.tsx'
 const hosted = 'app/TalariaTests/DemoHostedTests.swift'
+const sidecarTest = 'web/sidecar/tests/test_demo.py'
 
 // Each row holds a rule, its file, a defect with the line the rule must name, and clean code from the same place.
 it.each<[rule: string, file: string, defect: string, line: number, clean: string]>([
   ['clock-chat-worker-construction', 'web/sidecar/tests/test_chat_turn.py',
     'def test_busy():\n    def init(self, **kwargs):\n        orig_init(self, **kwargs)\n        if first:\n            self.interrupt = lambda message: None\n            self.block = gate\n            started.set()\n', 2,
-    'def test_busy():\n    class HeldAgent(FakeAgent):\n        def run_conversation(self, **kwargs):\n            started.set()\n            gate.wait(5)\n'],
+    'def test_busy():\n    class HeldAgent(FakeAgent):\n        def run_conversation(self, **kwargs):\n            started.set()\n            gate.wait(EVENT_CEILING)\n'],
   ['snapshot-agent-restore-confirmation', 'web/packages/server/src/api/agent-backup.test.ts',
     "it('restores', async () => {\n  expect((await confirm(true)).status).toBe(200)\n  const status = AgentRestoreStatusSchema.parse(await json())\n", 2,
     "it('restores', async () => {\n  expect((await confirm(true)).status).toBe(200)\n  const status = await vi.waitFor(async () => {\n"],
@@ -188,6 +189,14 @@ it.each<[rule: string, file: string, defect: string, line: number, clean: string
   ['clock-short-wait data that is not a wait', component, "await screen.findByText('Saved', {}, { timeout: 3000, interval: 5 })\n", 1,
     "expect(read()).toEqual({ timeout: 500 })\nopen(path, { timeout: 5000 })\nconst row = { transport: 'http', timeout: 5, enabled: true }\n"],
   ['clock-short-wait an App wait', hosted, 'await fulfillment(of: [done], timeout: 2)\n', 1, 'await fulfillment(of: [done], timeout: 10)\n'],
+  ['clock-sidecar-short-wait a command', sidecarTest, "done = run_agent(['-c', script],\n                 env=env, timeout=60)\n", 2, "done = run_agent(['-c', script], env=env)\nread(timeout=0)\ncontrol(quick_timeout=2.0)\n"],
+  ['clock-sidecar-short-wait a process', sidecarTest, 'owner.wait(timeout=.5)\n', 1, 'owner.wait(timeout=EVENT_CEILING)\n'],
+  ['clock-sidecar-short-wait a positional deadline', sidecarTest, "start()\nout, _ = owner.communicate('go', 10)\n", 2, "out, _ = owner.communicate('go', EVENT_CEILING)\nos.path.join(root, str(5))\n"],
+  ['clock-sidecar-short-wait a deadline on the next line', sidecarTest, 'assert ready.wait(\n    5,\n)\n', 1, 'assert ready.wait(\n    EVENT_CEILING,\n)\n'],
+  ['clock-sidecar-short-wait an awaited call', sidecarTest, 'await asyncio.wait_for(viewer.recv(), 20)\n', 1, 'await asyncio.wait_for(viewer.recv(), STEP_CEILING)\n'],
+  ['clock-sidecar-short-wait a wait on another thread', sidecarTest, 'await asyncio.to_thread(peer.blocked.wait, 25)\n', 1, 'await asyncio.to_thread(peer.blocked.wait, STEP_CEILING)\nawait asyncio.to_thread(read, 25)\n'],
+  ['clock-sidecar-short-wait a hand-written poll', sidecarTest, 'deadline = time.monotonic() + 5\n', 1, 'wait_for(path.exists)\n'],
+  ['clock-sidecar-short-wait a file\'s own ceiling', sidecarTest, 'WAIT = 5\nassert ready.wait(WAIT)\n', 1, 'OPEN_TURN_WAIT_S = 5\n'],
   ['clock-shell-sleep', 'app/scripts/test-demo', 'start &\n  sleep 2\n', 2, 'start &\nwait_until "the record" test -e record\n'],
   ['host-home-write a directory', serverTest, "mkdirSync(join(homedir(), '.cache'), { recursive: true })\n", 1, "mkdirSync(join(tmpdir(), 'x'))\nexpect(path(home)).toBe(join(homedir(), 'x.yaml'))\n"],
   ['host-home-write a temporary directory', serverTest, "const dir = tempDir('media-', join(homedir(), '.cache'))\n", 1, "const dir = tempDir('media-')\n"],

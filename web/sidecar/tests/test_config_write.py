@@ -621,13 +621,14 @@ def test_config_set_waits_for_the_agents_config_lock(hermes_home: pathlib.Path) 
 from hermes_cli import auth
 from hermes_cli.config import _path_write_lock
 
-contended, failures = threading.Event(), []
+blocked, settled, failures = [], threading.Event(), []
 kernel_lock = auth._kernel_lock
 def observed(handle, acquire):
     try:
         return kernel_lock(handle, acquire)
     except OSError:
-        contended.set()
+        blocked.append(True)
+        settled.set()
         raise
 auth._kernel_lock = observed
 
@@ -636,14 +637,17 @@ def save():
         registry.methods["config.set"](None, {**params, "config": {"model": "changed"}})
     except BaseException as exc:  # noqa: BLE001 - reported by the main thread
         failures.append(exc)
+    finally:
+        settled.set()
 
 with _path_write_lock(path, "config"):
     writer = threading.Thread(target=save)
     writer.start()
-    assert contended.wait(10), "config.set did not wait for the Agent's config.yaml lock"
+    settled.wait()
+    assert blocked, ("config.set did not wait for the Agent's config.yaml lock", failures)
     assert path.read_text() == "model: original\n"
-writer.join(10)
-assert not writer.is_alive() and not failures, failures
+writer.join()
+assert not failures, failures
 assert config.read_config(path)["config"] == {"model": "changed"}
 ''')
 

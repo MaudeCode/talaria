@@ -2,7 +2,7 @@
 import json
 import pathlib
 
-from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
+from conftest import AGENT_DIR, STEP_CEILING, isolated_env, requires_agent, run_agent
 
 FIXTURE = pathlib.Path(__file__).resolve().parents[3] / "contracts" / "fixtures" / "mcp-parallel-calls.json"
 
@@ -24,7 +24,7 @@ async def overlap() -> str:
     if active > 1:
         sibling.set()
     try:
-        await asyncio.wait_for(sibling.wait(), 10)
+        await asyncio.wait_for(sibling.wait(), CEILING)
         return "2"
     except TimeoutError:
         return "1"
@@ -41,10 +41,10 @@ server.run(transport, **({"host": "127.0.0.1", "port": int(sys.argv[2])} if tran
 @requires_agent
 def test_native_parallel_calls_follow_the_fixture_on_disposable_transports(tmp_path):
     stub = tmp_path / "parallel_stub.py"
-    stub.write_text(STUB_SERVER)
+    stub.write_text(f"CEILING = {STEP_CEILING}\n" + STUB_SERVER)
     probe = pathlib.Path(__file__).with_name("probe_mcp_parallel_calls.py")
     run = run_agent([str(probe), str(AGENT_DIR), str(stub), str(FIXTURE)], env=isolated_env(tmp_path / ".hermes"),
-                    capture_output=True, text=True, timeout=300)
+                    capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr[-4000:]
     observed = json.loads(run.stdout.strip().splitlines()[-1])
     expected = {case["name"]: "parallel" if case["expected"]["state"] == "parallel" else "serial" for case in json.loads(FIXTURE.read_text())["cases"]}

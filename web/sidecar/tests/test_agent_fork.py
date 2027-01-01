@@ -12,7 +12,7 @@ import pytest
 
 import conftest
 from agent_fork import ForkedProcess, ForkHelper, supported
-from conftest import isolated_env
+from conftest import EVENT_CEILING, isolated_env
 
 
 @pytest.fixture
@@ -65,13 +65,13 @@ def test_children_of_one_helper_share_no_state(helper, tmp_path):
     second = start(helper, tmp_path / "b", STATE, "second")
     assert json.loads(second.stdout.readline()) == [second.pid, second.pid, str(tmp_path / "b/home"), None, ["second"]]
     assert opened == [first.pid, first.pid, str(tmp_path / "a/home"), "a", ["first"]]
-    assert first.communicate("\n", timeout=30) == ("first\n", "") and second.communicate("\n", timeout=30) == ("second\n", "")
+    assert first.communicate("\n", timeout=EVENT_CEILING) == ("first\n", "") and second.communicate("\n", timeout=EVENT_CEILING) == ("second\n", "")
     assert first.returncode == second.returncode == 0
 
 
 def test_a_child_shows_the_command_and_environment_it_runs(helper, tmp_path):
     code = "import json; print(json.dumps([open('/proc/self/' + name).read().split(chr(0)) for name in ('cmdline', 'environ')]))"
-    command, environment = json.loads(start(helper, tmp_path, code, "an argument", ONLY="here").communicate(timeout=30)[0])
+    command, environment = json.loads(start(helper, tmp_path, code, "an argument", ONLY="here").communicate(timeout=EVENT_CEILING)[0])
     assert command == [sys.executable, "-c", code, "an argument", ""]
     assert {"ONLY=here", f"HERMES_HOME={tmp_path / 'home'}"} <= set(environment)
 
@@ -83,7 +83,7 @@ from agent_fork import INHERITED, ForkedProcess
 child = ForkedProcess(INHERITED, [sys.executable, "-c", "import os; print(os.getppid(), flush=True); raise SystemExit(3)"], env=dict(os.environ))
 print(child.wait())
 """
-    assert start(helper, tmp_path, code).communicate(timeout=30) == (f"{helper.process.pid}\n3\n", "")
+    assert start(helper, tmp_path, code).communicate(timeout=EVENT_CEILING) == (f"{helper.process.pid}\n3\n", "")
 
 
 @pytest.mark.parametrize(("code", "status", "error"), [
@@ -93,7 +93,7 @@ print(child.wait())
 ])
 def test_the_caller_sees_how_a_child_ended(helper, tmp_path, code, status, error):
     child = start(helper, tmp_path, code)
-    assert error in child.communicate(timeout=30)[1]
+    assert error in child.communicate(timeout=EVENT_CEILING)[1]
     assert child.returncode == child.poll() == status
 
 
@@ -123,7 +123,7 @@ def test_the_helper_and_its_children_end_with_the_worker(library, killed):
             worker.stdin.write("\n")
             worker.stdin.flush()
         for name, (_, pidfd) in watched.items():
-            assert select.select([pidfd], [], [], 10)[0], f"the {name} outlived its worker"
+            assert select.select([pidfd], [], [], EVENT_CEILING)[0], f"the {name} outlived its worker"
     finally:
         worker.kill()
         worker.communicate()

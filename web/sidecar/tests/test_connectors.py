@@ -5,13 +5,12 @@ connected without a chat session."""
 from __future__ import annotations
 
 import json
-import time
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, assert_matches, requires_agent, run_agent
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, requires_agent, run_agent, wait_for
 from connectors_portal import Portal, seed_identity, serve
 from talaria_sidecar import SIDECAR_RPC_VERSION
 
@@ -146,12 +145,8 @@ def test_a_page_connect_turns_connected_without_a_chat_session(connected, hermes
     assert portal.connect_count == 1
 
     portal.finish_authorization("gmail")
-    deadline = time.monotonic() + 20
-    view = started
-    while time.monotonic() < deadline and not view["settled"]:
-        time.sleep(0.2)
-        view = result(connected, "connectors.operation", hermes_home, op_id=started["op_id"])
-    assert view["settled"] and view["targets"][0]["state"] == "connected"
+    view = wait_for(lambda: read if (read := result(connected, "connectors.operation", hermes_home, op_id=started["op_id"]))["settled"] else None)
+    assert view["targets"][0]["state"] == "connected"
     assert view["targets"][0].get("connect_url") is None
     assert condition(call(connected, "connectors.respond", hermes_home, op_id=started["op_id"], action="continue")) == "operation_settled"
 
@@ -177,10 +172,7 @@ def test_result_reconnect_uses_an_account_fenced_native_operation(hermes_home, p
             assert result(proc, "connectors.connect", hermes_home, connector="gmail", nous_account_id=account["account_id"])["op_id"] == started["op_id"]
             assert portal.connect_count == 1 and (hermes_home / "auth.json").read_bytes() == auth_before
             portal.finish_authorization("gmail")
-            deadline = time.monotonic() + 20
-            while not (view := result(proc, "connectors.operation", hermes_home, op_id=started["op_id"]))["settled"]:
-                assert time.monotonic() < deadline
-                time.sleep(0.1)
+            view = wait_for(lambda: read if (read := result(proc, "connectors.operation", hermes_home, op_id=started["op_id"]))["settled"] else None)
             assert view["targets"][0]["state"] == "connected"
             with portal.lock:
                 portal.accounts.pop("conn-gmail-1")
@@ -277,7 +269,7 @@ def run_chat_probe(tmp_path, portal, mode: str) -> dict:
     home.mkdir()
     with serve(portal) as origin:
         run = run_agent(["-c", CHAT_PROBE, str(AGENT_DIR), mode], env=isolated_env(home, **seed_identity(home, origin)),
-                        capture_output=True, text=True, timeout=90)
+                        capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     return json.loads(run.stdout.strip().splitlines()[-1])
 
@@ -322,7 +314,7 @@ print(json.dumps({"launch": launch, "remote": remote, "view": operation_view(Con
 def test_an_mcp_operation_carries_the_agents_launch_line_with_keys_masked_and_only_env_names(tmp_path):
     from conftest import isolated_env
 
-    run = run_agent(["-c", LAUNCH_PROBE, str(AGENT_DIR), KEY], env=isolated_env(tmp_path), capture_output=True, text=True, timeout=90)
+    run = run_agent(["-c", LAUNCH_PROBE, str(AGENT_DIR), KEY], env=isolated_env(tmp_path), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     observed = json.loads(run.stdout.strip().splitlines()[-1])
     assert_matches("connectors.operation", observed["view"])

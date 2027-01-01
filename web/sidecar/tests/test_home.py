@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import AGENT_DIR, fake_module, isolated_env, requires_agent, run_agent
+from conftest import AGENT_DIR, EVENT_CEILING, fake_module, isolated_env, requires_agent, run_agent
 from talaria_sidecar import home as home_module
 from talaria_sidecar.errors import RpcError
 
@@ -304,7 +304,7 @@ def test_concurrent_scope_entries_share_one_build(tmp_path, monkeypatch, cached_
     (home / "config.yaml").write_text('{"TERMINAL_ENV": "ssh"}')
     active_home = ContextVar("test-home", default=None)
     fake_module(monkeypatch, "hermes_constants", set_hermes_home_override=active_home.set, reset_hermes_home_override=active_home.reset)
-    barrier = threading.Barrier(4, timeout=10)
+    barrier = threading.Barrier(4, timeout=EVENT_CEILING)
     errors = []
 
     def enter():
@@ -319,7 +319,7 @@ def test_concurrent_scope_entries_share_one_build(tmp_path, monkeypatch, cached_
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(15)
+        thread.join(EVENT_CEILING)
     assert not any(thread.is_alive() for thread in threads)
     assert errors == []
     assert cached_scopes.reads.count(("config", home)) == 1
@@ -404,7 +404,7 @@ def test_concurrent_profiles_resolve_only_their_own_credentials_on_the_installed
     # The launch profile's credentials arrive only through the process environment (systemd, op run).
     env = isolated_env(root, OPENAI_API_KEY="sk-launch", LAUNCH_ENV_ONLY="launch")
     probe = Path(__file__).with_name("profile_isolation_probe.py")
-    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     results = json.loads(run.stdout.strip().splitlines()[-1])
 
@@ -438,7 +438,7 @@ def test_concurrent_turns_run_under_their_own_profiles_terminal_backend_on_the_i
     # The host default, plus a launch-only policy key with no file to rebuild it from (systemd, op run).
     env = isolated_env(root, TERMINAL_ENV="local", TERMINAL_SSH_USER="launch-user")
     probe = Path(__file__).with_name("terminal_scope_probe.py")
-    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     turns, default_image = seen["turns"], seen["default_image"]  # The Agent owns its default sandbox image.
@@ -486,7 +486,7 @@ os.environ["TERMINAL_SSH_USER"] = "edited-after-freeze"
 print(json.dumps({"before": before, "after": seen(root), "named": seen(root / "profiles" / "alpha")}))
 """
     env = isolated_env(root, TERMINAL_ENV="local", TERMINAL_SSH_USER="launch-user")
-    run = run_agent(["-c", code, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", code, str(AGENT_DIR)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     root_turn = {"env_type": "ssh", "ssh_host": "root-host", "ssh_user": "launch-user"}
     assert json.loads(run.stdout.strip().splitlines()[-1]) == {
@@ -504,7 +504,7 @@ def test_runtime_env_waits_for_a_launch_policy_import_in_flight(tmp_path, monkey
     package.mkdir()
     (package / "__init__.py").write_text("")
     (package / "launch_profile_policy.py").write_text(
-        "import threading\nimport _tal525_gate\n_tal525_gate.started.set()\n_tal525_gate.release.wait(10)\n"
+        f"import threading\nimport _tal525_gate\n_tal525_gate.started.set()\n_tal525_gate.release.wait({EVENT_CEILING})\n"
         "_lock = threading.Lock()\n_snapshot = {'OPENAI_API_KEY': 'sk-launch', 'KEPT': 'kept'}\n"
     )
     gate = fake_module(monkeypatch, "_tal525_gate", started=threading.Event(), release=threading.Event())
@@ -515,7 +515,7 @@ def test_runtime_env_waits_for_a_launch_policy_import_in_flight(tmp_path, monkey
 
     importer = threading.Thread(target=importlib.import_module, args=("tui_gateway.launch_profile_policy",))
     importer.start()
-    assert gate.started.wait(10)
+    assert gate.started.wait(EVENT_CEILING)
     errors = []
     # Set once the editor asks for the policy module while its first import is held, or once the editor gave up.
     reached = threading.Event()
@@ -531,10 +531,10 @@ def test_runtime_env_waits_for_a_launch_policy_import_in_flight(tmp_path, monkey
     monkeypatch.setattr(home_module, "importlib", types.SimpleNamespace(import_module=import_module))
     editor = threading.Thread(target=edit)
     editor.start()
-    assert reached.wait(10)
+    assert reached.wait(EVENT_CEILING)
     gate.release.set()
-    importer.join(10)
-    editor.join(10)
+    importer.join(EVENT_CEILING)
+    editor.join(EVENT_CEILING)
     assert errors == []
     assert sys.modules["tui_gateway.launch_profile_policy"]._snapshot == {"KEPT": "kept"}
 
@@ -594,7 +594,7 @@ for _ in range(2):
         seen.append((current_secret_scope() or {}).get("TESTVAULT_API_KEY"))
 print(json.dumps(seen))
 """
-    run = run_agent(["-c", code, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", code, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     # A plugin whose register raises does not fail the call or keep its sibling's source from loading.
     assert json.loads(run.stdout.strip().splitlines()[-1]) == ["stub-vault-key", "stub-vault-key"]

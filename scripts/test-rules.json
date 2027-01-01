@@ -50,6 +50,22 @@
       ],
       "message": "test-audit clock: a wait that must succeed takes the suite's shared ceiling: the App's 10 s (drop timeout: from a helper, pass 10 to fulfillment or XCTWaiter), the Web frontend and server unit tests' 15 s from src/test/setup.ts, or Playwright's own from playwright.config.ts (pass no timeout to findBy*, waitFor, poll, a locator action or a page assertion); prove an absence at the event that would have produced it or by one read after a committed render, never by a shorter deadline (docs/testing.md)"
     },
+    "clock-sidecar-short-wait": {
+      "paths": [
+        "web/sidecar/tests/"
+      ],
+      "patterns": [
+        "(?<![\\w$\"'])timeout(?::\\s*(?:float|int)\\b[^=]*)?\\s*=\\s*(?:0*\\.\\d+|0*[1-9][\\d_]*(?:\\.\\d+)?)(?![\\d.])",
+        "\\bmonotonic\\(\\)\\s*(?:\\+|-\\s*[\\w.]+\\s*<=?)\\s*(?:0*\\.\\d+|0*[1-9][\\d_]*(?:\\.\\d+)?)(?![\\d.])",
+        "^\\s*(?:\\w+_)?(?:WAIT|CEILING|TIMEOUT|DEADLINE)\\s*=\\s*(?:0*\\.\\d+|0*[1-9][\\d_]*(?:\\.\\d+)?)(?![\\d.])"
+      ],
+      "multilinePatterns": [
+        "\\.(?:wait|join|communicate|acquire|result|settimeout)\\(\\s*(?:<args>,\\s*)?(?:0*\\.\\d+|0*[1-9][\\d_]*(?:\\.\\d+)?)(?![\\d.])\\s*,?\\s*\\)",
+        "\\b(?:wait_for|asyncio\\.timeout|select\\.select)\\(\\s*(?:<args>,\\s*)?(?:0*\\.\\d+|0*[1-9][\\d_]*(?:\\.\\d+)?)(?![\\d.])\\s*,?\\s*\\)",
+        "\\bto_thread\\(\\s*[\\w.]+\\.(?:wait|join|communicate|acquire|result|next_message),\\s*(?:0*\\.\\d+|0*[1-9][\\d_]*(?:\\.\\d+)?)(?![\\d.])\\s*,?\\s*\\)"
+      ],
+      "message": "test-audit clock: a sidecar wait that must succeed takes EVENT_CEILING, or STEP_CEILING inside a command that run_agent bounds: poll with wait_for (conftest.py), and pass run_agent no timeout, because it ends a hang itself; only a read that expects silence or a test whose subject is the timeout holds a literal one, as an exception with its reason (docs/testing.md)"
+    },
     "clock-settled-offset": {
       "paths": [
         "app/TalariaTests/"

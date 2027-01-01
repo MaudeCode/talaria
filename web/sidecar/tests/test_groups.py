@@ -13,7 +13,7 @@ from conftest import fake_module, peer_env, requires_agent, run_agent
 @pytest.mark.parametrize("scenario", ["round-trip", "approval", "stop", "partial", "lead"])
 def test_native_group_round_trip(tmp_path, scenario):
     result = run_agent([str(Path(__file__).parent / "fixtures/group_peer.py"), scenario],
-                       env=peer_env(tmp_path), capture_output=True, text=True, timeout=150, check=False)
+                       env=peer_env(tmp_path), capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

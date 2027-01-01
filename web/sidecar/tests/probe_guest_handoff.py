@@ -102,7 +102,7 @@ class ControlledStop:
             self.waiting.clear()
             self.ticks += 1
             self.condition.notify_all()
-        assert self.waiting.wait(10), "native worker did not finish its tick"
+        self.waiting.wait()
 
 
 stop = ControlledStop()
@@ -139,7 +139,7 @@ else:
             clock[0] += params.get("advance", 301)
             for worker, controlled in ((handoff._worker_thread, stop), (sidecar_runtime._profile_handoff_thread, profile_stop)):
                 if worker and worker.is_alive():
-                    assert controlled.waiting.wait(10)
+                    controlled.waiting.wait()
                     controlled.tick()
             return snapshot()
 
@@ -150,8 +150,7 @@ else:
             flow = oauth._flow(Path(os.environ["HERMES_HOME"]), params["flow_id"])
             for thread in threading.enumerate():
                 if thread.name == f"oauth-{flow.flow_id[:6]}":
-                    thread.join(15)
-                    assert not thread.is_alive()
+                    thread.join()
             return oauth.poll(flow.home, flow.flow_id)
 
         def native_start(ctx, params):

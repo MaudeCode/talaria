@@ -14,7 +14,7 @@ def test_native_mcp_events_utilities_consent_and_subscription_state(tmp_path):
     stub.write_text(STUB_SERVER)
     probe = pathlib.Path(__file__).with_name("probe_mcp_events.py")
     run = run_agent([str(probe), str(AGENT_DIR), str(stub), str(FIXTURE)], env=isolated_env(tmp_path / ".hermes"),
-                    capture_output=True, text=True, timeout=180)
+                    capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr[-4000:]
     outcome = json.loads(run.stdout.strip().splitlines()[-1])
     assert outcome == {"utilities": "native", "consent": ["mcp-events/events", "mcp-events/events"], "states": "observed"}, outcome

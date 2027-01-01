@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import fake_module
+from conftest import EVENT_CEILING, fake_module
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import display
 from talaria_sidecar.rpc import CallContext, RpcServer
@@ -74,7 +74,7 @@ def test_a_view_keeps_its_ticket_to_the_server_and_controls_through_its_own_conn
     result = {}
     viewer = threading.Thread(target=lambda: result.update(display.view(ctx, {"profile_home": str(tmp_path)})))
     viewer.start()
-    assert ready.wait(10)
+    assert ready.wait(EVENT_CEILING)
     (event, data), = frames
     assert event == "ready"
     assert data["rfb_url"] == "ws://127.0.0.1:47231/api/display/ws?display_ticket=tic%2Fket%2B1"
@@ -82,7 +82,7 @@ def test_a_view_keeps_its_ticket_to_the_server_and_controls_through_its_own_conn
 
     assert display.lease({"view_id": data["view_id"]}, "acquire") == {"lease": {"holder": "human", "viewer_hash": "abc"}}
     ctx.cancel_event.set()
-    viewer.join(10)
+    viewer.join(EVENT_CEILING)
     assert result == {"ended": True}
     # Observe, take over and the closing hand-back all ride the view's one connection, under the id it minted.
     assert owner.calls == [(1, "display.observe", {}), (1, "display.lease.acquire", {"viewer_id": "minted-1"}), (1, "display.lease.release", {"viewer_id": "minted-1"})]

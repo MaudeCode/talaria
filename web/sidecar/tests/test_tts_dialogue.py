@@ -12,12 +12,11 @@ import types
 
 import pytest
 
-from conftest import fake_module
+from conftest import EVENT_CEILING, fake_module
 from talaria_sidecar.errors import Cancelled, InvalidParams, RpcError
 from talaria_sidecar.methods import build_methods
 
 SECRET = 'synthetic-eleven-key'
-WAIT = 10
 
 
 class Clock:
@@ -120,7 +119,7 @@ def dialogue(monkeypatch, tmp_path):
         thread = threading.Thread(target=call, daemon=True)
         threads.append((ctx, thread))
         thread.start()
-        assert ctx.ready.wait(WAIT), outcome
+        assert ctx.ready.wait(EVENT_CEILING), outcome
         stream_id = ctx.frames[0][1]['stream_id']
         push = lambda **params: methods['tts.dialogue_push'](None, {'stream_id': stream_id, **params})  # noqa: E731
         return types.SimpleNamespace(ctx=ctx, socket=state['connects'][-1][2], outcome=outcome, thread=thread,
@@ -131,7 +130,7 @@ def dialogue(monkeypatch, tmp_path):
     yield state
     for ctx, thread in threads:
         ctx.cancel.set()
-        thread.join(WAIT)
+        thread.join(EVENT_CEILING)
 
 
 def test_a_reply_is_pushed_sentence_by_sentence_and_its_audio_relayed_in_order(dialogue):
@@ -146,7 +145,7 @@ def test_a_reply_is_pushed_sentence_by_sentence_and_its_audio_relayed_in_order(d
     socket.answer(audio='Qg==', alignment=None)
     stream.push(end=True)
     socket.answer(is_final=True)
-    stream.thread.join(WAIT)
+    stream.thread.join(EVENT_CEILING)
     assert stream.outcome == {'result': {'audio_chunks': 2}}
     assert socket.sent == [
         {'voices': ['voice-a']},
@@ -169,7 +168,7 @@ def test_an_idle_stream_keeps_the_socket_alive_before_elevenlabs_closes_it_at_20
     opened = dialogue['clock'].now
     while keep_alive not in stream.socket.sent[1:]:
         stream.socket.idle.clear()
-        assert stream.socket.idle.wait(WAIT)
+        assert stream.socket.idle.wait(EVENT_CEILING)
     assert dialogue['clock'].now - opened < 20
     assert stream.socket.sent[-1] == keep_alive
 
@@ -197,7 +196,7 @@ def test_flash_and_turbo_v2_5_speak_word_by_word_over_text_to_speech(dialogue, m
     stream.push(text='are clean.', end=True)
     socket.answer(audio='Qg==')
     socket.answer(isFinal=True)
-    stream.thread.join(WAIT)
+    stream.thread.join(EVENT_CEILING)
     assert stream.outcome == {'result': {'audio_chunks': 2}}
     assert socket.sent[1:] == [
         {'text': 'Sure, the ', 'try_trigger_generation': True},
@@ -229,7 +228,7 @@ def test_a_cancel_closes_the_socket_and_releases_the_stream(dialogue):
     stream = dialogue['start']()
     stream.push(text='Interrupted.')
     stream.ctx.cancel.set()
-    stream.thread.join(WAIT)
+    stream.thread.join(EVENT_CEILING)
     assert stream.outcome['error'].data['condition'] == 'cancelled'
     assert stream.socket.closed.is_set()
     assert {'close_socket': True} not in stream.socket.sent
@@ -241,7 +240,7 @@ def test_a_cancel_closes_the_socket_and_releases_the_stream(dialogue):
 def test_an_elevenlabs_error_fails_the_stream_and_closes_the_socket(dialogue):
     stream = dialogue['start']()
     stream.socket.answer(message='The synthesis backend is overloaded', error='internal_error', code=1011)
-    stream.thread.join(WAIT)
+    stream.thread.join(EVENT_CEILING)
     error = stream.outcome['error']
     assert error.data['condition'] == 'tts_failed' and 'overloaded' in str(error)
     assert SECRET not in str(error)
@@ -262,7 +261,7 @@ def test_an_elevenlabs_refusal_no_retry_fixes_is_named_without_its_message(dialo
         stream.socket.answer(message='Invalid API key', error='authentication_required', code=1008)
     else:
         stream.socket.drop('received 1008 (policy violation) quota_exceeded; then sent 1008 (policy violation) quota_exceeded')
-    stream.thread.join(WAIT)
+    stream.thread.join(EVENT_CEILING)
     error = stream.outcome['error']
     assert error.data['condition'] == condition
     assert not any(detail in str(error) for detail in ('credits', 'Invalid API key', '1008', SECRET))

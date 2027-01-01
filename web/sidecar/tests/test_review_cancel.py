@@ -17,7 +17,7 @@ def test_delete_clear_and_shutdown_cancel_the_admitted_background_review(tmp_pat
     root = tmp_path / ".hermes"
     root.mkdir()
     probe = Path(__file__).with_name("review_cancel_probe.py")
-    run = run_agent([str(probe), str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent([str(probe), str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     assert out == {

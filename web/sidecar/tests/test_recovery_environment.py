@@ -9,7 +9,7 @@ import tempfile
 
 import pytest
 
-from conftest import AGENT_DIR, SIDECAR_ROOT, isolated_env, requires_agent, run_agent, wait_for
+from conftest import AGENT_DIR, EVENT_CEILING, SIDECAR_ROOT, STEP_CEILING, isolated_env, requires_agent, run_agent, wait_for
 from test_agent_mutation import native_agent
 
 pytestmark = requires_agent
@@ -67,7 +67,7 @@ def recover(layout, complete=False):
         child = subprocess.Popen([str(old / 'bin/python'), '-m', 'talaria_sidecar.agent_mutation', '--recover-current', str(root), revision if complete else ''],
                                  cwd=root, env=env, stdin=subprocess.PIPE, stdout=out, stderr=err)
         try:
-            child.wait(timeout=20)
+            child.wait(timeout=EVENT_CEILING)
         finally:
             child.stdin.close()
             if child.poll() is None:
@@ -212,7 +212,7 @@ def stop_worker(timeout=None):
         "class ProcessRegistry:\n _lock = threading.Lock()\n _running = {}\n def recover_from_checkpoint(self): return 0\n"
         "process_registry = ProcessRegistry()\n")
     args = dict(root=str(root), home=str(home), old=str(old / 'bin/python'), revision=revision,
-                facts=str(facts), selectedFacts=facts.read_text(), web=str(SIDECAR_ROOT.parent))
+                facts=str(facts), selectedFacts=facts.read_text(), web=str(SIDECAR_ROOT.parent), ceiling=STEP_CEILING * 1000)
     script = tmp_path / 'recovery.mjs'
     script.write_text("import {createApp} from " + json.dumps((server / 'app.js').as_uri()) + ";\n"
         + "import {createDeps} from " + json.dumps((server / 'runtime.js').as_uri()) + ";\n"
@@ -240,7 +240,7 @@ try {
  writeFileSync(a.facts,'{');
  deps.updates.startAutoApply();
  // The server publishes each recovery phase through recoveryChanged; wait for a terminal one under one ceiling.
- const ceiling=setTimeout(()=>settle(),30000);
+ const ceiling=setTimeout(()=>settle(),a.ceiling);
  await settled; clearTimeout(ceiling);
  assert.equal(deps.updates.cachedStatus().agent_recovery.phase,'complete',JSON.stringify({logs,phases,status:deps.updates.cachedStatus()}));
  assert.ok(phases.includes('waiting'),JSON.stringify(phases));
@@ -255,7 +255,7 @@ try {
  deps?.updates.stopAutoApply(); await client.close(); await deps?.sessionStore.close();
 }
 ''')
-    result = subprocess.run(['node', str(script)], env=isolated_env(home), capture_output=True, text=True, timeout=45)
+    result = subprocess.run(['node', str(script)], env=isolated_env(home), capture_output=True, text=True, timeout=EVENT_CEILING)
     assert result.returncode == 0, (result.stdout + result.stderr)[-12000:]
     assert 'same-server selected-environment retry and Agent RPCs verified' in result.stdout
     assert not receipt.exists()

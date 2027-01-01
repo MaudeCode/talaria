@@ -16,7 +16,7 @@ import types
 import urllib.error
 
 import pytest
-from conftest import AGENT_DIR, SidecarProcess, fake_module, isolated_env, requires_agent, run_agent
+from conftest import AGENT_DIR, EVENT_CEILING, SidecarProcess, fake_module, isolated_env, requires_agent, run_agent
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from talaria_sidecar.methods import usage
 
@@ -239,7 +239,7 @@ def test_a_pool_account_usage_read_never_refreshes_its_credential(tmp_path):
     the credential, and the Anthropic read goes through the Agent's fetcher with the account's own key."""
     root = tmp_path / ".hermes"
     root.mkdir()
-    run = run_agent(["-c", READ_ONLY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", READ_ONLY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     assert seen["refreshes"] == [], seen
@@ -384,7 +384,7 @@ for profile in ['work', 'home', 'missing', 'work']:
     seen.append([balance['status'], [r['credential_id'] for r in rows if r['matches_api_key']], absent['status']])
 print(json.dumps({'seen': seen, 'requests': requests, 'revisions': revisions}))
 '''
-    run = run_agent(['-c', code, str(AGENT_DIR)], env=isolated_env(root, OPENROUTER_API_KEY='sk-root-must-not-leak'), capture_output=True, text=True, timeout=120)
+    run = run_agent(['-c', code, str(AGENT_DIR)], env=isolated_env(root, OPENROUTER_API_KEY='sk-root-must-not-leak'), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     result = json.loads(run.stdout.strip().splitlines()[-1])
     assert result['seen'] == [['ok', ['work'], 'no_key'], ['ok', ['home'], 'no_key'], ['no_key', [], 'no_key'], ['ok', ['work'], 'no_key']], (result, run.stderr[-6000:])
@@ -455,7 +455,6 @@ def test_a_loopback_quota_read_still_parses_and_bounds_failures(monkeypatch):
     A refusal's body is read under the same deadline (TAL-2188): a prompt one keeps its code, a stalled one drops it."""
     body = json.dumps({"data": {"usage": 3, "limit": 100, "label": "synthetic"}}).encode()
     expired = b'{"error":{"code":"api_key_expired"}}'
-    monkeypatch.setattr(usage, "_BALANCE_TIMEOUT_SECONDS", 0.3)
 
     def truncated(h):
         h.send_response(200)
@@ -474,7 +473,7 @@ def test_a_loopback_quota_read_still_parses_and_bounds_failures(monkeypatch):
 
         def __call__(self, h):
             self.head(h)
-            self.release.wait(10)  # the test's ceiling, never its verdict: the read returns while this is held
+            self.release.wait(EVENT_CEILING)  # the test's ceiling, never its verdict: the read returns while this is held
             self.answered.set()
 
     def refusal_head(h):
@@ -497,6 +496,7 @@ def test_a_loopback_quota_read_still_parses_and_bounds_failures(monkeypatch):
     for name, respond in answers.items():
         with _loopback(respond) as (base, _):
             monkeypatch.setitem(usage._BALANCE_URLS, "openrouter", f"{base}/key")
+            monkeypatch.setattr(usage, "_BALANCE_TIMEOUT_SECONDS", 0.3 if isinstance(respond, Stall) else EVENT_CEILING)
             result = _read("openrouter", api_key="sk-synthetic-bounds")
             if isinstance(respond, Stall):
                 assert not respond.answered.is_set(), f"{name}: the read waited for the stalled server instead of its deadline"

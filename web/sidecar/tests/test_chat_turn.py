@@ -10,7 +10,7 @@ import types
 
 import pytest
 
-from conftest import AGENT_DIR, fake_module, isolated_env, requires_agent, run_agent, stub_live_turn_keys
+from conftest import AGENT_DIR, EVENT_CEILING, fake_module, isolated_env, requires_agent, run_agent, stub_live_turn_keys
 from talaria_sidecar.methods import chat, commands
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.runtime import agent_mcp_name
@@ -37,7 +37,7 @@ class FakeAgent:
 
     def run_conversation(self, **kwargs):
         if self.block is not None:
-            self.block.wait(5)
+            self.block.wait(EVENT_CEILING)
         return {"final_response": "ok", "messages": [{"role": "assistant", "content": "ok"}]}
 
 
@@ -250,7 +250,7 @@ def test_the_real_agent_keeps_the_sent_history_as_its_transcript_prefix(tmp_path
         {"role": "user", "content": "next", "timestamp": 1730000004, "api_content": "next with workspace"},
         {"role": "assistant", "content": "ok", "timestamp": 1730000005},
     ]
-    run = run_agent(["-c", REAL_AGENT_PROBE, str(AGENT_DIR), json.dumps(history)], env=isolated_env(home), capture_output=True, text=True, timeout=90)
+    run = run_agent(["-c", REAL_AGENT_PROBE, str(AGENT_DIR), json.dumps(history)], env=isolated_env(home), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     reply = json.loads(run.stdout.strip().splitlines()[-1])
     assert reply["status"] == "completed", reply["error"]
@@ -272,7 +272,7 @@ def test_a_turn_whose_prompt_was_compacted_away_reports_where_its_other_rows_sta
     ]
     result = {"final_response": "fresh answer", "messages": rows, "current_turn_message_uid": "turn-1", "current_turn_message_uids": ["turn-1", "turn-2", "turn-3"]}
     probe = REAL_AGENT_PROBE.replace("class StubbedProvider(AIAgent):", f"class StubbedProvider(AIAgent):\n    def run_conversation(self, **_):\n        return json.loads({json.dumps(result)!r})")
-    run = run_agent(["-c", probe, str(AGENT_DIR), "[]"], env=isolated_env(home), capture_output=True, text=True, timeout=90)
+    run = run_agent(["-c", probe, str(AGENT_DIR), "[]"], env=isolated_env(home), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     reply = json.loads(run.stdout.strip().splitlines()[-1])
     assert "current_turn_index" not in reply
@@ -331,7 +331,7 @@ def test_the_real_agent_saves_an_assistant_row_before_its_tool_frame(tmp_path) -
     already hold the assistant row that called the tool; the interim commentary before the tool is saved too."""
     home = tmp_path / "hermes"
     home.mkdir()
-    run = run_agent(["-c", SAVED_ROW_PROBE, str(AGENT_DIR)], env=isolated_env(home), capture_output=True, text=True, timeout=90)
+    run = run_agent(["-c", SAVED_ROW_PROBE, str(AGENT_DIR)], env=isolated_env(home), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     reply = json.loads(run.stdout.strip().splitlines()[-1])
     assert reply["status"] == "completed"
@@ -393,7 +393,7 @@ def test_cancel_interrupts_the_running_turn_and_the_next_turn_starts_clean(monke
 
     worker = threading.Thread(target=run)
     worker.start()
-    assert started.wait(5)
+    assert started.wait(EVENT_CEILING)
     run_obj = chat._run_for({"stream_id": "st-3"})
     assert run_obj is not None
     # `chat.interrupt` drains the Agent's unapplied steer text (predecessor `_finalize_webui_steers`) so the server can
@@ -407,7 +407,7 @@ def test_cancel_interrupts_the_running_turn_and_the_next_turn_starts_clean(monke
     reply = registry.methods["chat.interrupt"](Ctx(), {"stream_id": "st-3"})
     assert {k: reply[k] for k in ("ok", "pending_steer")} == {"ok": True, "pending_steer": "prefer tests"}
     assert getattr(run_obj.agent, "_pending_steer", "") == ""
-    worker.join(5)
+    worker.join(EVENT_CEILING)
     assert not worker.is_alive()
     agent = FakeAgent.instances[0]
     assert agent.interrupts == [("Cancelled by user", True)]
@@ -441,11 +441,11 @@ def test_turn_rows_waits_for_the_write_the_agent_is_committing(monkeypatch) -> N
                 reader.join(0.2)
                 assert answers == []
                 self._current_turn_uids.add("reply")
-            reader.join(5)
+            reader.join(EVENT_CEILING)
             return super().run_conversation(**kwargs)
 
     def read() -> None:
-        committed.wait(5)
+        committed.wait(EVENT_CEILING)
         answers.append(registry.methods["chat.turn_rows"](Ctx(), {"stream_id": "st-rows"}))
 
     reader = threading.Thread(target=read)
@@ -479,12 +479,12 @@ def test_interrupt_returns_the_agents_checkpoint_only_once_this_turn_published_o
 
         def run_conversation(self, **kwargs):
             entered.set()
-            publish.wait(5)
+            publish.wait(EVENT_CEILING)
             # What the Agent's tool round republishes after a completed call.
             self._current_turn_message_uid = "turn"
             self._session_messages = [*kwargs["conversation_history"], {"role": "user", "content": kwargs["user_message"], "message_uid": "turn", "_turn_token": "live"}, tool_call, tool_result]
             published.set()
-            gate.wait(5)
+            gate.wait(EVENT_CEILING)
             self._session_messages.append({"role": "assistant", "content": "Operation interrupted."})
             return {"final_response": "", "messages": self._session_messages}
 
@@ -499,13 +499,13 @@ def test_interrupt_returns_the_agents_checkpoint_only_once_this_turn_published_o
     worker = threading.Thread(target=lambda: result.update(chat.start(Ctx(), {**_params("st-ck", "s-ck"), "conversation_history": previous, "user_message": "check the rollout"})))
     worker.start()
     # The turn calls the Agent only after it registered the run and bound the agent to it.
-    assert entered.wait(5)
+    assert entered.wait(EVENT_CEILING)
     run = chat._run_for({"stream_id": "st-ck"})
     assert run is not None and run.agent is not None
     # Before the Agent republishes, it still holds the previous turn's list: no checkpoint, never a stale one.
     assert chat._cancel_checkpoint(run) == {}
     publish.set()
-    assert published.wait(5)
+    assert published.wait(EVENT_CEILING)
     reply = registry.methods["chat.interrupt"](Ctx(), {"stream_id": "st-ck"})
     assert reply["ok"] is True
     assert reply["checkpoint"] == [*previous, {"role": "user", "content": "check the rollout", "message_uid": "turn"}, tool_call, tool_result]
@@ -515,7 +515,7 @@ def test_interrupt_returns_the_agents_checkpoint_only_once_this_turn_published_o
     from conftest import assert_matches
 
     assert_matches("chat.interrupt", reply)
-    worker.join(5)
+    worker.join(EVENT_CEILING)
     assert not worker.is_alive()
     assert result["status"] == "cancelled"
     # The snapshot is a copy: the Agent's own unwind (its closing row) does not change what the server received.
@@ -593,7 +593,7 @@ def test_a_turn_on_a_busy_session_never_shares_the_live_agent(monkeypatch) -> No
         def run_conversation(self, **kwargs):
             # This tool ignores interrupts. The production bridge has registered before the run reaches it.
             started.set()
-            gate.wait(5)
+            gate.wait(EVENT_CEILING)
             return super().run_conversation(**kwargs)
 
     monkeypatch.setattr(chat, "_agent_class", lambda: HeldAgent)
@@ -607,33 +607,33 @@ def test_a_turn_on_a_busy_session_never_shares_the_live_agent(monkeypatch) -> No
     class SuccessorAgent(FakeAgent):
         def run_conversation(self, **kwargs):
             second_started.set()
-            blocker.wait(5)
+            blocker.wait(EVENT_CEILING)
             return super().run_conversation(**kwargs)
 
     second: dict = {}
     successor = threading.Thread(target=lambda: second.update(chat.start(Ctx(), _params("st-11", "s-busy"))))
     worker.start()
     try:
-        assert started.wait(5)
+        assert started.wait(EVENT_CEILING)
         first_cb = registry.get("s-busy")
         assert first_cb is not None
         # The stop leaves the first turn in its tool. The successor must bind a separate Agent and callback.
         chat._run_for({"stream_id": "st-10"}).cancel.set()
         monkeypatch.setattr(chat, "_agent_class", lambda: SuccessorAgent)
         successor.start()
-        assert second_started.wait(5)
+        assert second_started.wait(EVENT_CEILING)
         successor_cb = registry.get("s-busy")
         assert successor_cb is not None and successor_cb is not first_cb
         gate.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
         assert first["status"] == "cancelled"
         assert registry.get("s-busy") is successor_cb
     finally:
         gate.set()
         blocker.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
         if successor.ident is not None:
-            successor.join(5)
+            successor.join(EVENT_CEILING)
     assert second["status"] == "completed"
     assert "s-busy" not in registry
     assert len(FakeAgent.instances) == 2
@@ -698,7 +698,7 @@ def _clarify_turn(monkeypatch, questions: list, answer: str) -> tuple[dict, list
     ctx = ClarifyCtx()
     worker = threading.Thread(target=lambda: chat.start(ctx, _params("st-clarify")), daemon=True)
     worker.start()
-    assert ctx.prompted.wait(5)
+    assert ctx.prompted.wait(EVENT_CEILING)
     frame = next(data for e, data in ctx.frames if e == "clarify")
     run = chat._run_for({"stream_id": "st-clarify"})
     assert run is not None
@@ -706,7 +706,7 @@ def _clarify_turn(monkeypatch, questions: list, answer: str) -> tuple[dict, list
         entry = run.clarify_entries[frame["clarify_id"]]
     entry.result = answer
     entry.event.set()
-    worker.join(5)
+    worker.join(EVENT_CEILING)
     assert not worker.is_alive()
     return frame, replies
 
@@ -997,7 +997,7 @@ def test_a_buffered_token_reaches_the_server_during_provider_silence(monkeypatch
             token("first")
             token("second")
             # The provider goes quiet: no further callback, so only the watcher can send the held token.
-            held["during_silence"] = arrived.wait(5)
+            held["during_silence"] = arrived.wait(EVENT_CEILING)
             return super().run_conversation(**kwargs)
 
     monkeypatch.setattr(chat, "_agent_class", lambda: SilentAgent)

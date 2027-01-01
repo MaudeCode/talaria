@@ -70,7 +70,7 @@ def overlapped() -> bool:
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(30)
+        thread.join()
     return seen == ["2", "2"]
 
 
@@ -94,5 +94,5 @@ finally:
     _stop_mcp_loop()
     for process in processes:
         process.terminate()
-        process.wait(10)
+        process.wait()
 print(json.dumps(observed))

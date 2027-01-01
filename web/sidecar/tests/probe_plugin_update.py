@@ -212,10 +212,10 @@ with scoped_home(home):
     def hold_lock():
         with scoped_home(home), auto.plugin_update_lock(target):
             held.set()
-            release.wait(30)
+            release.wait()
     holder = threading.Thread(target=hold_lock)
     holder.start()
-    assert held.wait(30)
+    held.wait()
     try:
         before = len(publications)
         assert 'already being updated' in refused('plugins.update', 'plugin_update_refused', key='update-probe', accept_caution=False)

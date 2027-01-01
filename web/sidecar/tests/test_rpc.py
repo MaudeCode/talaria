@@ -6,10 +6,18 @@ import io
 import json
 import os
 import threading
+
 import pytest
 
+from conftest import EVENT_CEILING, wait_for
 from talaria_sidecar.errors import CANCELLED, Cancelled
 from talaria_sidecar.rpc import RpcServer
+
+
+def _replies(stdout: io.BytesIO, count: int) -> list[dict]:
+    """The server's replies once it has written ``count`` whole lines."""
+    wait_for(lambda: stdout.getvalue().count(b'\n') >= count, lambda: f'not {count} replies: {stdout.getvalue()}')
+    return [json.loads(raw) for raw in stdout.getvalue().splitlines()]
 
 
 @pytest.mark.parametrize('max_calls', [1, 2, 64])
@@ -18,7 +26,7 @@ def test_unanswered_commands_leave_capacity_for_clarification_replies(max_calls)
     requests = [{'jsonrpc': '2.0', 'id': n, 'method': 'commands.exec', 'params': {'profile_home': f'/profile/{n}'}} for n in range(64)]
     requests.append({'jsonrpc': '2.0', 'id': 'answer', 'method': 'clarify.respond'})
     output = io.BytesIO()
-    server = RpcServer({'commands.exec': lambda ctx, params: release.wait(5), 'clarify.respond': lambda ctx, params: {'ok': True}},
+    server = RpcServer({'commands.exec': lambda ctx, params: release.wait(EVENT_CEILING), 'clarify.respond': lambda ctx, params: {'ok': True}},
                        stdin=io.BytesIO(b''.join(json.dumps(r).encode() + b'\n' for r in requests)), stdout=output, max_calls=max_calls)
     write = server._write
 
@@ -30,7 +38,7 @@ def test_unanswered_commands_leave_capacity_for_clarification_replies(max_calls)
     server._write = observe
     try:
         server.serve_forever()
-        assert replied.wait(3)
+        assert replied.wait(EVENT_CEILING)
         replies = {json.loads(raw)['id']: json.loads(raw) for raw in output.getvalue().splitlines()}
         assert replies['answer'].get('result') == {'ok': True}, replies['answer']
         busy = [r for r in replies.values() if r.get('error', {}).get('data', {}).get('condition') == 'sidecar_busy']
@@ -45,10 +53,10 @@ def test_dispatch_is_bounded_and_cancel_still_reaches_a_running_call() -> None:
 
     def slow(ctx, params):
         started.release()
-        while not ctx.cancelled:
-            if release.wait(0.05):
-                return {"done": params["n"]}
-        raise Cancelled()
+        wait_for(lambda: ctx.cancelled or release.is_set())
+        if ctx.cancelled:
+            raise Cancelled()
+        return {"done": params["n"]}
 
     requests = [{"jsonrpc": "2.0", "id": n, "method": "slow", "params": {"n": n}} for n in range(3)]
     requests.append({"jsonrpc": "2.0", "id": "c", "method": "rpc.cancel", "params": {"id": 1}})
@@ -57,24 +65,17 @@ def test_dispatch_is_bounded_and_cancel_still_reaches_a_running_call() -> None:
     server = RpcServer({"slow": slow}, stdin=stdin, stdout=stdout, max_calls=2)
     reader = threading.Thread(target=server.serve_forever, daemon=True)
     reader.start()
-    assert started.acquire(timeout=5) and started.acquire(timeout=5)
-    reader.join(5)
+    assert started.acquire(timeout=EVENT_CEILING) and started.acquire(timeout=EVENT_CEILING)
+    reader.join(EVENT_CEILING)
     assert not reader.is_alive()
 
     def replies_so_far() -> dict:
         return {json.loads(raw)["id"]: json.loads(raw) for raw in stdout.getvalue().splitlines()}
 
-    pause = threading.Event()
-    for _ in range(100):
-        if {1, 2, "c"} <= set(replies_so_far()):
-            break
-        pause.wait(0.05)
+    wait_for(lambda: {1, 2, "c"} <= set(replies_so_far()))
     release.set()
-    for _ in range(100):
-        replies = replies_so_far()
-        if len(replies) == 4:
-            break
-        pause.wait(0.05)
+    wait_for(lambda: len(replies_so_far()) == 4)
+    replies = replies_so_far()
     assert replies[2]["error"]["data"] == {"condition": "sidecar_busy"}
     assert replies[0]["result"] == {"done": 0}
     assert replies[1]["error"]["code"] == CANCELLED
@@ -87,21 +88,14 @@ def test_a_released_slot_admits_the_next_call() -> None:
     server = RpcServer({"ping": lambda ctx, params: {"ok": True}}, stdin=os.fdopen(read_fd, "rb"), stdout=stdout, max_calls=1)
     reader = threading.Thread(target=server.serve_forever, daemon=True)
     reader.start()
-    pause = threading.Event()
     for n in range(3):
         # Wait for the previous call to hand its slot back before sending the next one.
-        for _ in range(100):
-            if server._slots.acquire(blocking=False):
-                server._slots.release()
-                break
-            pause.wait(0.02)
+        assert server._slots.acquire(timeout=EVENT_CEILING)
+        server._slots.release()
         os.write(write_fd, json.dumps({"jsonrpc": "2.0", "id": n, "method": "ping"}).encode() + b"\n")
-        for _ in range(100):
-            if f'"id":{n}' in stdout.getvalue().decode():
-                break
-            pause.wait(0.02)
+        wait_for(lambda: f'"id":{n}' in stdout.getvalue().decode())
     os.close(write_fd)
-    reader.join(5)
+    reader.join(EVENT_CEILING)
     replies = [json.loads(raw) for raw in stdout.getvalue().splitlines()]
     assert [r["result"] for r in replies] == [{"ok": True}] * 3
 
@@ -111,11 +105,7 @@ def test_a_cancel_read_immediately_after_the_call_still_finds_it() -> None:
     seen: list[bool] = []
 
     def waits_for_cancel(ctx, params):
-        for _ in range(200):
-            if ctx.cancelled:
-                break
-            threading.Event().wait(0.01)
-        seen.append(ctx.cancelled)
+        seen.append(ctx.cancel_event.wait(EVENT_CEILING))
         return {"cancelled": ctx.cancelled}
 
     for _ in range(20):
@@ -124,11 +114,7 @@ def test_a_cancel_read_immediately_after_the_call_still_finds_it() -> None:
         stdout = io.BytesIO()
         server = RpcServer({"slow": waits_for_cancel}, stdin=stdin, stdout=stdout)
         server.serve_forever()
-        for _ in range(300):
-            replies = {json.loads(raw)["id"]: json.loads(raw) for raw in stdout.getvalue().splitlines()}
-            if len(replies) == 2:
-                break
-            threading.Event().wait(0.01)
+        replies = {reply["id"]: reply for reply in _replies(stdout, 2)}
         assert replies["c"]["result"] == {"cancelled": True}
         assert replies[1]["result"] == {"cancelled": True}
     assert all(seen)
@@ -140,11 +126,7 @@ def test_a_result_that_is_not_json_becomes_an_error_answer_instead_of_a_dropped_
     stdout = io.BytesIO()
     server = RpcServer({"nan": lambda ctx, params: {"value": float("nan")}}, stdin=stdin, stdout=stdout)
     server.serve_forever()
-    for _ in range(100):
-        replies = [json.loads(raw) for raw in stdout.getvalue().splitlines()]
-        if replies:
-            break
-        threading.Event().wait(0.01)
+    replies = _replies(stdout, 1)
     assert replies[0]["id"] == 7 and replies[0]["error"]["code"] == -32603
     assert "JSON" in replies[0]["error"]["message"]
 
@@ -161,7 +143,7 @@ def test_shutdown_wakes_an_open_input_reader_and_flushes_its_final_reply() -> No
                 waiting.set()
             return pipe.readline()
     def shutdown(ctx, params):
-        assert release.wait(5)
+        assert release.wait(EVENT_CEILING)
         ctx.server.request_shutdown(exit_code=3)
         return {'ok': True}
     output = io.BytesIO()
@@ -171,16 +153,16 @@ def test_shutdown_wakes_an_open_input_reader_and_flushes_its_final_reply() -> No
     reader.start()
     try:
         os.write(write_fd, b'{"jsonrpc":"2.0","id":7,"method":"runtime.handshake"}\n')
-        assert waiting.wait(5), 'reader never waited for another input line'
+        assert waiting.wait(EVENT_CEILING), 'reader never waited for another input line'
         release.set()
-        reader.join(1)
+        reader.join(EVENT_CEILING)
         assert not reader.is_alive(), 'shutdown must not wait for the caller to close stdin'
         assert result == [3]
         assert json.loads(output.getvalue())['result'] == {'ok': True}
     finally:
         release.set()
         os.close(write_fd)
-        reader.join(5)
+        reader.join(EVENT_CEILING)
         pipe.close()
 
 
@@ -194,12 +176,8 @@ def test_unbuffered_input_preserves_a_large_utf8_frame_across_os_reads() -> None
     reader.start()
     with os.fdopen(write_fd, 'wb') as pipe:
         pipe.write(json.dumps({'jsonrpc': '2.0', 'id': 8, 'method': 'echo', 'params': {'text': text}}, ensure_ascii=False).encode() + b'\n')
-    reader.join(5)
-    for _ in range(100):
-        if output.getvalue():
-            break
-        threading.Event().wait(.01)
-    assert json.loads(output.getvalue())['result'] == {'length': len(text), 'matches': True}
+    reader.join(EVENT_CEILING)
+    assert _replies(output, 1)[0]['result'] == {'length': len(text), 'matches': True}
 
 
 def test_a_huge_request_body_parses_on_its_worker_so_the_next_call_is_answered_first(monkeypatch) -> None:
@@ -224,7 +202,7 @@ def test_a_huge_request_body_parses_on_its_worker_so_the_next_call_is_answered_f
             return real_raw_decode(self, text, idx)
         if decoding.is_set() and not yielded.is_set():
             yielded.set()
-            answered.wait(10)  # the decoder yields here, between its first two scanner calls
+            answered.wait(EVENT_CEILING)  # the decoder yields here, between its first two scanner calls
         with gil:
             decoding.set()
             decoded = real_raw_decode(self, text, idx)
@@ -257,10 +235,10 @@ def test_a_huge_request_body_parses_on_its_worker_so_the_next_call_is_answered_f
         with os.fdopen(write_fd, 'wb') as pipe:
             pipe.write((big + '\n').encode())
             pipe.flush()
-            assert decoding.wait(10)  # models.list arrives once the chat.start body is being parsed
+            assert decoding.wait(EVENT_CEILING)  # models.list arrives once the chat.start body is being parsed
             pipe.write((small + '\n').encode())
-        assert replied.wait(10)
-        reader.join(10)
+        assert replied.wait(EVENT_CEILING)
+        reader.join(EVENT_CEILING)
     finally:
         monkeypatch.undo()
     replies = {json.loads(raw)['id']: json.loads(raw) for raw in output.getvalue().splitlines()}
@@ -272,12 +250,7 @@ def test_a_huge_request_body_parses_on_its_worker_so_the_next_call_is_answered_f
 def _serve_lines(lines: list[bytes], methods: dict) -> list[dict]:
     stdout = io.BytesIO()
     RpcServer(methods, stdin=io.BytesIO(b''.join(line + b'\n' for line in lines)), stdout=stdout).serve_forever()
-    for _ in range(300):
-        replies = [json.loads(raw) for raw in stdout.getvalue().splitlines()]
-        if len(replies) == len(lines):
-            break
-        threading.Event().wait(0.01)
-    return replies
+    return _replies(stdout, len(lines))
 
 
 def test_malformed_bodies_answer_the_standard_errors_under_the_best_known_id() -> None:
@@ -309,11 +282,8 @@ def test_a_routed_chat_start_keeps_the_trace_and_session_identity_from_its_body(
     trace = '33333333-3333-4333-8333-333333333333'
     line = json.dumps({'jsonrpc': '2.0', 'id': 9, 'method': 'chat.start', 'params': {'session_id': 'synthetic'}, 'trace_id': trace}).encode()
     assert _serve_lines([line], {'chat.start': lambda ctx, params: {'status': 'completed'}})[0]['result'] == {'status': 'completed'}
-    for _ in range(300):  # the terminal record follows the reply
-        records = [json.loads(r.message) for r in caplog.records if r.message.startswith('{"event":"chat_start_timing"')]
-        if records:
-            break
-        threading.Event().wait(0.01)
+    # The terminal record follows the reply.
+    records = wait_for(lambda: [json.loads(r.message) for r in caplog.records if r.message.startswith('{"event":"chat_start_timing"')])
     assert [(r['trace_id'], r['rpc_id'], 'session_key' in r) for r in records] == [(trace, 9, True)]
 
 
@@ -391,7 +361,7 @@ def test_an_idle_loop_rarely_wakes_and_still_cancels_and_shuts_down_promptly(mon
 
         def slow(ctx, params):
             started.set()
-            if ctx.cancel_event.wait(10):
+            if ctx.cancel_event.wait(EVENT_CEILING):
                 cancelled.set()
             raise Cancelled()
 
@@ -401,12 +371,12 @@ def test_an_idle_loop_rarely_wakes_and_still_cancels_and_shuts_down_promptly(mon
         reader = threading.Thread(target=lambda: result.append(server.serve_forever()), daemon=True)
         reader.start()
         os.write(write_fd, b'{"jsonrpc":"2.0","id":1,"method":"slow"}\n')
-        assert started.wait(10)
+        assert started.wait(EVENT_CEILING)
         os.write(write_fd, b'{"jsonrpc":"2.0","id":"c","method":"rpc.cancel","params":{"id":1}}\n')
-        assert cancelled.wait(10), 'the cancel never reached the parked loop'
-        assert parked.wait(10)  # the loop is idle again, parked in its queue wait
+        assert cancelled.wait(EVENT_CEILING), 'the cancel never reached the parked loop'
+        assert parked.wait(EVENT_CEILING)  # the loop is idle again, parked in its queue wait
         server.request_shutdown(exit_code=4)
-        reader.join(10)
+        reader.join(EVENT_CEILING)
         assert not reader.is_alive(), 'shutdown must wake the parked loop without its backstop'
         assert result == [4]
     finally:

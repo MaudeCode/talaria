@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import fake_module
+from conftest import EVENT_CEILING, fake_module
 from talaria_sidecar.methods import Registry, chat, commands
 from talaria_sidecar.rpc import CallContext, RpcServer
 
@@ -54,7 +54,7 @@ def bridge(monkeypatch, tmp_path):
 
 
 def prompt(frames):
-    frame = frames.get(timeout=3)
+    frame = frames.get(timeout=EVENT_CEILING)
     assert frame['event'] == 'clarify'
     return {**frame['data'], '_rpc_id': frame['id']}
 
@@ -78,7 +78,7 @@ def test_concurrent_commands_never_steal_answers_or_context(bridge):
                 assert methods['clarify.respond'](frame, {**answer, 'clarify_id': 'stale'}) == {'ok': False}
                 assert methods['clarify.respond'](frame, answer)['ok'] is True
                 assert methods['clarify.respond'](frame, answer) == {'ok': False}
-            assert [json.loads(call.result(timeout=3)['output'])['answers']['q0'] for call in calls] == ['0', '1', '2', '3']
+            assert [json.loads(call.result(timeout=EVENT_CEILING)['output'])['answers']['q0'] for call in calls] == ['0', '1', '2', '3']
         finally:
             for ctx in contexts:
                 ctx.cancel_event.set()
@@ -112,12 +112,12 @@ def test_every_exit_releases_the_waiter_and_refuses_a_late_answer(bridge, monkey
         if exit == 'request':
             from talaria_sidecar.errors import Cancelled
             with pytest.raises(Cancelled):
-                call.result(timeout=3)
+                call.result(timeout=EVENT_CEILING)
         else:
-            result = json.loads(call.result(timeout=3)['output'])
+            result = json.loads(call.result(timeout=EVENT_CEILING)['output'])
             assert result['answers'] == {}
             assert result['outcome'] == ('timed_out' if exit == 'expiry' else 'cancelled')
-    assert frames.get(timeout=3)['event'] == 'clarify_resolved'
+    assert frames.get(timeout=EVENT_CEILING)['event'] == 'clarify_resolved'
     assert not chat._COMMAND_RUNS and asker.get() is None
 
 

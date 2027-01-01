@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import fake_module
+from conftest import EVENT_CEILING, fake_module
 from talaria_sidecar.errors import Cancelled, RpcError
 from talaria_sidecar.methods import Registry, aux, chat, providers
 
@@ -172,7 +172,7 @@ def test_a_call_cancelled_while_call_llm_waits_for_the_task_permit_returns_and_n
         # The Agent: an uncancellable wait for the task's permit (another call took it), then its protected provider
         # call drops a request whose host cancelled before dispatch.
         entered.set()
-        permit.wait(10)
+        permit.wait()  # outlasts every wait of the test, which opens it as it ends
         cancel_event = getattr(sys.modules["agent.auxiliary_client"].protection, "cancel_event", None)
         if cancel_event is not None and cancel_event.is_set():
             raise RuntimeError("auxiliary request explicitly cancelled by host")
@@ -191,15 +191,15 @@ def test_a_call_cancelled_while_call_llm_waits_for_the_task_permit_returns_and_n
 
     worker = threading.Thread(target=run, daemon=True)
     worker.start()
-    assert entered.wait(5)
-    ctx.cancel_event.set()
-    worker.join(3)
     try:
+        assert entered.wait(EVENT_CEILING)
+        ctx.cancel_event.set()
+        worker.join(EVENT_CEILING)
         assert not worker.is_alive(), "the cancelled call still holds its sidecar worker"
         assert isinstance(outcome.get("error"), Cancelled), outcome
     finally:
         permit.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
     assert dispatched == []
 
 

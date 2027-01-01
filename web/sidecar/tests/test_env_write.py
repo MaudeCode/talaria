@@ -5,9 +5,8 @@ from __future__ import annotations
 import os
 import pathlib
 import subprocess
-import time
 
-from conftest import AGENT_DIR, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent, run_agent, start_agent
+from conftest import AGENT_DIR, EVENT_CEILING, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent, run_agent, start_agent, wait_for
 
 # The Agent's own ``save_env_value``, paused between its locked read and its atomic replace until ``go`` exists.
 PAUSED_AGENT_WRITE = """
@@ -18,8 +17,7 @@ ready, go = sys.argv[2], sys.argv[3]
 original = config._write_env_lines
 def paused(*args, **kwargs):
     open(ready, "w").close()
-    deadline = time.monotonic() + 30
-    while not os.path.exists(go) and time.monotonic() < deadline:
+    while not os.path.exists(go):
         time.sleep(0.02)
     return original(*args, **kwargs)
 config._write_env_lines = paused
@@ -28,12 +26,11 @@ config.save_env_value("AGENT_WRITTEN_KEY", "from-agent")
 
 
 def wait_for_mark(mark: pathlib.Path, proc: subprocess.Popen) -> None:
-    """Wait, under one shared ceiling, until ``proc`` creates ``mark``; it must still be running then."""
-    deadline = time.monotonic() + 30
-    while not mark.exists():
-        assert proc.poll() is None, f"exited {proc.returncode} before {mark.name}: {proc.stderr.read() if proc.stderr else ''}"
-        assert time.monotonic() < deadline, f"{mark.name} never appeared"
-        time.sleep(0.02)
+    """Wait until ``proc`` creates ``mark``; it must still be running then."""
+    def marked():
+        assert mark.exists() or proc.poll() is None, f"exited {proc.returncode} before {mark.name}: {proc.stderr.read() if proc.stderr else ''}"
+        return mark.exists()
+    wait_for(marked, lambda: f"{mark.name} never appeared")
     assert proc.poll() is None
 
 
@@ -77,8 +74,8 @@ def test_env_write_waits_for_a_concurrent_agent_write(hermes_home: pathlib.Path)
         wait_for_mark(contending, writer)
     finally:
         go.touch()
-        assert agent.wait(timeout=30) == 0
-        assert writer.wait(timeout=30) == 0, writer.stderr.read() if writer.stderr else ""
+        assert agent.wait(timeout=EVENT_CEILING) == 0
+        assert writer.wait(timeout=EVENT_CEILING) == 0, writer.stderr.read() if writer.stderr else ""
     assert set(env_lines(hermes_home)) >= {"EXISTING=1", "AGENT_WRITTEN_KEY=from-agent", "TALARIA_WRITTEN_KEY=from-talaria"}
 
 
@@ -162,11 +159,11 @@ assert (home/'.env').read_text()=='EXISTING=1\\n'
 '''
     try:
         result = run_agent(['-c', script], env=isolated_env(hermes_home,
-            PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR)), capture_output=True, text=True, timeout=30)
+            PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR)), capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
     finally:
         go.touch()
-        assert holder.wait(timeout=30) == 0
+        assert holder.wait(timeout=EVENT_CEILING) == 0
     assert 'LATE_KEY=value' not in env_lines(hermes_home)
 
 

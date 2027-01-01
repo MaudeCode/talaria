@@ -13,7 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, assert_matches, isolated_env, requires_agent, run_agent, start_agent
+from conftest import AGENT_DIR, EVENT_CEILING, SidecarProcess, assert_matches, isolated_env, requires_agent, run_agent, start_agent
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import write_approval
 
@@ -23,7 +23,7 @@ SKILL = "---\nname: demo-skill\ndescription: Staged by the test\n---\n\nStep one
 def _agent(home: pathlib.Path, code: str, *args: str) -> dict:
     """Run ``code`` on the Agent's interpreter in ``home``; it prints one tool result."""
     out = run_agent(["-c", f"import sys; sys.path.insert(0, sys.argv[1]); {code}", str(AGENT_DIR), *args],
-                    check=True, capture_output=True, text=True, cwd=AGENT_DIR, env=isolated_env(home), timeout=120)
+                    check=True, capture_output=True, text=True, cwd=AGENT_DIR, env=isolated_env(home))
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 
@@ -204,7 +204,7 @@ def test_a_skill_write_landing_during_an_approval_is_never_overwritten(lock_watc
                                                                      "writes": [{"id": reviewed["id"], "revision": reviewed["revision"]}]})
         lock_watched.lock_waited()
     finally:
-        holder.communicate("write\n", timeout=60)
+        holder.communicate("write\n", timeout=EVENT_CEILING)
     message = lock_watched.next_message()
     assert message["id"] == request_id, message
     assert_matches("write_approval.approve", message["result"])

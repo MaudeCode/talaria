@@ -86,13 +86,7 @@
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_aux_funnel.py",
       "count": 1,
-      "reason": "The probe polls, under a 30 s ceiling, until the Agent's aux worker thread exists; nothing announces that thread, so the sleep is the poll interval."
-    },
-    {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_chat_shell_hooks.py",
-      "count": 1,
-      "reason": "The test polls, under a 60 s ceiling, for the guard run that chat.refine's background review records, then asserts the count; the sleep is the poll interval."
+      "reason": "The probe polls, until run_agent's ceiling ends it, until the Agent's aux worker thread exists; nothing announces that thread, so the sleep is the poll interval."
     },
     {
       "rule": "clock-sleep",
@@ -109,8 +103,8 @@
     {
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_env_write.py",
-      "count": 2,
-      "reason": "The paused Agent writer polls for the test's go file and wait_for_mark polls for a child's mark file, both under a 30 s ceiling; the sleeps are poll intervals across processes."
+      "count": 1,
+      "reason": "The paused Agent writer polls for the test's go file; the sleep is its poll interval across processes."
     },
     {
       "rule": "clock-elapsed",
@@ -120,33 +114,15 @@
     },
     {
       "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_process_recovery.py",
-      "count": 1,
-      "reason": "_drain_until polls process.drain, the owner's record, under a 15 s ceiling until the exited process's completion appears; the sleep is its poll interval."
-    },
-    {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_profile_skill_stats.py",
-      "count": 1,
-      "reason": "The test polls, under a 5 s ceiling, until three followers wait on the in-flight walk's condition, which signals no waiter; the sleep is the poll interval."
-    },
-    {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_stt_stream.py",
-      "count": 1,
-      "reason": "_streaming polls the captured RPC output, under a 10 s ceiling, for the stream's ready event; the sleep is the poll interval."
-    },
-    {
-      "rule": "clock-sleep",
       "file": "web/sidecar/tests/yolo_release_probe.py",
       "count": 1,
-      "reason": "_wait_parked polls the Agent's parked approvals under a 20 s ceiling inside the probe's Agent interpreter; the sleep is the poll interval."
+      "reason": "_wait_parked polls the Agent's parked approvals inside the probe's Agent interpreter, which run_agent's ceiling ends; the sleep is the poll interval."
     },
     {
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/review_cancel_probe.py",
       "count": 1,
-      "reason": "settled polls, under a 3 s ceiling inside the probe's Agent interpreter, for the interrupt the Agent's off-thread bg-review-cancel delivers to the fork; the sleep is the poll interval."
+      "reason": "settled polls, inside the probe's Agent interpreter, which run_agent's ceiling ends, for the interrupt the Agent's off-thread bg-review-cancel delivers to the fork; the sleep is the poll interval."
     },
     {
       "rule": "clock-sleep",
@@ -168,12 +144,6 @@
     },
     {
       "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_chat_finalize.py",
-      "count": 1,
-      "reason": "The test polls, under a 15 s ceiling, for the archived.json the profile plugin's hook writes inside the sidecar process; the sleep is the poll interval."
-    },
-    {
-      "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_dependency_sync.py",
       "count": 1,
       "reason": "The synthetic dependency-sync writer and its grandchild keep writing to simulate a running venv sync for the RPC owner's reaping; the sleep is their pacing."
@@ -186,18 +156,6 @@
     },
     {
       "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_server_calls.py",
-      "count": 1,
-      "reason": "The peer fixture polls, under a 5 s ceiling, until the peer's serve_forever thread has taken the RPC channel, which nothing announces; the sleep is the poll interval."
-    },
-    {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_suite_runner.py",
-      "count": 2,
-      "reason": "wait_for and the post-abort liveness check are the test's ceiling-bounded polls for a worker's pid file and a reaped child's exit; the sleeps are poll intervals."
-    },
-    {
-      "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_suite_runner.py",
       "count": 7,
       "reason": "Synthetic test and wrapper files the runner executes poll, under ceilings, for markers sibling workers or the test write (overlap barriers, the abort gate, child startup, orphan reaping); the sleeps are poll intervals."
@@ -205,7 +163,7 @@
     {
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_suite_runner.py",
-      "count": 4,
+      "count": 3,
       "reason": "Stand-in long-lived children and tests that hold a worker busy until the runner aborts it, its leak fixture kills them, or the test releases them."
     },
     {
@@ -242,7 +200,7 @@
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/fixtures/gateway_execution_peer.py",
       "count": 3,
-      "reason": "Poll intervals inside the peer's 45 s and 60 s ceiling-bounded waits on the owner's snapshot and its workers' exit."
+      "reason": "Poll intervals inside the peer's waits, which end at STEP_CEILING, on the owner's snapshot and its workers' exit."
     },
     {
       "rule": "clock-sleep",
@@ -260,25 +218,13 @@
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/fixtures/group_peer.py",
       "count": 5,
-      "reason": "Poll intervals inside the group probe's 40 s and 60 s ceiling-bounded waits on the room's state and log."
+      "reason": "Poll intervals inside the group probe's waits, which end at STEP_CEILING, on the room's state and log."
     },
     {
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/plugin_oauth_probe.py",
       "count": 1,
-      "reason": "Poll interval inside the probe's settle helper, bounded by its 20 s CEILING."
-    },
-    {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_agent_release.py",
-      "count": 2,
-      "reason": "Poll intervals inside the _cancels and _ended helpers' ceiling-bounded waits for events recorded on release threads."
-    },
-    {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_connectors.py",
-      "count": 2,
-      "reason": "Poll intervals inside 20 s ceiling-bounded waits for the connect operation to settle."
+      "reason": "Poll interval inside the probe's settle helper, which run_agent's ceiling ends."
     },
     {
       "rule": "clock-sleep",
@@ -288,21 +234,9 @@
     },
     {
       "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_oauth.py",
-      "count": 1,
-      "reason": "Poll interval inside the settle helper's ceiling-bounded wait on the flow's state."
-    },
-    {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_plugin_providers.py",
-      "count": 1,
-      "reason": "Poll interval inside the sidecar script's 10 s ceiling-bounded wait for the device login to end."
-    },
-    {
-      "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_turn_lease_busy.py",
       "count": 1,
-      "reason": "The synthetic wedged tool ignores its interrupt and polls for the test's release flag under a 120 s ceiling."
+      "reason": "The synthetic wedged tool ignores its interrupt and polls for the test's release flag."
     },
     {
       "rule": "clock-sleep",
@@ -497,12 +431,6 @@
       "reason": "The stand-in worker's shutdown takes 6 s to prove that stop waits past five seconds instead of killing the group."
     },
     {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_recovery_environment.py",
-      "count": 1,
-      "reason": "The recovery probe's 30 s ceiling: a terminal recoveryChanged phase settles the wait first and clears it."
-    },
-    {
       "rule": "clock-shell-sleep",
       "file": "app/scripts/test-ios",
       "count": 1,
@@ -525,6 +453,42 @@
       "file": "app/scripts/test-test-ios",
       "count": 3,
       "reason": "Poll intervals inside bounded waits for a fake run to start, a waiting notice and a waiter's lockf child."
+    },
+    {
+      "rule": "clock-sidecar-short-wait",
+      "file": "web/sidecar/tests/test_chat_turn.py",
+      "count": 1,
+      "reason": "The turn holds its commit lock while it expects no answer from a reader blocked on that lock: nothing announces a thread that stays blocked, and a slow reader can only pass."
+    },
+    {
+      "rule": "clock-sidecar-short-wait",
+      "file": "web/sidecar/tests/test_cron_owner.py",
+      "count": 1,
+      "reason": "The read expects silence: cron.run must not report stopped while its gateway admission is still started, so it lasts past the run's own poll and ends with queue.Empty."
+    },
+    {
+      "rule": "clock-sidecar-short-wait",
+      "file": "web/sidecar/tests/test_env_write.py",
+      "count": 1,
+      "reason": "The Agent's env-lock timeout is the value under test: the script shortens it so the lock the test holds is refused."
+    },
+    {
+      "rule": "clock-sidecar-short-wait",
+      "file": "web/sidecar/tests/test_server_calls.py",
+      "count": 1,
+      "reason": "The call's own timeout is under test: the fake server never answers it."
+    },
+    {
+      "rule": "clock-sidecar-short-wait",
+      "file": "web/sidecar/tests/test_tts_dialogue.py",
+      "count": 1,
+      "reason": "The fake socket's empty read steps the manual clock by the product's timeout; the pause only keeps that loop from spinning."
+    },
+    {
+      "rule": "clock-sidecar-short-wait",
+      "file": "web/sidecar/tests/agent_fork.py",
+      "count": 1,
+      "reason": "No verdict waits on it: a helper that does not load or answer in time is replaced by an ordinary start."
     }
   ]
 }

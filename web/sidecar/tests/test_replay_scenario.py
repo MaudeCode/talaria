@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from conftest import EVENT_CEILING
+
 REPLAY = Path(__file__).resolve().parents[1] / "scripts" / "replay_sidecar.py"
-CEILING = 10  # seconds: the one bound on every wait for a frame from the turn thread
 
 SCENARIO = {"chats": [
     {"title": "Tools", "turns": [{"user": "read the notes", "tools": [
@@ -33,7 +34,7 @@ class Ctx:
 
     def wait_for(self, event):
         with self._changed:
-            assert self._changed.wait_for(lambda: any(name == event for name, _ in self.frames), CEILING), f"no {event} frame"
+            assert self._changed.wait_for(lambda: any(name == event for name, _ in self.frames), EVENT_CEILING), f"no {event} frame"
         return next(data for name, data in self.frames if name == event)
 
 
@@ -61,14 +62,14 @@ def start(methods):
         turn.start()
 
         def result():
-            turn.join(CEILING)
+            turn.join(EVENT_CEILING)
             assert not turn.is_alive(), "the turn did not settle"
             return out["result"]
         return turn, result
     yield run
     for ctx, turn in turns:
         ctx.cancelled = True
-        turn.join(CEILING)
+        turn.join(EVENT_CEILING)
 
 
 def test_a_scripted_turn_streams_its_tools_and_reply_and_returns_them_as_transcript_rows(methods):

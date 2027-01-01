@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from conftest import fake_module
+from conftest import EVENT_CEILING, fake_module
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import build_methods
 from talaria_sidecar.methods.plugin_catalog import reviewed_importer
@@ -444,12 +444,12 @@ def test_import_waits_for_a_live_memory_save_and_rechecks_its_result(imports, mo
         thread = threading.Thread(target=publish)
         thread.start()
         try:
-            assert at_lock.wait(5), 'Publication did not reach the shared memory lock'
+            assert at_lock.wait(EVENT_CEILING), 'Publication did not reach the shared memory lock'
             assert not finished.is_set(), 'Publication ignored the active memory writer'
             path.write_text('Accepted concurrent save')
         finally:
             fcntl.flock(writer, fcntl.LOCK_UN)
-    thread.join(5)
+    thread.join(EVENT_CEILING)
     assert finished.is_set() and errors, 'A changed memory target was not refused after acquiring its lock'
     assert path.read_text() == 'Accepted concurrent save'
     assert rel + '.lock' not in i.subject._snapshot(i.target, i.subject._TARGETS)[0]

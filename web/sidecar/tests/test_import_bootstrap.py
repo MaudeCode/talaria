@@ -18,7 +18,7 @@ def test_agent_helpers_preserve_native_lazy_install_policy(tmp_path, override, a
     result = run_agent(
         ["-c", "from pm.install import lazy_installs_allowed; print(lazy_installs_allowed())"],
         env=isolated_env(hermes, PYTHONPATH=str(AGENT_DIR), **extra),
-        capture_output=True, text=True, timeout=60,
+        capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str(allowed), "helper permitted an unintended package install"
@@ -60,7 +60,7 @@ print(json.dumps({"class": cls.__name__, "calls": calls, "stamp": (Path(sys.argv
     result = run_agent(
         ["-c", probe, str(checkout), "reload" if reload_env else "initial"], real="the order of the Agent's first imports",
         env=isolated_env(hermes, home=home, HERMES_DISABLE_LAZY_INSTALLS="0"),
-        cwd=checkout, capture_output=True, text=True, timeout=60,
+        cwd=checkout, capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stderr
     observed = json.loads(result.stdout.strip().splitlines()[-1])

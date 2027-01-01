@@ -7,6 +7,8 @@ import subprocess
 import sys
 import time
 
+from conftest import STEP_CEILING, start_agent
+
 # Each poll is a full reconnect through a sidecar and the owner. Tighter polling only takes CPU from the turn being
 # waited for, most of all with parallel peers on a small CI runner.
 POLL_SECONDS = .25
@@ -69,13 +71,12 @@ def ready_owner(home, proc, log):
 def stop_owner(proc):
     if proc.poll() is None:
         proc.kill()
-    proc.wait(timeout=10)
+    proc.wait(timeout=STEP_CEILING)
 
 
 @contextmanager
 def owner_daemon(agent, home, env, *, barrier, fixture="local_recovery_daemon.py"):
     """The Agent's ``local_recovery_probe.daemon``, with the gateway started by ``start_agent``."""
-    from conftest import start_agent
     from local_recovery_probe import seed_offline_models_dev
     from tests.waiting import wait_until
 
@@ -85,7 +86,7 @@ def owner_daemon(agent, home, env, *, barrier, fixture="local_recovery_daemon.py
     with path.open("w") as log:
         proc = start_agent(command, cwd=agent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         try:
-            yield proc, wait_until(lambda: ready_owner(home, proc, path), timeout=120, interval=.05, what="gateway ready")
+            yield proc, wait_until(lambda: ready_owner(home, proc, path), timeout=STEP_CEILING, interval=.05, what="gateway ready")
         finally:
             stop_owner(proc)
 
@@ -106,7 +107,6 @@ class Phases:
     @contextmanager
     def successor(self, agent, home, env):
         """Import a fresh gateway while the first boots. Only the handoff starts it."""
-        from conftest import start_agent
         from tests.waiting import wait_until
 
         path = home / "successor.log"
@@ -118,7 +118,7 @@ class Phases:
                 assert previous.poll() is not None, "previous gateway is still running"
                 proc.stdin.write(b"1")
                 proc.stdin.close()
-                wait_until(lambda: ready_owner(home, proc, path), timeout=120, interval=.05, what="replacement gateway ready")
+                wait_until(lambda: ready_owner(home, proc, path), timeout=STEP_CEILING, interval=.05, what="replacement gateway ready")
                 try:
                     yield proc
                 finally:

@@ -11,12 +11,11 @@ import base64
 import io
 import json
 import threading
-import time
 from types import SimpleNamespace
 
 import pytest
 
-from conftest import SidecarProcess, requires_agent
+from conftest import EVENT_CEILING, SidecarProcess, requires_agent, wait_for
 from talaria_sidecar.errors import Cancelled, InvalidParams, RpcError
 from talaria_sidecar.methods import Registry, stt
 from talaria_sidecar.rpc import CallContext, RpcServer
@@ -184,7 +183,7 @@ class ScriptedSession:
     def finalize(self):
         self.calls.append("finalize")
         self.finalizing.set()
-        self.release.wait(10)  # the test's ceiling, never its verdict
+        self.release.wait(EVENT_CEILING)  # the test's ceiling, never its verdict
         self.calls.append("finalized")
         return {"success": True, "transcript": "late", "provider": "scripted"}
 
@@ -206,10 +205,8 @@ def _streaming(session: ScriptedSession):
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
-    deadline = time.monotonic() + 10
-    while not (ready := [m["params"]["data"]["stream_id"] for m in map(json.loads, stdout.getvalue().splitlines()) if m["params"]["event"] == "ready"]):
-        assert time.monotonic() < deadline, "the stream never announced its id"
-        time.sleep(0.01)
+    ready = wait_for(lambda: [m["params"]["data"]["stream_id"] for m in map(json.loads, stdout.getvalue().splitlines()) if m["params"]["event"] == "ready"],
+                     lambda: "the stream never announced its id")
     return ctx, ready[0], thread, outcome
 
 
@@ -240,7 +237,7 @@ def test_cancel_closes_the_session_without_finalizing(no_ticks):
     session = ScriptedSession()
     ctx, stream_id, thread, outcome = _streaming(session)
     ctx.cancel_event.set()
-    thread.join(10)
+    thread.join(EVENT_CEILING)
     assert not thread.is_alive() and isinstance(outcome.get("error"), Cancelled), outcome
     assert session.calls == ["rate 16000", "cancel"]
     # The id is released with the call.
@@ -251,9 +248,9 @@ def test_cancel_during_a_slow_finalize_cancels_the_session(no_ticks):
     session = ScriptedSession()
     ctx, stream_id, thread, outcome = _streaming(session)
     assert stt.stream_audio(stream_id, "", True) == {"ok": True}
-    assert session.finalizing.wait(10)
+    assert session.finalizing.wait(EVENT_CEILING)
     ctx.cancel_event.set()
-    thread.join(10)
+    thread.join(EVENT_CEILING)
     try:
         # The call (and its slot) is released while the provider is still finalizing.
         assert not thread.is_alive() and isinstance(outcome.get("error"), Cancelled), outcome

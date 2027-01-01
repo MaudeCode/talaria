@@ -6,12 +6,11 @@ import contextlib
 import json
 import pathlib
 import threading
-import time
 import types
 
 import pytest
 
-from conftest import fake_module, wait_for
+from conftest import EVENT_CEILING, fake_module, wait_for
 from talaria_sidecar.errors import InvalidParams, RpcError
 from talaria_sidecar.methods import oauth, providers as provider_methods
 
@@ -33,7 +32,7 @@ class Provider:
 
         def wait(flow, state):
             assert state == {"device_code": "synthetic-device"}
-            assert self.answer.wait(5)
+            assert self.answer.wait(EVENT_CEILING)
             if self.client is not None:  # the provider's token endpoint answers through the watched client
                 oauth._Watched(self.client, flow).post("https://auth.example.test/token")
             if isinstance(self.outcome, BaseException):
@@ -64,14 +63,10 @@ def provider(monkeypatch):
     return p
 
 
-def settle(home, flow_id, *, timeout: float = 5.0) -> dict:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        view = oauth.poll(home, flow_id)
-        if view["status"] != "pending":
-            return view
-        time.sleep(0.01)
-    raise AssertionError("flow never ended")
+def settle(home, flow_id) -> dict:
+    """The flow's view once it ended."""
+    wait_for(lambda: oauth.poll(home, flow_id)["status"] != "pending")
+    return oauth.poll(home, flow_id)
 
 
 def start(provider: Provider, home, name: str = "openai-codex") -> dict:
@@ -85,7 +80,7 @@ def worker(flow_id: str) -> threading.Thread:
 
 
 def finished(thread: threading.Thread) -> bool:
-    thread.join(5)
+    thread.join(EVENT_CEILING)
     return not thread.is_alive()
 
 
@@ -267,7 +262,7 @@ def test_overlapping_starts_publish_only_the_newest(provider, tmp_path):
 
     def slow_begin():
         entered.set()
-        assert release.wait(5)
+        assert release.wait(EVENT_CEILING)
         return provider.steps()[0]()
 
     def older():
@@ -279,10 +274,10 @@ def test_overlapping_starts_publish_only_the_newest(provider, tmp_path):
     oauth.PROVIDERS["openai-codex"] = (slow_begin, *provider.steps()[1:])
     thread = threading.Thread(target=older)
     thread.start()
-    assert entered.wait(5)
+    assert entered.wait(EVENT_CEILING)
     newer = start(provider, tmp_path)  # begins after the older request but answers first
     release.set()
-    thread.join(5)
+    thread.join(EVENT_CEILING)
     assert outcome["error"].data["condition"] == "oauth_superseded"
     assert oauth.poll(tmp_path, newer["flow_id"])["status"] == "pending"
     assert [f.flow_id for f in oauth._FLOWS.values()] == [newer["flow_id"]]
@@ -355,7 +350,7 @@ class SignIn:
                 return
             self.waiting.set()
             yield state("waiting")
-            assert self.answer.wait(5)
+            assert self.answer.wait(EVENT_CEILING)
             if self.ending is not None:
                 yield self.ending
                 return
@@ -365,7 +360,7 @@ class SignIn:
             if not may_persist:
                 yield state("superseded", copy="A newer sign-in code replaced this one.")
                 return
-            assert self.settle.wait(5)
+            assert self.settle.wait(EVENT_CEILING)
             self.settled_count += 1
             yield self.settled
         finally:
@@ -427,7 +422,7 @@ def test_a_cancelled_nous_sign_in_persists_nothing(provider, monkeypatch, tmp_pa
     sign_in = SignIn()
     stub_agent(monkeypatch, sign_in)
     flow = oauth.start(tmp_path, "nous")
-    assert sign_in.waiting.wait(5)  # the worker is draining the sign-in
+    assert sign_in.waiting.wait(EVENT_CEILING)  # the worker is draining the sign-in
     assert sign_in.kwargs["cancelled"]() is False
     status = "expired" if stop == "expire" else "cancelled"
     if stop == "cancel":

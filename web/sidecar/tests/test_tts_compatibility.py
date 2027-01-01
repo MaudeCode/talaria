@@ -17,7 +17,7 @@ assert spoken('**The report is ready.**') == {'spoken_text': 'The report is read
 def test_native_tts_providers_and_profile_credentials(tmp_path):
     probe = Path(__file__).with_name('probe_tts.py')
     result = run_agent([str(probe), str(AGENT_DIR)],
-                       env=isolated_env(tmp_path / 'agent'), capture_output=True, text=True, timeout=90)
+                       env=isolated_env(tmp_path / 'agent'), capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -97,11 +97,11 @@ with serve(handler, '127.0.0.1', 0) as server:
     outcome = {}
     thread = threading.Thread(target=lambda: outcome.update(tts_dialogue.run(Ctx(), tts_dialogue.Dialogue(tts_dialogue.connect(url, key), voice))))
     thread.start()
-    assert ready.wait(10)
+    ready.wait()
     stream_id = frames[0][1]['stream_id']
     tts_dialogue.push(stream_id, 'Hello **there**, see [the docs](https://example.com/a).', False, False)
     tts_dialogue.push(stream_id, '', False, True)
-    thread.join(10)
+    thread.join()
     server.shutdown()
 assert outcome == {'audio_chunks': 1}, outcome
 assert frames[1:] == [('audio', {'audio_b64': 'SUQz'})], frames

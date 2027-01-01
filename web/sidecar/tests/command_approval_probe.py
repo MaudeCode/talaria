@@ -89,13 +89,12 @@ class Prompt:
 
         self.thread = threading.Thread(target=call, daemon=True)
         self.thread.start()
-        self.data = raised.get(timeout=20)
+        self.data = raised.get()
         if command:
             self.key = self.data["pattern_key"]
 
     def finish(self):
-        self.thread.join(20)
-        assert not self.thread.is_alive(), f"{self.key} still waits after its answer"
+        self.thread.join()
         return self.result
 
     def answer(self, choice="always"):

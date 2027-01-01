@@ -77,7 +77,7 @@ for directory, edge in profiles.items():
     (directory / 'config.yaml').write_text(json.dumps({'tts': {'provider': 'edge', 'edge': edge}}))
 written = {directory: (directory / 'config.yaml').read_bytes() for directory in profiles}
 voices, results, unrelated = {}, {}, []
-started, finish = threading.Barrier(3, timeout=30), threading.Barrier(3, timeout=30)
+started, finish = threading.Barrier(3), threading.Barrier(3)
 
 def overlapping(engine, text, file_str, tts_config, instructions):
     assert engine == 'edge' and tts_config['speed'] == 1.5
@@ -87,7 +87,11 @@ def overlapping(engine, text, file_str, tts_config, instructions):
     Path(file_str).write_bytes(b'synthetic-audio')
 
 def request(directory, text):
-    results[text] = methods['tts.synthesize'](None, {'profile_home': str(directory), 'text': text, 'provider': 'edge', 'speed': 1.5})
+    try:
+        results[text] = methods['tts.synthesize'](None, {'profile_home': str(directory), 'text': text, 'provider': 'edge', 'speed': 1.5})
+    except BaseException:  # the other parties would wait for this one
+        started.abort(), finish.abort()
+        raise
 
 italian, english = 'Ciao, come stai oggi? Questo è un test della voce italiana.', 'The build is green and I will merge it now.'
 with patch.object(tts_tool, '_select_builtin_engine', lambda provider: (provider, None)), \
@@ -99,7 +103,7 @@ with patch.object(tts_tool, '_select_builtin_engine', lambda provider: (provider
     unrelated.append(tts_tool._load_tts_config())
     finish.wait()
     for worker in workers:
-        worker.join(30)
+        worker.join()
 assert voices == {italian: profiles[home]['voices']['it'], english: 'en-US-AvaNeural'}, voices
 assert set(results) == {italian, english} and all(r['provider'] == 'edge' for r in results.values()), results
 assert unrelated[0]['edge'] == profiles[home], unrelated

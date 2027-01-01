@@ -64,7 +64,7 @@ def test_main_model_turns_carry_service_tier_and_extra_body(tmp_path) -> None:
     root.mkdir()
     (root / "config.yaml").write_text(CONFIG)
     env = isolated_env(root)
-    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     # The main model gets its tier (the unchanged second turn reuses the cached agent), another model gets none, and
@@ -87,7 +87,7 @@ def test_turn_speed_uses_agent_route_resolver(tmp_path, model, provider, tier, b
     probe = PROBE[:PROBE.index('turn(0, "main")')]
     probe += f'\nchat._resolve_runtime = lambda provider, model: {{"model": model, "provider": provider, "base_url": {base_url!r}}}\n'
     probe += f'turn(0, "main", model={model!r}, provider={provider!r})\nprint(json.dumps(seen))\n'
-    run = run_agent(["-c", probe, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", probe, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     assert json.loads(run.stdout.strip().splitlines()[-1]) == [expected]
 
@@ -112,7 +112,7 @@ def test_chat_service_tier_replaces_the_profile_tier(tmp_path) -> None:
     root = tmp_path / ".hermes"
     root.mkdir()
     (root / "config.yaml").write_text(CONFIG)
-    run = run_agent(["-c", CHAT_TIER_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", CHAT_TIER_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     assert seen == [{"extra_body": {"store": False}}, {"service_tier": "priority", "extra_body": {"store": False}}, {"service_tier": "priority"}, None], seen
@@ -157,7 +157,7 @@ def test_custom_provider_extra_body_reaches_chat_and_compress(tmp_path) -> None:
     root = tmp_path / ".hermes"
     root.mkdir()
     (root / "config.yaml").write_text(PROXY_CONFIG)
-    run = run_agent(["-c", PROXY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROXY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     proxy = {"extra_body": {"user": "talaria-proxy-user", "metadata": "talaria"}}
@@ -233,7 +233,7 @@ print(json.dumps({"requests": seen}))
 def test_second_turn_connector_data_use_reaches_nous_request(tmp_path) -> None:
     root = tmp_path / ".hermes"
     root.mkdir()
-    run = run_agent(["-c", DATA_USE_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", DATA_USE_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     observed = json.loads(run.stdout.strip().splitlines()[-1])
     requests = observed["requests"]
@@ -299,7 +299,7 @@ def test_auxiliary_privacy_routes_use_real_agent_policy_without_hidden_provider_
     root = tmp_path / ".hermes"
     root.mkdir()
     (root / "config.yaml").write_text(json.dumps({"model": {"provider": "nous", "default": "gpt-5"}, "auxiliary": {"title_generation": {"provider": "nous", "model": "gpt-5", "fallback_chain": [{"provider": "openrouter", "model": "unsafe-fallback"}]}}}))
-    run = run_agent(["-c", AUX_PRIVACY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", AUX_PRIVACY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     observed = json.loads(run.stdout.strip().splitlines()[-1])
     requests = observed["requests"]

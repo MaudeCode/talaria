@@ -58,7 +58,7 @@ print(f"switcher: {len(opens)} connections for {len(boards)} boards, 0 schema st
 '''
     result = run_agent(
         ["-c", probe, str(AGENT_DIR)],
-        env=isolated_env(hermes_home), capture_output=True, text=True, timeout=60,
+        env=isolated_env(hermes_home), capture_output=True, text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
 

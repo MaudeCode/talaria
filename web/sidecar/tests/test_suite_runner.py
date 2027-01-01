@@ -10,12 +10,12 @@ import signal
 import subprocess
 import sys
 import textwrap
-import time
 import xml.etree.ElementTree as ET
 
 import pytest
 
 import conftest
+from suite_runner import EVENT_CEILING
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -40,7 +40,7 @@ def run(project, workers, *args):
         del env["TALARIA_SIDECAR_WORKERS"]
     return subprocess.run(
         [str(project / "scripts/test.sh"), *args], env=env,
-        capture_output=True, text=True, timeout=45,
+        capture_output=True, text=True, timeout=EVENT_CEILING,
     )
 
 
@@ -207,7 +207,7 @@ def test_independent_modules_overlap(project, workers, modules):
                 state = {{key: os.environ[key] for key in ('HOME', 'TMPDIR')}}
                 state['pid'] = os.getpid()
                 (barrier / '{index}').write_text(json.dumps(state))
-                deadline = time.monotonic() + 5
+                deadline = time.monotonic() + {EVENT_CEILING}
                 while len(list(barrier.iterdir())) < {concurrent} and time.monotonic() < deadline:
                     time.sleep(.02)
                 assert len(list(barrier.iterdir())) >= {concurrent}, 'independent modules never overlapped'
@@ -356,7 +356,7 @@ def test_the_pm_store_is_warmed_once_only_for_a_marked_case_and_reaches_every_wo
                   f"    if store: assert not pathlib.Path(store, 'tools').is_symlink()\n"
                   for n in range(3)))
     (project / 'tests/test_other.py').write_text("def test_other(): pass\n")
-    result = subprocess.run([str(project / 'scripts/test.sh')], capture_output=True, text=True, timeout=45, env={
+    result = subprocess.run([str(project / 'scripts/test.sh')], capture_output=True, text=True, timeout=EVENT_CEILING, env={
         **os.environ, 'TALARIA_WEB_AGENT_DIR': str(project), 'TALARIA_WEB_PYTHON': str(python), 'TALARIA_SIDECAR_WORKERS': '4',
         'TALARIA_WEB_PM_TOOLS': str(provisioned) if source == 'provisioned' else ''})
     assert result.returncode == 0, result.stdout + result.stderr
@@ -455,10 +455,8 @@ def test_collection_failure_starts_no_workers(project):
 
 
 def wait_for(path, process):
-    deadline = time.monotonic() + 10
-    while not path.exists() and process.poll() is None and time.monotonic() < deadline:
-        time.sleep(.02)
-    assert path.exists(), process.communicate(timeout=10)
+    conftest.wait_for(lambda: path.exists() or process.poll() is not None)
+    assert path.exists(), process.communicate(timeout=EVENT_CEILING)
 
 
 def process_is_live(pid):
@@ -499,12 +497,12 @@ def test_workers_and_detached_children_cleaned_on_abort(project, failure, proc_e
     (project / 'tests/test_a.py').write_text(textwrap.dedent(f"""
         import subprocess, sys, pathlib, time
         def test_child(tmp_path):
-            child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', str(tmp_path)], start_new_session=True)
+            child = subprocess.Popen([sys.executable, '-c', 'import signal; signal.pause()', str(tmp_path)], start_new_session=True)
             pidfile = pathlib.Path({str(pidfile)!r})
             temporary = pidfile.with_suffix('.tmp')
             temporary.write_text(str(child.pid))
             temporary.replace(pidfile)
-            time.sleep(60)
+            time.sleep({EVENT_CEILING})
     """))
     (project / 'tests/test_b.py').write_text("def test_other(): pass\n")
     # Hold startup failure until the parent has observed worker 1's live child.
@@ -533,7 +531,7 @@ def test_workers_and_detached_children_cleaned_on_abort(project, failure, proc_e
         original = runner.subprocess.Popen
         def launch(command, **kwargs):
             if any(arg.startswith('--junitxml=') and Path(arg.split('=', 1)[1]).parent.name == 'worker-2' for arg in command):
-                deadline = time.monotonic() + 10
+                deadline = time.monotonic() + {EVENT_CEILING}
                 while not Path({str(observed)!r}).exists() and time.monotonic() < deadline:
                     time.sleep(.02)
                 assert Path({str(observed)!r}).exists(), 'parent never observed the live child'
@@ -555,15 +553,12 @@ def test_workers_and_detached_children_cleaned_on_abort(project, failure, proc_e
         if failure == 'cancel':
             proc.send_signal(signal.SIGTERM)
         try:
-            output = proc.communicate(timeout=15)[0]
+            output = proc.communicate(timeout=EVENT_CEILING)[0]
         except subprocess.TimeoutExpired as expired:
             pytest.fail(f'runner ignored the abort: {expired.output}')
         assert proc.returncode != 0, output
         assert 'worker-1/output.log' in output, 'aborted worker diagnostics were not retained in the run output'
-        deadline = time.monotonic() + 5
-        while process_is_live(child) and time.monotonic() < deadline:
-            time.sleep(.02)
-        assert not process_is_live(child), output
+        conftest.wait_for(lambda: not process_is_live(child), lambda: output)
     finally:
         if proc.poll() is None:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -647,8 +642,8 @@ def test_cleanup_fixture_leaves_sibling_child_alive_and_detects_own_leak(project
             # GNU readline changes C environ without updating Python's mapping.
             os.putenv('COLUMNS', '80')
             started = tmp_path / 'child-started'
-            child = subprocess.Popen([sys.executable, '-c', 'import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(60)', str(started)])
-            deadline = time.monotonic() + 10
+            child = subprocess.Popen([sys.executable, '-c', 'import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep({EVENT_CEILING})', str(started)])
+            deadline = time.monotonic() + {EVENT_CEILING}
             while not started.exists() and child.poll() is None and time.monotonic() < deadline:
                 time.sleep(.02)
             assert started.exists() and child.poll() is None, 'child did not finish startup'
@@ -657,7 +652,7 @@ def test_cleanup_fixture_leaves_sibling_child_alive_and_detects_own_leak(project
             child = start_child(tmp_path)
             pathlib.Path({str(pidfile)!r}).write_text(str(child.pid))
             pathlib.Path({str(ready)!r}).touch()
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + {EVENT_CEILING}
             while not pathlib.Path({str(finished)!r}).exists() and time.monotonic() < deadline:
                 time.sleep(.02)
             assert pathlib.Path({str(finished)!r}).exists()
@@ -670,7 +665,7 @@ def test_cleanup_fixture_leaves_sibling_child_alive_and_detects_own_leak(project
     (project / 'tests/test_b.py').write_text(textwrap.dedent(f"""
         import pathlib, time
         def test_sibling():
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + {EVENT_CEILING}
             while not pathlib.Path({str(ready)!r}).exists() and time.monotonic() < deadline:
                 time.sleep(.02)
             assert pathlib.Path({str(ready)!r}).exists()
@@ -710,6 +705,27 @@ signal.pause()
         conftest.kill_tree(sidecar.proc.pid)  # dead and not yet reaped: nothing is left to wait for
 
 
+def test_a_command_that_hangs_until_the_ceiling_ends_with_the_process_it_started(tmp_path, monkeypatch):
+    def running():
+        return [args for _, _, _, args in conftest.process_snapshot() if str(tmp_path) in args]
+    start = conftest.start_agent
+    def start_then_reach_the_ceiling(*args, **options):
+        process = start(*args, **options)
+        conftest.wait_for(lambda: len(running()) == 2)
+        monkeypatch.setattr(conftest, 'EVENT_CEILING', 0)
+        return process
+    monkeypatch.setattr(conftest, 'AGENT_PYTHON', sys.executable)
+    monkeypatch.setattr(conftest, 'start_agent', start_then_reach_the_ceiling)
+    with pytest.raises(AssertionError, match='the command did not end within 0 s: started a child'):
+        conftest.run_agent(['-c', '''
+import signal, subprocess, sys
+print('started a child', flush=True)
+subprocess.Popen([sys.executable, '-c', 'import signal; signal.pause()', sys.argv[1]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+signal.pause()
+''', str(tmp_path)], real='the kill covers a real process tree', capture_output=True, text=True)
+    assert running() == []
+
+
 @pytest.mark.parametrize('proc_entry', ['present', 'missing'])
 def test_exited_orphans_are_reaped_while_worker_runs(project, proc_entry):
     if sys.platform != 'linux':
@@ -727,7 +743,7 @@ def test_exited_orphans_are_reaped_while_worker_runs(project, proc_entry):
             # Waiting for the parent to exit establishes orphan adoption before release.
             pid = int(subprocess.check_output([sys.executable, '-c', {parent!r}, str(release)], text=True))
             release.touch()
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + {EVENT_CEILING}
             while time.monotonic() < deadline:
                 try:
                     os.kill(pid, 0)
@@ -902,7 +918,7 @@ def test_layers_share_one_bounded_worker_pool(project):
             marker = ACTIVE / name
             marker.touch()
             (SEEN / name).write_text(str(len(list(ACTIVE.iterdir()))))
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + {EVENT_CEILING}
             while partner and not (SEEN / partner).exists() and time.monotonic() < deadline:
                 time.sleep(.02)
             time.sleep(.2)

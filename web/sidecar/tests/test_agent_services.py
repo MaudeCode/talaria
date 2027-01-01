@@ -393,11 +393,11 @@ child=subprocess.Popen([sys.executable,'-c','import sys; sys.stdin.readline()'],
 try:
  print(child.pid,flush=True)
  assert sys.stdin.readline().strip()=='exit'
- child.communicate('exit\\n',timeout=5)
+ child.communicate('exit\\n')
  print('reaped',flush=True)
  sys.stdin.readline()
 finally:
- if child.poll() is None: child.terminate(); child.wait(timeout=5)
+ if child.poll() is None: child.terminate(); child.wait()
 ''')
     script = '''import subprocess, sys, psutil
 from types import SimpleNamespace
@@ -425,7 +425,7 @@ try:
   services.bind_processes(entry,records)
   services.verify_processes(entry,records)
 finally:
- supervisor.communicate('done\\n',timeout=5)
+ supervisor.communicate('done\\n')
 '''
     env = isolated_env(tmp_path / 'home', PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
     result = run_agent(['-c', script, str(supervisor)], real='start times identify its processes', cwd=AGENT_DIR, env=env,
@@ -550,7 +550,7 @@ try:
  assert profile==os.environ['EXPECTED_PROFILE'],profile
  assert 'hermes_home' not in row and 'profile' not in row
 finally:
- child.terminate(); child.wait(timeout=5)
+ child.terminate(); child.wait()
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR), TARGET_HOME=str(alias),
                        EXPECTED_PROFILE='named' if named else 'default', HERMES_SUPERVISED_CHILD='1')
@@ -582,7 +582,7 @@ try:
  def observed_then_exit(pid):
   observed=original_exists(pid)
   if pid==child.pid and observed:
-   marker.touch(); assert child.wait(timeout=5)==0
+   marker.touch(); assert child.wait()==0
   return observed
  status._pid_exists=observed_then_exit
  if os.environ['TEST_STOPPING']=='1':
@@ -1071,7 +1071,7 @@ def run_git(command,args,**kw):
         # The native free-tier worker, idle until retirement stops it; never borrowed from the installed Agent.
         (modules / 'guest_handoff.py').write_text('import threading\n_stop = threading.Event()\n'
             'def start_worker():\n    _stop.clear(); worker = threading.Thread(target=_stop.wait, daemon=True); worker.start(); return worker\n'
-            'def stop_worker(timeout=5.0): _stop.set()\n')
+            'def stop_worker(timeout=None): _stop.set()\n')
     if local_edit_file: (root / 'local.txt').write_text('baseline local content\n')
     git(root, 'add', '.')
     git(root, 'commit', '-qm', 'supervised native baseline')
@@ -1697,7 +1697,7 @@ with ThreadPoolExecutor(2) as pool:
  def resolve(i):
   with scoped_home(homes[i]):
    scope=current_secret_scope()
-   barrier.wait(timeout=10)
+   barrier.wait()
    for _ in range(10):
     token=session(homes[i])
     assert providers[i].verify_session(access_token=token).user_id=='owner'+str(i)

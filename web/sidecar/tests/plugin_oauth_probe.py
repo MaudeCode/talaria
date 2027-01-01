@@ -170,17 +170,12 @@ def call(method: str, **params) -> dict:
     return result
 
 
-CEILING = 20  # seconds: the one bound on every wait for the sign-in worker
-
-
 def settle(flow_id: str) -> str:
-    deadline = time.monotonic() + CEILING
-    while time.monotonic() < deadline:
+    while True:
         view = call("oauth.poll", flow_id=flow_id)
         if view.get("status") != "pending":
             return view.get("status") or view.get("raised")
         time.sleep(0.05)
-    return "still pending"
 
 
 SLOTS = hasattr(plugin_oauth, "_slot_for")  # Agent v1.0.8 and older ignore ``store:``  # agent-shim: plugin-oauth-grant-key
@@ -287,7 +282,7 @@ flow = start()
 out["start_fields"] = sorted(flow)
 out["start_hosts"] = [flow.get("authorize_host"), flow.get("token_host")]
 out["redirect_is_loopback"] = urlparse(flow.get("redirect_uri", "")).hostname
-urllib.request.urlopen(idp.approve(flow["verification_url"]), timeout=10).read()
+urllib.request.urlopen(idp.approve(flow["verification_url"])).read()
 out["loopback"] = settle(flow["flow_id"])
 out["loopback_grant"] = sorted(grant() or {})
 out["loopback_agent_status"] = agent_status()
@@ -330,9 +325,9 @@ flow = start()
 redirect = idp.approve(flow["verification_url"])
 cancelled = call("oauth.cancel", flow_id=flow["flow_id"])["status"]
 refused = call("oauth.submit_redirect", flow_id=flow["flow_id"], url=redirect).get("raised")
-oauth._FLOWS[flow["flow_id"]].closed.wait(CEILING)  # the listener closes once the worker sees the cancel
+oauth._FLOWS[flow["flow_id"]].closed.wait()  # the listener closes once the worker sees the cancel
 try:
-    urllib.request.urlopen(redirect, timeout=5).read()
+    urllib.request.urlopen(redirect).read()
     listener = "answered"
 except OSError:
     listener = "closed"

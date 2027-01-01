@@ -118,7 +118,7 @@ try:
  try:
   old_entry['processes']=services.snapshot(old_entry,records=records)
  finally:
-  old.communicate('\n',timeout=10)
+  old.communicate('\n')
  assert old.returncode==0
  entry=dict(kind='launchd',domain='synthetic',label='synthetic.gateway',plist=str(plist),purpose='gateway',
             home=str(home),phase='retiring',**old_entry)
@@ -217,7 +217,7 @@ try:
     except AgentRuntimeStale: pass
     else: raise AssertionError('unverified sibling debt did not close Agent admission')
 finally:
- child.communicate('\n',timeout=10)
+ child.communicate('\n')
  assert child.returncode==0, child.stderr.read()
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(agent),

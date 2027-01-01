@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from conftest import AGENT_DIR, SIDECAR_ROOT, SidecarProcess, fake_module, isolated_env, peer_env, requires_agent, run_agent, start_agent
+from conftest import AGENT_DIR, EVENT_CEILING, SIDECAR_ROOT, SidecarProcess, fake_module, isolated_env, peer_env, requires_agent, run_agent, start_agent
 
 CRON_REFUSAL = json.loads((Path(__file__).resolve().parents[3] / "contracts/fixtures/native-cron-refusal.json").read_text())
 SUPPORTED_REVISIONS = [release["sourceRevision"] for release in json.loads((SIDECAR_ROOT / "agent_support.json").read_text())["releases"]]
@@ -42,13 +42,10 @@ def account_for(request, modes, output, failed):
         pytest.skip("; ".join(sorted(set(report["skipped"].values()))))
 
 
-def run_owner_peer(request, tmp_path, script, modes, timeout=200):
+def run_owner_peer(request, tmp_path, script, modes):
     """One peer run on a real disposable owner."""
-    try:
-        result = run_agent([str(Path(__file__).parent / "fixtures" / script), *modes],
-                           env=peer_env(tmp_path), capture_output=True, text=True, timeout=timeout, check=False)
-    except subprocess.TimeoutExpired as expired:
-        pytest.fail(f"peer outlived {timeout} s; the last MODE line names the one it was running:\n{expired.stdout}\n{expired.stderr}")
+    result = run_agent([str(Path(__file__).parent / "fixtures" / script), *modes],
+                       env=peer_env(tmp_path), capture_output=True, text=True, check=False)
     account_for(request, modes, result.stdout + result.stderr, result.returncode != 0)
 
 
@@ -62,17 +59,17 @@ def shared_owner(tmp_path_factory):
     lines = queue.Queue()
     threading.Thread(target=lambda: [*map(lines.put, peer.stdout), lines.put(None)], daemon=True).start()
 
-    def run(request, mode, timeout=200):
+    def run(request, mode):
         assert peer.poll() is None, f"the shared owner exited with {peer.returncode}"
         peer.stdin.write(mode + "\n")
         peer.stdin.flush()
-        output, deadline = [], time.monotonic() + timeout
+        output, deadline = [], time.monotonic() + EVENT_CEILING
         while not output or not output[-1].startswith("MODES "):
             try:
                 line = lines.get(timeout=max(0, deadline - time.monotonic()))
             except queue.Empty:
                 peer.kill()
-                pytest.fail(f"{mode} outlived {timeout} s on the shared owner:\n{''.join(output)}")
+                pytest.fail(f"{mode} outlived {EVENT_CEILING:g} s on the shared owner:\n{''.join(output)}")
             assert line is not None, f"the shared owner exited during {mode}:\n{''.join(output)}"
             output.append(line)
         account_for(request, [mode], "".join(output), json.loads(output[-1].removeprefix("MODES "))["failed"] is not None)
@@ -82,7 +79,7 @@ def shared_owner(tmp_path_factory):
     finally:
         peer.stdin.close()
         try:
-            peer.wait(timeout=60)
+            peer.wait(timeout=EVENT_CEILING)
         except subprocess.TimeoutExpired:
             peer.kill()
             peer.wait()
@@ -1024,7 +1021,7 @@ def test_real_owner_todo_producer_matches_snapshot_and_replay(native_owner_stub,
     result = run_agent([str(Path(__file__).parent / "fixtures/gateway_todo_producer.py"),
                              str(AGENT_DIR), str(fixture_path)],
                             env=isolated_env(tmp_path / "producer", TALARIA_WEB_AGENT_DIR=str(AGENT_DIR)),
-                            capture_output=True, text=True, timeout=30, check=False)
+                            capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     produced = json.loads(result.stdout)
     owner = native_owner_stub
@@ -1067,7 +1064,7 @@ def test_watch_forwards_native_progress_and_deduplicates_replay_overlap(native_o
 def test_real_cron_refusal_matches_public_consumer_fixture(tmp_path):
     env = isolated_env(tmp_path / "hermes", TALARIA_WEB_AGENT_DIR=str(AGENT_DIR))
     result = run_agent([str(Path(__file__).parent / "fixtures/gateway_cron_refusal.py")],
-                       env=env, capture_output=True, text=True, timeout=60, check=False)
+                       env=env, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
     assert report["status"] == "supported", report
@@ -1120,7 +1117,7 @@ def test_real_plugin_notice_producer_replays_without_turn_stamp(native_owner_stu
     fixture_path = SIDECAR_ROOT.parent.parent / "contracts/fixtures/web-native-notices.json"
     env = isolated_env(tmp_path / "producer", TALARIA_WEB_AGENT_DIR=str(AGENT_DIR))
     result = run_agent([str(Path(__file__).parent / "fixtures/gateway_notice_producer.py"),
-                             str(AGENT_DIR), str(fixture_path)], env=env, capture_output=True, text=True, timeout=30, check=False)
+                             str(AGENT_DIR), str(fixture_path)], env=env, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     fixture = json.loads(fixture_path.read_text())
     owner = native_owner_stub
@@ -1265,7 +1262,7 @@ def test_supported_owner_captured_command_policy(tmp_path):
     env = isolated_env(tmp_path / "hermes", TALARIA_WEB_AGENT_DIR=str(AGENT_DIR))
     result = run_agent([str(Path(__file__).parent / "fixtures/gateway_shell_policy.py"),
                              str(AGENT_DIR), str(tmp_path / "workspaces")], env=env,
-                            capture_output=True, text=True, timeout=60, check=False)
+                            capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout)["code"] == 7
 

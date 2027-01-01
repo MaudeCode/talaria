@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, load_schema, requires_agent, validate
+from conftest import AGENT_DIR, SidecarProcess, load_schema, requires_agent, validate, wait_for
 
 PROFILE = textwrap.dedent(
     """
@@ -73,10 +73,8 @@ def test_provider_device_login_hooks_save_only_in_the_starting_profile(tmp_path:
         assert "device_login" not in rows["no-hooks"]
         flow = sidecar.result("oauth.start", {"profile_home": str(other), "provider": "device-test"})
         assert (flow["user_code"], flow["verification_url"], flow["interval"]) == ("TEST-1827", "https://device.example.test/login", 1)
-        deadline = time.monotonic() + 10
-        while sidecar.result("oauth.poll", {"profile_home": str(other), "flow_id": flow["flow_id"]})["status"] == "pending":
-            assert time.monotonic() < deadline, "device login never ended"
-            time.sleep(0.05)
+        wait_for(lambda: sidecar.result("oauth.poll", {"profile_home": str(other), "flow_id": flow["flow_id"]})["status"] != "pending",
+                 lambda: "device login never ended")
         assert sidecar.result("oauth.poll", {"profile_home": str(other), "flow_id": flow["flow_id"]})["status"] == "approved"
         assert json.loads((other / "saved.json").read_text()) == {"token": "test-only"}
         assert not (home / "saved.json").exists()

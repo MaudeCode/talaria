@@ -54,12 +54,9 @@ def _ask_job(kind: str, out: dict) -> None:
 
 def _wait_parked(count: int, *, guard: threading.Thread | None = None) -> bool:
     """True once ``count`` approvals are parked; False when ``guard`` finished without parking (it never prompted)."""
-    deadline = time.monotonic() + 20
     while len(approval.list_gateway_approvals(SID)) < count:
         if guard is not None and not guard.is_alive():
             return False
-        if time.monotonic() > deadline:
-            raise SystemExit(f"timed out waiting for {count} parked approvals")
         time.sleep(0.02)
     return True
 
@@ -79,7 +76,7 @@ _wait_parked(len(jobs) + len(COMMANDS))
 keys = [key for entry in approval.list_gateway_approvals(SID) if "kind" not in entry for key in (entry.get("pattern_keys") or [entry.get("pattern_key")])]
 enabled = registry.methods["approval.set_yolo"](None, {"session_id": SID, "enabled": True})
 for thread in threads:
-    thread.join(20)
+    thread.join()
 parked = approval.list_gateway_approvals(SID)
 later: dict = {}
 during = threading.Thread(target=_guard, args=(COMMANDS[0], later))
@@ -88,7 +85,7 @@ prompts_while_on = _wait_parked(len(parked) + 1, guard=during)
 for card in parked:
     approval.resolve_gateway_approval(SID, JOB_ANSWERS[card["kind"]], request_id=card["request_id"])
 for thread in jobs:
-    thread.join(20)
+    thread.join()
 registry.methods["approval.set_yolo"](None, {"session_id": SID, "enabled": False})
 still_approved = [approval.is_approved(SID, key) for key in keys]
 again: dict = {}
@@ -96,5 +93,5 @@ retry = threading.Thread(target=_guard, args=(COMMANDS[0], again))
 retry.start()
 prompts_again = _wait_parked(1, guard=retry)
 approval.resolve_gateway_approval(SID, "deny", resolve_all=True)
-retry.join(20)
+retry.join()
 print(json.dumps({"released": enabled["released"], "choices": choices, "approved": [results[c].get("approved") for c in COMMANDS], "still_parked": [card["kind"] for card in parked], "prompts_while_on": prompts_while_on, "job_choices": job_choices, "still_approved": still_approved, "prompts_again": prompts_again}))

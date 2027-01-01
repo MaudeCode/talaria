@@ -3,6 +3,7 @@ import io
 import json
 import logging
 
+from conftest import EVENT_CEILING
 from talaria_sidecar.rpc import RpcServer
 from talaria_sidecar.methods import chat
 from test_chat_turn import FakeAgent, _params, _patch
@@ -71,7 +72,7 @@ def test_interleaved_rpc_startup_keeps_receipt_queue_and_terminal_identity(monke
     def start(ctx, params):
         with ctx.timing.span("runtime_resolution"):
             entered[ctx.id].set()
-            assert gates[ctx.id].wait(5)
+            assert gates[ctx.id].wait(EVENT_CEILING)
         if ctx.cancelled:
             raise Cancelled("SECRET CANCEL REASON")
         ctx.emit("reasoning", {"text": "SECRET REASONING"})
@@ -84,14 +85,14 @@ def test_interleaved_rpc_startup_keeps_receipt_queue_and_terminal_identity(monke
         for w in workers:
             w.start()
         for event in entered.values():
-            assert event.wait(5)
+            assert event.wait(EVENT_CEILING)
         for ctx in contexts:
             assert ctx.timing.spans["runtime_resolution"]["duration_ms"] is None
         server._cancel(None, {"id": 1})
         gates[2].set()
-        workers[1].join(5)
+        workers[1].join(EVENT_CEILING)
         gates[1].set()
-        workers[0].join(5)
+        workers[0].join(EVENT_CEILING)
         records = [json.loads(r.message) for r in caplog.records if r.message.startswith('{"event":"chat_start_timing"')]
         terminals = [r for r in records if r["stage"] == "terminal"]
         assert [(r["rpc_id"], r["outcome"]) for r in terminals] == [(2, "ok"), (1, "cancelled")]
@@ -102,7 +103,7 @@ def test_interleaved_rpc_startup_keeps_receipt_queue_and_terminal_identity(monke
         for gate in gates.values():
             gate.set()
         for w in workers:
-            w.join(5)
+            w.join(EVENT_CEILING)
 
 
 def test_cached_agent_and_distinct_content_observations(monkeypatch):
@@ -158,18 +159,18 @@ def test_each_chat_setup_boundary_stays_open_until_its_operation_returns(monkeyp
         original = getattr(chat, attribute)
         def held(*args, **kwargs):
             entered.set()
-            assert release.wait(5)
+            assert release.wait(EVENT_CEILING)
             return original(*args, **kwargs)
         monkeypatch.setattr(chat, attribute, held)
         result = {}
         worker = threading.Thread(target=lambda: result.update(chat.start(ctx, _params(name))))
         try:
             worker.start()
-            assert entered.wait(5)
+            assert entered.wait(EVENT_CEILING)
             assert ctx.timing.spans[name]["duration_ms"] is None
             now[0] += .075
             release.set()
-            worker.join(5)
+            worker.join(EVENT_CEILING)
             assert result["status"] == "completed"
             assert ctx.timing.spans[name]["duration_ms"] == pytest.approx(75)
             assert ctx.timing.spans[name]["outcome"] == "ok"
@@ -177,7 +178,7 @@ def test_each_chat_setup_boundary_stays_open_until_its_operation_returns(monkeyp
             assert ctx.timing.spans[name]["outcome"] == "ok"
         finally:
             release.set()
-            worker.join(5)
+            worker.join(EVENT_CEILING)
             monkeypatch.setattr(chat, attribute, original)
 
 
@@ -187,7 +188,7 @@ def test_rpc_shutdown_records_unknown_once_and_cancel_remains_cooperative(caplog
     entered, release = threading.Event(), threading.Event()
     def start(ctx, params):
         entered.set()
-        assert release.wait(5)
+        assert release.wait(EVENT_CEILING)
         assert ctx.cancelled
         return {"status": "cancelled"}
     server = RpcServer({"chat.start": start}, stdout=io.BytesIO())
@@ -196,18 +197,18 @@ def test_rpc_shutdown_records_unknown_once_and_cancel_remains_cooperative(caplog
     worker = threading.Thread(target=server._dispatch, args=(request, ctx))
     try:
         worker.start()
-        assert entered.wait(5)
+        assert entered.wait(EVENT_CEILING)
         server.request_shutdown()
         assert worker.is_alive()
         release.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
         records = [json.loads(r.message) for r in caplog.records if r.message.startswith('{"event":"chat_start_timing"')]
         assert len(records) == 1
         assert records[0]["outcome"] == "unknown"
         assert not server._active
     finally:
         release.set()
-        worker.join(5)
+        worker.join(EVENT_CEILING)
 
 
 def test_timing_identity_never_prevents_dispatch_of_unusual_unicode():

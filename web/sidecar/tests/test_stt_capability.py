@@ -28,7 +28,7 @@ def agent_provider(hermes_home) -> str:
         "config = transcriber._load_stt_config(); print(label(config) or resolve(config))"
     )
     env = isolated_env(hermes_home, **STT_ENV)
-    done = run_agent(["-c", script], cwd=str(AGENT_DIR), env=env, capture_output=True, text=True, timeout=60, check=True)
+    done = run_agent(["-c", script], cwd=str(AGENT_DIR), env=env, capture_output=True, text=True, check=True)
     return done.stdout.strip().splitlines()[-1]
 
 
@@ -127,6 +127,6 @@ def test_capability_reports_the_provider_the_action_runs(hermes_home, config, ac
     (hermes_home / "config.yaml").write_text(config)
     env = isolated_env(hermes_home, PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}", GROQ_API_KEY="gsk-synthetic-groq")
     done = run_agent(["-c", ACTION_SCRIPT, str(hermes_home), account], cwd=str(AGENT_DIR), env=env,
-                     capture_output=True, text=True, timeout=60)
+                     capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout.strip().splitlines()[-1]) == {"result": expected, "installs": 0}

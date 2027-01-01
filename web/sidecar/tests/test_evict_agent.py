@@ -16,7 +16,7 @@ def test_cache_only_eviction_keeps_approval_state_and_a_live_runs_agent(tmp_path
     (root / "config.yaml").write_text("approvals:\n  mode: manual\n")
     env = isolated_env(root)
     probe = Path(__file__).with_name("evict_grants_probe.py")
-    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     assert json.loads(run.stdout.strip().splitlines()[-1]) == {
         "idle_evicted": True,

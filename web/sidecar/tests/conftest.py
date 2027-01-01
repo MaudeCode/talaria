@@ -72,6 +72,10 @@ def pytest_runtest_setup(item):
         pytest.skip("pinned Hermes Agent checkout with venv not found")
 
 
+# For a wait inside a command that ``EVENT_CEILING`` ends from outside: it fails first and names what never happened.
+STEP_CEILING = EVENT_CEILING / 2
+
+
 def wait_for(predicate, describe=lambda: ""):
     """``predicate()`` once it holds, under the suite's one ceiling."""
     deadline = time.monotonic() + EVENT_CEILING
@@ -83,12 +87,12 @@ def wait_for(predicate, describe=lambda: ""):
 
 # ``ledger_db()``: a committing connection to ``$HERMES_HOME/state.db``, where every supported Agent keeps its
 # ``async_delegations`` ledger; Agent v0.23.3 dropped ``tools.async_delegation._transaction``.
-LEDGER_PRELUDE = """
+LEDGER_PRELUDE = f"""
 import contextlib, os, sqlite3
 
 @contextlib.contextmanager
 def ledger_db():
-    conn = sqlite3.connect(os.path.join(os.environ["HERMES_HOME"], "state.db"), timeout=5)
+    conn = sqlite3.connect(os.path.join(os.environ["HERMES_HOME"], "state.db"), timeout={EVENT_CEILING})
     try:
         with conn:
             yield conn
@@ -141,7 +145,7 @@ def run_store_script(hermes_home: pathlib.Path, body: str, *, sidecar: bool = Fa
     """Run ``body`` after ``STORE_PRELUDE`` on the Agent's interpreter against ``hermes_home``, closing both handles."""
     script = STORE_PRELUDE + textwrap.dedent(body) + "\ndb.close()\nstore.close()\n"
     path = f"{SIDECAR_ROOT}:{AGENT_DIR}" if sidecar else str(AGENT_DIR)
-    run_agent(["-c", script], env=isolated_env(hermes_home, PYTHONPATH=path, **extra), check=True, timeout=60)
+    run_agent(["-c", script], env=isolated_env(hermes_home, PYTHONPATH=path, **extra), check=True)
 
 
 _fork_lock = threading.Lock()
@@ -191,18 +195,22 @@ def start_agent(args: list[str], *, real: str = "", **options) -> subprocess.Pop
 
 
 def run_agent(args: list[str], *, real: str = "", capture_output: bool = False, check: bool = False, input: str | None = None,
-              timeout: float = EVENT_CEILING, **options) -> subprocess.CompletedProcess:
-    """``subprocess.run`` over ``start_agent``."""
+              **options) -> subprocess.CompletedProcess:
+    """``subprocess.run`` over ``start_agent``. It takes no deadline: a command that hangs until the ceiling is killed with
+    every process it started and fails with its output, so the command's own waits need none either."""
     if capture_output:
         options.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if input is not None:
         options["stdin"] = subprocess.PIPE
     with start_agent(args, real=real, **options) as process:
         try:
-            out, err = process.communicate(input, timeout=timeout)
-        except BaseException:
-            process.kill()
-            raise
+            out, err = process.communicate(input, timeout=EVENT_CEILING)
+        except BaseException as stopped:
+            kill_tree(process.pid)
+            if not isinstance(stopped, subprocess.TimeoutExpired):
+                raise
+            out, err = process.communicate(timeout=STEP_CEILING)  # what it printed before the kill
+            raise AssertionError(f"the command did not end within {stopped.timeout:g} s: {(out or '')[-4000:]}{(err or '')[-4000:]}") from None
     done = subprocess.CompletedProcess(process.args, process.returncode, out, err)
     if check:
         done.check_returncode()
@@ -551,7 +559,7 @@ def lock_watched(tmp_path: pathlib.Path, hermes_home: pathlib.Path):
     watch.mkdir()
     (watch / "sitecustomize.py").write_text(_FLOCK_WATCH, encoding="utf-8")
     with socket.create_server(("127.0.0.1", 0)) as server:
-        server.settimeout(30)
+        server.settimeout(EVENT_CEILING)
         proc = SidecarProcess(hermes_home, env={"PYTHONPATH": os.pathsep.join([str(watch), str(SIDECAR_ROOT)]),
                                                 "TALARIA_TEST_FLOCK_WATCH_PORT": str(server.getsockname()[1])})
         proc.lock_waited = lambda: server.accept()[0].close()

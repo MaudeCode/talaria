@@ -203,7 +203,7 @@ def test_pinned_compaction_progress_opens_the_span(tmp_path, engine_text):
     home = tmp_path / "hermes"
     home.mkdir()
     run = run_agent(["-c", PINNED_COMPACTION_PROBE, str(AGENT_DIR), engine_text],
-                    env=isolated_env(home), capture_output=True, text=True, timeout=90)
+                    env=isolated_env(home), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     probe = json.loads(run.stdout.strip().splitlines()[-1])
     assert probe["events"] == ["compressing"]

@@ -14,7 +14,7 @@ def _probe(tmp_path: Path, store: str) -> dict:
     home = tmp_path / ".hermes"
     home.mkdir()
     probe = Path(__file__).with_name("plugin_oauth_probe.py")
-    run = run_agent([str(probe), str(AGENT_DIR), store], env=isolated_env(home, TMPDIR=str(tmp_path)), capture_output=True, text=True, timeout=180)
+    run = run_agent([str(probe), str(AGENT_DIR), store], env=isolated_env(home, TMPDIR=str(tmp_path)), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     return json.loads(run.stdout.strip().splitlines()[-1])
 

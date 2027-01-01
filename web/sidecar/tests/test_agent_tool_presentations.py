@@ -64,7 +64,7 @@ def test_older_release_tools_leave_with_their_release() -> None:
 @requires_agent
 def test_every_registered_agent_tool_has_a_presentation(tmp_path) -> None:
     run = run_agent(['-c', PROBE], cwd=AGENT_DIR, env=isolated_env(tmp_path / 'hermes'),
-                    capture_output=True, text=True, timeout=120)
+                    capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
     registered = set(json.loads(run.stdout.strip().splitlines()[-1]))
     releases = supported_releases()

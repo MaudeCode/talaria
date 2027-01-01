@@ -74,7 +74,7 @@ def test_real_agent_clarify_through_chat_start(tmp_path, shape, outcome):
     home = tmp_path / "hermes"
     home.mkdir()
     run = run_agent(["-c", PROBE, str(AGENT_DIR), shape, outcome],
-                    env=isolated_env(home), capture_output=True, text=True, timeout=60)
+                    env=isolated_env(home), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-4000:]
     observed = json.loads(run.stdout.strip().splitlines()[-1])
     tool = observed["tool"][0]

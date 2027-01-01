@@ -137,7 +137,7 @@ def _seed_compressed(home) -> None:
         """
     )
     env = isolated_env(home, PYTHONPATH=str(AGENT_DIR))
-    run_agent(["-c", script], env=env, check=True, timeout=60)
+    run_agent(["-c", script], env=env, check=True)
 
 
 def test_an_agent_rebuilt_after_restart_runs_on_the_compression_tip(home) -> None:
