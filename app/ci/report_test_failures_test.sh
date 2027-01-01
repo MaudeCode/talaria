@@ -24,7 +24,8 @@ EOF
 chmod +x "$work/bin/gh"
 use_fake_tools "$work/bin"
 export REPORT_TEST_DIR="$work" GITHUB_REPOSITORY=MaudeCode/talaria \
-  GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=42
+  GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=42 GITHUB_EVENT_PATH="$work/event.json"
+echo '{}' > "$GITHUB_EVENT_PATH"
 sha=$(printf 'a%.0s' {1..40})
 
 posts_reach() { [[ $(wc -l < "$work/posts" | tr -d ' ') -ge $1 ]]; }
@@ -67,6 +68,16 @@ first=$(sed -n 1p "$work/posts")
 post=$(cat "$work/posts")
 [[ "$post" == *"statuses/$sha"* && "$post" == *"state=success"* && "$post" == *"context=App test failures (shard 2)"* ]] ||
   { echo "Bad passed post: $post" >&2; exit 1; }
+
+# A pull request's job tests GitHub's temporary merge commit, and a status there hides the head's checks, CI Gate
+# included, from tools that read the merge commit first. Every status goes on the head.
+head=$(printf 'b%.0s' {1..40})
+printf '{"pull_request": {"head": {"sha": "%s"}}}' "$head" > "$GITHUB_EVENT_PATH"
+report 1 "Test Case '-[TalariaTests.SentinelTests testFails]' failed (0.1 seconds)."
+"$script" --passed "$sha" "App test failures (shard 2)"
+expect_eq "$(grep -o 'statuses/[a-f0-9]*' "$work/posts")" "statuses/$head
+statuses/$head"
+echo '{}' > "$GITHUB_EVENT_PATH"
 
 # --job: jobs that share a context list every failed one, and a pass takes off only its own (TAL-3522).
 : > "$work/posts"
