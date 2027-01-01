@@ -154,7 +154,8 @@ enum InlineMathImages {
         return label
     }()
 
-    static func cached(_ latex: String, style: InlineMathImageStyle) -> Drawing? {
+    /// Only for this file: the cache drops images under memory pressure, so nothing else may count on finding one.
+    fileprivate static func cached(_ latex: String, style: InlineMathImageStyle) -> Drawing? {
         storage.object(forKey: key(latex, style))?.drawing
     }
 

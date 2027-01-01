@@ -33,28 +33,33 @@ final class MarkdownMathRendererTests: XCTestCase {
     /// paragraph stops drawing once its images reach `drawingBudget`, and it then asks for nothing more.
     @MainActor
     func testHeavyParagraphStopsDrawingAtItsBudget() async throws {
-        InlineMathImages.removeAll()
         let expressions = (0..<40).map { "x_{\($0)}" + String(repeating: #"+\sum_{i}^{n}"#, count: 30) }
         let content = expressions.map { "$\($0)$" }.joined(separator: " ")
-        let window = try hostWindow(MarkdownRenderer(content: content))
-        let style = InlineMathImageStyle(colorScheme: .light, scale: window.traitCollection.displayScale)
-        let drawings = { InlineMathImages.drawCounts.keys.compactMap { InlineMathImages.cached($0, style: style) } }
-
-        let reached = await awaitCondition {
-            drawings().reduce(0) { $0 + $1.cost } >= InlineMathParagraphText.drawingBudget
-        }
-        XCTAssertTrue(reached, "The paragraph drew \(InlineMathImages.drawCounts.count) expressions")
-
-        XCTAssertLessThan(InlineMathImages.drawCounts.count, expressions.count)
-        XCTAssertEqual(Set(InlineMathImages.drawCounts.values), [1])
-        for drawing in drawings() {
-            XCTAssertLessThanOrEqual(drawing.image.width * drawing.image.height, InlineMathImages.maxPixels)
-        }
         guard case .plain(let markdown) = MarkdownMathLayoutCache.uncachedLayout(for: content) else {
             return XCTFail("Inline math must not segment")
         }
         let paragraph = ChatMarkdownInlineStyle.flatParagraph(markdown: markdown, plainText: markdown, colorScheme: .light)
-        XCTAssertEqual(InlineMathParagraphText.compose(paragraph, style: style).missing, [], "The settled paragraph asks for more")
+        let style = InlineMathImageStyle(colorScheme: .light, scale: try hostWindow(Color.clear).traitCollection.displayScale)
+        // The test's own copy of every image: the shared cache drops images under memory pressure (TAL-2831).
+        let drawings = Dictionary(uniqueKeysWithValues: expressions.map { ($0, InlineMathImages.draw($0, style: style)) })
+        InlineMathImages.removeAll()
+        let window = try hostWindow(MarkdownRenderer(content: content))
+
+        // The paragraph reads an image as its LaTeX, and has stopped once the images it shows leave none to ask for.
+        let stopped = await awaitCondition {
+            let text = HostedAccessibility.labels(in: window).joined(separator: " ")
+            let shown = drawings.filter { text.contains($0.key) }
+            let held = Dictionary(uniqueKeysWithValues: shown.map { (InlineMathImages.Key(latex: $0.key, style: style), $0.value) })
+            return !shown.isEmpty && InlineMathParagraphText.compose(paragraph, style: style, drawn: held).missing.isEmpty
+        }
+        let drawn = InlineMathImages.drawCounts
+        XCTAssertTrue(stopped, "The paragraph drew \(drawn.count) expressions and still asks for more")
+        XCTAssertLessThan(drawn.count, expressions.count)
+        XCTAssertEqual(Set(drawn.values), [1])
+        XCTAssertGreaterThanOrEqual(drawn.keys.compactMap { drawings[$0]?.cost }.reduce(0, +), InlineMathParagraphText.drawingBudget)
+        for drawing in drawings.values {
+            XCTAssertLessThanOrEqual(drawing.image.width * drawing.image.height, InlineMathImages.maxPixels)
+        }
     }
 
     /// TAL-971: inline math draws as an image inside its line, in a paragraph, a list item and emphasis, read aloud as
