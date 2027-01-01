@@ -50,6 +50,8 @@ export interface RunningServer {
 export interface StartServerOptions {
   log?: (line: string) => void
   signals?: boolean
+  /** Leave the shared readers to a longer-lived owner that awaits stopStateDbWorker at teardown. */
+  keepStateDbWorkers?: boolean
   /** TAL-1628: the local-run drain budget; the default fits the worker's shutdown deadline. */
   drain?: DrainOptions
 }
@@ -150,7 +152,7 @@ export async function startServer(app: App, config: ServerConfig, opts: StartSer
     await updateCheck
     // Auth state is persisted write-behind: land pending session and login-attempt writes before the process exits.
     await settle('auth persistence', () => app.deps.auth.flushPersistence())
-    await settle('state database', () => stopStateDbWorker())
+    if (!opts.keepStateDbWorkers) await settle('state database', stopStateDbWorker)
     await settle('session owner', () => app.deps.sessions.owner?.close())
     await settle('session store', () => app.deps.sessionStore.close())
     await settle('blob store', () => app.deps.blobs.close())

@@ -1,11 +1,14 @@
 import { createServer, IncomingMessage, request, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
+import { Worker } from 'node:worker_threads'
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { BootstrapSchema, AuthStatusSchema, HealthSchema } from '@maudecode/talaria-web-contracts'
 import { bootTestServer, cookieHeader, WEB_ROOT, type TestServer, post, json } from './test/harness.js'
+import { bootOwnerAttachment, sid } from './test/gateway-owner.js'
+import { readImportableAgentSessionRowsAsync, stateDbSessionReadAsync, stateDbSessionSourcesAsync } from './sessions/state-db.js'
 import { FakeSidecar } from './sidecar/fake.js'
 import { RequestContext } from './http/context.js'
 import { AssetCache, SpaShell } from './spa.js'
@@ -1127,6 +1130,31 @@ describe('auth persistence off the request path', () => {
       s.deps.auth.persistWrite = land
     }
   })
+})
+
+it.each(['server', 'file'] as const)('shutdown respects %s ownership of all state.db workers', async (owner) => {
+  const { s, db } = await bootOwnerAttachment(owner === 'server' ? { serverOwnsStateDbWorkers: true } : {})
+  const path = join(s.state, 'state.db')
+  const postMessage = vi.spyOn(Worker.prototype, 'postMessage')
+  let workers: Worker[]
+  try {
+    await Promise.all([
+      readImportableAgentSessionRowsAsync(path),
+      stateDbSessionSourcesAsync(path, [sid]),
+      stateDbSessionReadAsync([], 'stateDbSessionMessages', path, sid),
+    ])
+    workers = [...new Set(postMessage.mock.contexts as Worker[])]
+    expect(workers).toHaveLength(3)
+    for (const worker of workers) expect(worker.threadId).toBeGreaterThan(0)
+  } finally {
+    postMessage.mockRestore()
+    db.close()
+    await s.close()
+  }
+  for (const worker of workers) {
+    if (owner === 'server') expect(worker.threadId).toBe(-1)
+    else expect(worker.threadId).toBeGreaterThan(0)
+  }
 })
 
 describe('orderly shutdown lands write-behind auth state', () => {

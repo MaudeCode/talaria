@@ -567,7 +567,7 @@ describe('session list state.db reads off the event loop (TAL-920)', () => {
   })
 
   it('stops the worker on server shutdown without leaving a read hanging, and starts a fresh one on the next call', async () => {
-    const other = await bootTestServer()
+    const other = await bootTestServer({ serverOwnsStateDbWorkers: true })
     const otherDb = join(other.state, 'state.db')
     seedStateDb(otherDb, [{ id: 'tg-b', source: 'telegram', at: 1000 }])
     // The worker holds the read until the test releases it: only shutdown can settle it.

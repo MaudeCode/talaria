@@ -9,6 +9,8 @@ import { json, post, type SseFrame, type TestServer } from './harness.js'
 export function settler(s: TestServer): () => Promise<void> {
   const drains = vi.spyOn(s.deps.completions, 'drainDeferred')
   const settle = async (): Promise<void> => {
+    // An add can return while its send is still preparing, before the turn appears in activeRuns.
+    await s.deps.messageQueues.settled()
     const runs = [...s.deps.registry.activeRuns.keys()]
     const fired = drains.mock.results.length
     await Promise.all(runs.map((stream) => s.deps.turns.finished(stream)))

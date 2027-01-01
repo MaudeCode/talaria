@@ -87,6 +87,8 @@ export interface BootOptions {
   pluginWatch?: boolean
   /** Install the SIGTERM/SIGINT/SIGHUP shutdown handlers (tests stub `process.exit` and remove them). */
   signals?: boolean
+  /** Exercise the production shutdown default instead of sharing this file's workers. */
+  serverOwnsStateDbWorkers?: boolean
   /** TAL-1628: the local-run drain budget `close` uses; a drain test passes its own. */
   drain?: import('../server.js').StartServerOptions['drain']
   /** Collects the server's log lines, so a test can read them when startup rejects. */
@@ -136,7 +138,10 @@ export async function bootTestServer(opts: BootOptions = {}): Promise<TestServer
   const deps = await createDeps({ ...(opts.storage ? { storage: opts.storage } : {}), env, webRoot: WEB_ROOT, log: (line) => logs.push(line), version: 'web-v0.0.0-test', ...(opts.now ? { now: opts.now } : {}), ...(opts.home ? { home: opts.home } : {}), ...(opts.sidecar !== undefined ? { sidecar: opts.sidecar } : {}), ...(opts.gatewayPollMs !== undefined ? { gatewayPollMs: opts.gatewayPollMs } : {}) })
   if (!opts.pluginWatch) { deps.pluginWatch?.stop(); deps.pluginWatch = null }
   opts.deps?.(deps)
-  const running = await startServer(createApp(deps), deps.config, { log: (line) => logs.push(line), signals: opts.signals ?? false, drain: opts.drain ?? TEST_DRAIN })
+  const running = await startServer(createApp(deps), deps.config, {
+    log: (line) => logs.push(line), signals: opts.signals ?? false, drain: opts.drain ?? TEST_DRAIN,
+    ...(opts.serverOwnsStateDbWorkers ? {} : { keepStateDbWorkers: true }),
+  })
   const base = `http://127.0.0.1:${running.port}`
   return {
     deps,

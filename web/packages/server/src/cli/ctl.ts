@@ -27,15 +27,14 @@ export interface CtlContext {
   log: (line: string) => void
   warn: (line: string) => void
   now?: () => number
+  hostToolTimeoutMs?: number
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms) })
 
 /** Every lsof/ss/launchctl/systemctl/ps probe is bounded: a hung tool reads as unavailable (`.error`), which each caller already treats conservatively. */
-const HOST_TOOL_TIMEOUT_MS = 5000
-
-function hostTool(env: Record<string, string | undefined>, cmd: string, args: string[]) {
-  return spawnSync(cmd, args, { encoding: 'utf8', env, timeout: HOST_TOOL_TIMEOUT_MS })
+function hostTool({ env, hostToolTimeoutMs = 5000 }: CtlContext, cmd: string, args: string[]) {
+  return spawnSync(cmd, args, { encoding: 'utf8', env, timeout: hostToolTimeoutMs })
 }
 
 /** A supervisor probe that hit the bound, unlike a missing tool or an unknown job, cannot rule out a running instance. */
@@ -136,8 +135,8 @@ export function isAlive(pid: number): boolean {
 }
 
 /** The process command line, `''` when `ps` finds no such process, or `null` when `ps` did not answer (timed out or missing). */
-function procArgs(env: Record<string, string | undefined>, pid: number): string | null {
-  const r = hostTool(env, 'ps', ['-p', String(pid), '-o', 'args='])
+function procArgs(ctx: CtlContext, pid: number): string | null {
+  const r = hostTool(ctx, 'ps', ['-p', String(pid), '-o', 'args='])
   if (r.error) return null
   return r.status === 0 ? r.stdout.trim() : ''
 }
@@ -149,7 +148,7 @@ function procArgs(env: Record<string, string | undefined>, pid: number): string 
 function isOwnedPid(p: CtlPaths, ctx: CtlContext, pid: number): boolean | null {
   const state = readState(p)
   if (!state.REPO_ROOT || resolve(state.REPO_ROOT) !== resolve(ctx.webRoot)) return false
-  const args = procArgs(ctx.env, pid)
+  const args = procArgs(ctx, pid)
   if (args === null) return null
   if (!args) return false
   const serve = ctx.serveCommand.slice(1).join(' ')
@@ -247,11 +246,11 @@ export function portIsBindable(host: string, port: number): Promise<boolean> {
   })
 }
 
-function pidListensOnPort(env: Record<string, string | undefined>, pid: number, port: number): 0 | 1 | 2 {
+function pidListensOnPort(ctx: CtlContext, pid: number, port: number): 0 | 1 | 2 {
   // `-b -w`: skip the stat/readlink kernel calls that block on an unreachable network mount; a TCP lookup needs none of them.
-  const lsof = hostTool(env, 'lsof', ['-b', '-w', '-nP', '-a', '-p', String(pid), `-iTCP:${String(port)}`, '-sTCP:LISTEN'])
+  const lsof = hostTool(ctx, 'lsof', ['-b', '-w', '-nP', '-a', '-p', String(pid), `-iTCP:${String(port)}`, '-sTCP:LISTEN'])
   if (!lsof.error) return lsof.status === 0 ? 0 : 1
-  const ss = hostTool(env, 'ss', ['-tlnp'])
+  const ss = hostTool(ctx, 'ss', ['-tlnp'])
   if (ss.error || ss.status !== 0) return 2
   const rows = ss.stdout.split('\n').filter((row) => new RegExp(`:${String(port)}$`).test(row.split(/\s+/)[3] ?? ''))
   if (!rows.length) return 1
@@ -263,32 +262,32 @@ function pidListensOnPort(env: Record<string, string | undefined>, pid: number, 
  * Python `_launchd_webui_pid`: a launchd job with one of our labels listening on the wanted port blocks a second instance.
  * `pid: null` when `launchctl` did not answer for that label, so a running job cannot be ruled out.
  */
-export function launchdConflictPid(p: CtlPaths, env: Record<string, string | undefined>, wantPort: number): { pid: number | null; label: string } | null {
-  if (truthy(env.TALARIA_WEB_CTL_ALLOW_LAUNCHD_CONFLICT)) return null
+export function launchdConflictPid(p: CtlPaths, ctx: CtlContext, wantPort: number): { pid: number | null; label: string } | null {
+  if (truthy(ctx.env.TALARIA_WEB_CTL_ALLOW_LAUNCHD_CONFLICT)) return null
   for (const label of p.launchdLabels) {
-    const pid = launchdJobPid(env, label, wantPort)
+    const pid = launchdJobPid(ctx, label, wantPort)
     if (pid !== undefined) return { pid, label }
   }
   return null
 }
 
 /** The conflicting job's PID, `null` when `launchctl` did not answer, or `undefined` for no conflict. */
-function launchdJobPid(env: Record<string, string | undefined>, label: string, wantPort: number): number | null | undefined {
-  const out = hostTool(env, 'launchctl', ['print', `gui/${String(userInfo().uid)}/${label}`])
+function launchdJobPid(ctx: CtlContext, label: string, wantPort: number): number | null | undefined {
+  const out = hostTool(ctx, 'launchctl', ['print', `gui/${String(userInfo().uid)}/${label}`])
   if (timedOut(out)) return null
   if (out.error || out.status !== 0) return undefined
   const m = /^\s*pid = (\d+)/m.exec(out.stdout)
   const pid = m ? Number.parseInt(m[1] ?? '0', 10) : 0
   if (!pid || !isAlive(pid)) return undefined
-  const listens = pidListensOnPort(env, pid, wantPort)
+  const listens = pidListensOnPort(ctx, pid, wantPort)
   if (listens === 0) return pid
   if (listens === 1) return undefined
   return wantPort === 8787 ? pid : undefined
 }
 
 /** The unit's configured port, `''` when it names none, or `null` when `systemctl` did not answer. */
-function systemdUnitPort(env: Record<string, string | undefined>, scope: string, unit: string): string | null {
-  const unitEnv = hostTool(env, 'systemctl', [scope, 'show', '-p', 'Environment', '--value', unit])
+function systemdUnitPort(ctx: CtlContext, scope: string, unit: string): string | null {
+  const unitEnv = hostTool(ctx, 'systemctl', [scope, 'show', '-p', 'Environment', '--value', unit])
   if (timedOut(unitEnv)) return null
   // systemctl quotes whole assignments; resolve aliases before comparing the unit's port.
   const assignments = (unitEnv.stdout || '').match(/(?:[^\s"'\\]|\\.|"(?:\\.|[^"\\])*"|'[^']*')+/g) ?? []
@@ -297,34 +296,34 @@ function systemdUnitPort(env: Record<string, string | undefined>, scope: string,
   migrateLegacyWebEnv(settings)
   const configuredPort = settings.TALARIA_WEB_PORT ?? ''
   if (/^\d+$/.test(configuredPort)) return configuredPort
-  const exec = hostTool(env, 'systemctl', [scope, 'show', '-p', 'ExecStart', '--value', unit])
+  const exec = hostTool(ctx, 'systemctl', [scope, 'show', '-p', 'ExecStart', '--value', unit])
   if (timedOut(exec)) return null
   const m2 = /--port[=\s](\d+)/.exec(exec.stdout || '')
   return m2 ? (m2[1] ?? '') : ''
 }
 
 /** Python `_systemd_webui_conflict`: an active or auto-restarting unit that owns our port. */
-export function systemdConflict(env: Record<string, string | undefined>, wantPort: number): string | null {
-  if (truthy(env.TALARIA_WEB_CTL_ALLOW_SYSTEMD_CONFLICT)) return null
-  const unit = (env.TALARIA_WEB_SYSTEMD_UNIT ?? '').trim() || 'hermes-webui.service'
+export function systemdConflict(ctx: CtlContext, wantPort: number): string | null {
+  if (truthy(ctx.env.TALARIA_WEB_CTL_ALLOW_SYSTEMD_CONFLICT)) return null
+  const unit = (ctx.env.TALARIA_WEB_SYSTEMD_UNIT ?? '').trim() || 'hermes-webui.service'
   for (const scope of ['--system', '--user']) {
-    const state = hostTool(env, 'systemctl', [scope, 'show', '-p', 'ActiveState', '--value', unit])
+    const state = hostTool(ctx, 'systemctl', [scope, 'show', '-p', 'ActiveState', '--value', unit])
     if (timedOut(state)) return `unit ${unit} state is unknown (systemctl did not answer)`
     if (state.error || state.status !== 0) continue
     const active = state.stdout.trim()
     if (active === 'active') {
-      const mainPid = Number.parseInt(hostTool(env, 'systemctl', [scope, 'show', '-p', 'MainPID', '--value', unit]).stdout.trim() || '0', 10) || 0
+      const mainPid = Number.parseInt(hostTool(ctx, 'systemctl', [scope, 'show', '-p', 'MainPID', '--value', unit]).stdout.trim() || '0', 10) || 0
       if (mainPid > 0) {
-        const listens = pidListensOnPort(env, mainPid, wantPort)
+        const listens = pidListensOnPort(ctx, mainPid, wantPort)
         if (listens === 0) return `unit ${unit} is active (MainPID ${String(mainPid)} listens on port ${String(wantPort)})`
         if (listens === 1) continue
       }
-      const unitPort = systemdUnitPort(env, scope, unit)
+      const unitPort = systemdUnitPort(ctx, scope, unit)
       if (unitPort === null) return `unit ${unit} is active and its port is unknown (systemctl did not answer)`
       if (unitPort) { if (unitPort === String(wantPort)) return `unit ${unit} is active (configured for port ${unitPort})` }
       else if (wantPort === 8787) return `unit ${unit} is active`
     } else if (active === 'activating' || active === 'reloading') {
-      const unitPort = systemdUnitPort(env, scope, unit)
+      const unitPort = systemdUnitPort(ctx, scope, unit)
       if (unitPort === null) return `unit ${unit} is ${active} and its port is unknown (systemctl did not answer)`
       if (unitPort) { if (unitPort === String(wantPort)) return `unit ${unit} is ${active} (auto-restart pending on port ${unitPort})` }
       else if (wantPort === 8787) return `unit ${unit} is ${active} (auto-restart pending)`
@@ -333,10 +332,10 @@ export function systemdConflict(env: Record<string, string | undefined>, wantPor
   return null
 }
 
-function listenerDiag(env: Record<string, string | undefined>, port: number): string {
-  const ss = hostTool(env, 'ss', ['-tlnp'])
+function listenerDiag(ctx: CtlContext, port: number): string {
+  const ss = hostTool(ctx, 'ss', ['-tlnp'])
   if (!ss.error && ss.status === 0) { const row = ss.stdout.split('\n').find((r) => new RegExp(`:${String(port)}$`).test(r.split(/\s+/)[3] ?? '')); if (row) return row.trim() }
-  const lsof = hostTool(env, 'lsof', ['-b', '-w', '-nP', `-iTCP:${String(port)}`, '-sTCP:LISTEN'])
+  const lsof = hostTool(ctx, 'lsof', ['-b', '-w', '-nP', `-iTCP:${String(port)}`, '-sTCP:LISTEN'])
   if (!lsof.error && lsof.status === 0) return (lsof.stdout.split('\n')[1] ?? '').trim()
   return ''
 }
@@ -391,7 +390,7 @@ export async function startCmd(ctx: CtlContext, argv: string[]): Promise<number>
   }
   ctx.env.TALARIA_WEB_HOST = binding.host
   ctx.env.TALARIA_WEB_PORT = String(port)
-  const launchd = launchdConflictPid(p, ctx.env, port)
+  const launchd = launchdConflictPid(p, ctx, port)
   if (launchd !== null) {
     ctx.warn(launchd.pid === null
       ? `[ctl] Refusing to start: launchctl did not answer about launchd job ${launchd.label}, so a running instance cannot be ruled out.`
@@ -399,7 +398,7 @@ export async function startCmd(ctx: CtlContext, argv: string[]): Promise<number>
     ctx.warn(`[ctl] Use launchctl kickstart -k gui/${String(userInfo().uid)}/${launchd.label} or disable the launchd job before using talaria-web ctl start.`)
     return 2
   }
-  const systemd = systemdConflict(ctx.env, port)
+  const systemd = systemdConflict(ctx, port)
   if (systemd) {
     ctx.warn(`[ctl] Refusing to start a second Talaria Web: systemd ${systemd}.`)
     ctx.warn(`[ctl] Manage that instance with systemctl instead, or disable the unit before using talaria-web ctl start. Set TALARIA_WEB_CTL_ALLOW_SYSTEMD_CONFLICT=1 to override.`)
@@ -408,7 +407,7 @@ export async function startCmd(ctx: CtlContext, argv: string[]): Promise<number>
   const probeHost = probeTargetHost(binding.host)
   if (!truthy(ctx.env.TALARIA_WEB_CTL_ALLOW_PORT_CONFLICT) && (await portAnswersHttp(probeHost, port))) {
     ctx.warn(`[ctl] Refusing to start: a live server is already responding on ${probeHost}:${String(port)}.`)
-    const diag = listenerDiag(ctx.env, port)
+    const diag = listenerDiag(ctx, port)
     if (diag) ctx.warn(`[ctl]   listener: ${diag}`)
     ctx.warn('[ctl] Stop that instance first (its own supervisor may restart it; check systemctl/launchctl).')
     return 2
@@ -454,7 +453,7 @@ async function warnIfUnmanaged(ctx: CtlContext, p: CtlPaths): Promise<void> {
   const probeHost = probeTargetHost(host)
   if (await portAnswersHttp(probeHost, port)) {
     ctx.warn(`[ctl] Warning: an instance NOT managed by talaria-web ctl is still serving ${probeHost}:${String(port)}; not touching it.`)
-    const diag = listenerDiag(ctx.env, port)
+    const diag = listenerDiag(ctx, port)
     if (diag) ctx.warn(`[ctl]   listener: ${diag}`)
     ctx.warn('[ctl] If it is supervised (systemd/launchd), stop or restart it there instead.')
   }
@@ -517,7 +516,7 @@ export async function statusCmd(ctx: CtlContext): Promise<number> {
   if (daemon?.owned === null) return warnUnverified(ctx, daemon.pid)
   if (daemon?.owned) {
     const pid = daemon.pid
-    const etime = hostTool(ctx.env, 'ps', ['-p', String(pid), '-o', 'etime=']).stdout.trim()
+    const etime = hostTool(ctx, 'ps', ['-p', String(pid), '-o', 'etime=']).stdout.trim()
     ctx.log('● talaria-web — running')
     ctx.log(`  PID:     ${String(pid)}`)
     ctx.log(`  Uptime:  ${etime || 'unknown'}`)
@@ -531,7 +530,7 @@ export async function statusCmd(ctx: CtlContext): Promise<number> {
   if (await portAnswersHttp(probeHost, port)) {
     ctx.log('● talaria-web — running (not managed by talaria-web ctl)')
     ctx.log('  PID:     -')
-    const diag = listenerDiag(ctx.env, port)
+    const diag = listenerDiag(ctx, port)
     if (diag) ctx.log(`  Listener: ${diag}`)
     ctx.log(`  Bound:   ${host}:${String(port)}`)
     ctx.log(`  Log:     ${p.logFile}`)
