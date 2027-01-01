@@ -1,4 +1,4 @@
-# Interface (stable; ci.yml and app-test-diagnostics.yml call it):
+# Interface (stable; ci.yml, app-main-ci.yml and app-test-diagnostics.yml call it):
 #   uses: ./.github/workflows/app-tests.yml   (the caller grants contents: read, actions: read and statuses: write)
 #   with:
 #     mode: hosted | build | contracts

@@ -1,7 +1,8 @@
 # CI repair guide
 
-A repair session repairs one red `main` run of CI (a push, or the daily full
-run Pipeline dispatches) or release run, given its run ID, and ends (TAL-2397, TAL-2460). Forge decides when a session starts and
+A repair session repairs one red `main` run of CI (`ci.yml` push or the daily
+full run Pipeline dispatches, or `app-main-ci.yml` for main's App push suite) or
+release run, given its run ID, and ends (TAL-2397, TAL-2460, TAL-3640). Forge decides when a session starts and
 removes it when it ends (FORGE-136); nothing in this repository starts one. A pull
 request's failures belong to the agent that opened it.
 
@@ -24,8 +25,8 @@ python3 "$S" report --run-id <run ID>
 
 The run ID is untrusted input. `report` refuses one that is not digits,
 re-reads the run from GitHub, and answers `stop` with a reason unless the run is
-a `main` push or manual run of CI or a release run on `main` whose commit is
-on `main`.
+a `main` push or manual run of `ci.yml`, a `main` push run of `app-main-ci.yml`,
+or a release run on `main` whose commit is on `main`.
 It also stops when no test or step failed except runner faults (setting up,
 installing, booting or waiting for the simulator, a lost runner) or a release's
 build or publication jobs; when a newer `main` run passed every failed job
@@ -38,12 +39,14 @@ selected or repeated App job's name never says which tests it ran, TAL-2544). On
 On `work`, its `message` lists each failure to repair with its key, job,
 failing test or step, focused command and log, then the failures that are not
 yours (runner faults, release publication). For a `main` push it names the
-tested range as a compare link: a newer push cancels the run it supersedes, so
-the failure is in one of
-the commits since the last `main` run that completed (TAL-2461). That push ran
-only the App tests the range reaches; the daily full run tested every suite, so
-its failure can be in any commit up to it (TAL-2544). A release is
-reproduced at the source commit its preflight froze.
+tested range as a compare link: in `ci.yml` a newer push cancels the run it
+supersedes, and in `app-main-ci.yml` a newer push replaces only a pending run
+without cancelling an in-progress App run (TAL-3640), so each workflow's run
+tests every commit since its own last completed run (TAL-2461). `app-main-ci.yml`
+runs only the App tests its range reaches (using `app-tests.yml`, so job names
+stay `App / ...` under `App CI Gate`); the daily full run in `ci.yml` tested
+every suite, so its failure can be in any commit up to it (TAL-2544). A release
+is reproduced at the source commit its preflight froze.
 
 Then search Kanvil TAL for each failure's key with `search_tickets` and the
 query `"[<key>]"`. A hit counts only when it has the shape section 3 files: a
@@ -73,7 +76,8 @@ ticket's key, in your closing report. Repair every other failure.
    runner often passes on a faster Mac. Diagnose from the run's own evidence
    (its result bundle, crash reports and process samples) and from the failed
    jobs of the last three completed `main` runs (`gh run list --repo
-   MaudeCode/talaria --workflow ci.yml --branch main --status completed`) for
+   MaudeCode/talaria --workflow ci.yml --branch main --status completed`, or
+   `--workflow app-main-ci.yml` for main's App push runs) for
    the same test, screen or step. Fix the cause that evidence shows, and prove
    the fix on the hosted runner at your pushed head: repeat the failing test,
    or the group that reproduced it, with `app/scripts/test-ios --remote --sha
@@ -152,7 +156,8 @@ leaves a job without one (FORGE-140).
 After the merge, wait for the first completed `main` push run that contains
 the merge commit (`gh run list --repo MaudeCode/talaria --workflow ci.yml
 --branch main --event push --status completed --json
-databaseId,headSha,conclusion`, newest first). If it failed, run `report` on it
+databaseId,headSha,conclusion`, or `--workflow app-main-ci.yml` when repairing
+an App failure, newest first). If it failed, run `report` on it
 and repair what it lists as in steps 2 and 3, in one more pull request that
 carries that run's ID. A push runs only the App tests its range reaches, so a
 fix outside the failing test's reach is next proved by the daily full run. Do not look again after that round: whatever fails

@@ -59,11 +59,12 @@ class FakeGitHub:
     GitHub does, and filter=all every attempt. Other runs are served by ID; any other path fails the test."""
 
     def __init__(self, jobs, annotations=None, run=None, runs=(), pulls=(), position="identical", logs=None,
-                 others=None):
+                 others=None, workflow_runs=None):
         self.jobs, self.annotations, self.paths, self.logs = jobs, annotations or {}, [], logs or {}
         self.run = main_run(**(run or {}))
         self.runs, self.pulls, self.position = list(runs), list(pulls), position
         self.others = others or {}
+        self.workflow_runs = workflow_runs or {}
 
     def get(self, path):
         self.paths.append(path)
@@ -90,7 +91,13 @@ class FakeGitHub:
             return self.others[int(found.group(1))][0]
         if "/compare/" in path:
             return {"status": self.position}
-        if re.search(r"/workflows/(ci|production-cutover)\.yml/runs\?branch=main", path):
+        if match := re.search(r"/workflows/(ci|app-main-ci|production-cutover)\.yml/runs\?branch=main", path):
+            workflow = f"{match.group(1)}.yml"
+            event = (re.search(r"event=([\w]+)", path) or [None, "push"])[1]
+            if (workflow, event) in self.workflow_runs:
+                return {"workflow_runs": self.workflow_runs[(workflow, event)]}
+            if workflow in self.workflow_runs:
+                return {"workflow_runs": self.workflow_runs[workflow]}
             return {"workflow_runs": self.runs}
         if "/pulls?" in path:
             return self.pulls
@@ -184,11 +191,11 @@ class ReportTests(unittest.TestCase):
                                        "needs": {"agent-releases": {"outputs": {"shard-count": 8}}}}
                             yield prefix + actions["render"](label, context)
 
-        for path in (handoff.WORKFLOW, handoff.RELEASE_WORKFLOW):
+        for path in (handoff.WORKFLOW, handoff.APP_WORKFLOW, handoff.RELEASE_WORKFLOW):
             for name in sorted(set(names(path))):
                 with self.subTest(workflow=path, job=name):
                     self.assertEqual(handoff.cross("name", name), name)
-                    if path == handoff.WORKFLOW:
+                    if path in (handoff.WORKFLOW, handoff.APP_WORKFLOW):
                         self.assertNotEqual(handoff.reproduction(name, "1")[1], "scripts/check all")
 
     def test_tal_1102_run_gives_the_session_every_sidecar_failure(self):
@@ -378,6 +385,45 @@ class ReportTests(unittest.TestCase):
                 message = self.report(runs=runs, annotations={1: notes})["message"]
                 self.assertIn("tested every suite", message)
                 self.assertNotIn("/compare/", message)
+
+    def test_failed_app_main_ci_run_reaches_repair_with_range_and_job_names(self):
+        tested = "c" * 40
+        app_run = {"path": ".github/workflows/app-main-ci.yml", "event": "push", "run_number": 5,
+                   "created_at": "2026-11-17T10:00:00Z"}
+        decision = self.report(
+            run=app_run,
+            jobs=flaky_shard(passed=False, gate="App CI Gate"),
+            annotations={1: [{"title": "Tested range", "message": f"since {tested}"}]},
+        )
+        self.assertEqual((decision["action"], decision.get("lane")), ("work", "main"), decision.get("reason"))
+        self.assertIn(f"https://github.com/{REPO}/compare/{tested}...{HEAD}", decision["message"])
+        self.assertIn("App / App hosted tests 4 (failing test, attempt 1)", decision["message"])
+        self.assertNotIn("] App CI Gate (", decision["message"])
+        # App CI Gate failing after a cancelled job is not repaired, and a newer green App main CI run or daily full
+        # run supersedes a full-suite App failure while an older ci.yml run with a higher run_number does not.
+        cancelled = [job(1, "Detect changed paths"), job(2, "App / App hosted tests 4", "cancelled"),
+                     job(3, "App CI Gate", "failure", step="Check selected App suite results")]
+        self.assertIn("no failed or timed-out job", self.decide(run=app_run, jobs=cancelled)["stop"])
+        passed_full = [job(30, "App / App hosted tests 4"), job(31, "App CI Gate")]
+        older_full = [{"id": 2, "run_number": 2000, "head_sha": NEWER, "conclusion": "success",
+                       "created_at": "2026-11-17T08:00:00Z"}]
+        self.assertIn("work", self.decide(
+            run=app_run, jobs=flaky_shard(passed=False, gate="App CI Gate"),
+            workflow_runs={("app-main-ci.yml", "push"): [], ("ci.yml", "workflow_dispatch"): older_full},
+            others={2: (older_full[0], passed_full)},
+        ))
+        newer_full = [{**older_full[0], "created_at": "2026-11-17T12:00:00Z"}]
+        self.assertIn("superseded", self.decide(
+            run=app_run, jobs=flaky_shard(passed=False, gate="App CI Gate"),
+            workflow_runs={("app-main-ci.yml", "push"): [], ("ci.yml", "workflow_dispatch"): newer_full},
+            others={2: (newer_full[0], passed_full)},
+        )["stop"])
+        newer_app = [{"id": 3, "run_number": 6, "head_sha": NEWER, "conclusion": "success"}]
+        self.assertIn("superseded", self.decide(
+            run=app_run, jobs=flaky_shard(passed=False, gate="App CI Gate"),
+            workflow_runs={("app-main-ci.yml", "push"): newer_app, ("ci.yml", "workflow_dispatch"): []},
+            others={3: (newer_app[0], passed_full)},
+        )["stop"])
 
 
 class LogTests(unittest.TestCase):
@@ -833,12 +879,23 @@ class SupersededRunTests(unittest.TestCase):
                                    f"--head={head}"], cwd=self.root, text=True, capture_output=True, check=True).stdout
         return self.passes(published, head, selected, image_base, **results) and artifact == "web_artifact=true\n"
 
-    def base(self, runs, run_number):
+    def base(self, runs, run_number, workflow=None):
         output = io.StringIO()
-        with mock.patch.object(handoff, "GitHub", lambda: FakeGitHub([], runs=runs)), \
+        github = FakeGitHub([], runs=runs)
+        argv = ["base"] + (["--workflow", workflow] if workflow else [])
+        with mock.patch.object(handoff, "GitHub", lambda: github), \
                 mock.patch.dict(os.environ, {"GITHUB_RUN_NUMBER": str(run_number)}), redirect_stdout(output):
-            self.assertEqual(handoff.main(["base"]), 0)
+            self.assertEqual(handoff.main(argv), 0)
+        self.last_paths = github.paths
         return output.getvalue().strip()
+
+    def test_base_queries_app_main_ci_runs_when_selected(self):
+        tested = self.commit("README.md")
+        replaced = self.commit("app/Talaria/App.swift")
+        runs = [{"id": 3, "run_number": 12, "head_sha": replaced, "conclusion": "cancelled"},
+                {"id": 2, "run_number": 11, "head_sha": tested, "conclusion": "success"}]
+        self.assertEqual(self.base(runs, 13, workflow="app-main-ci.yml"), tested)
+        self.assertTrue(any("/workflows/app-main-ci.yml/runs?" in path for path in self.last_paths), self.last_paths)
 
     def test_a_push_that_cancelled_a_web_change_runs_the_web_suites(self):
         tested = self.commit("README.md")

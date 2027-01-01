@@ -29,9 +29,11 @@ import urllib.parse
 
 REPOSITORY = "MaudeCode/talaria"
 WORKFLOW = ".github/workflows/ci.yml"
+APP_WORKFLOW = ".github/workflows/app-main-ci.yml"
 RELEASE_WORKFLOW = ".github/workflows/production-cutover.yml"
 BRANCH = "main"
 GATE = "CI Gate"
+APP_GATE = "App CI Gate"
 CHANGES = "Detect changed paths"
 # App jobs named for their lane, not the tests their plan picked (app-tests.yml, TAL-2390, TAL-2402).
 SELECTIVE = re.compile(r"^App / App (?:build and )?(?:selected|repeated) ")
@@ -45,7 +47,7 @@ MAX_NAME = 200
 COMPONENTS = {"App": "app", "App static checks": "app", "App simulator tooling": "app", "App tooling": "app",
               "web": "web", "web-agent-image": "web", "web-docker": "docker", "relay": "relay",
               "Web contract probe": "contracts", "tooling": "tooling", CHANGES: "tooling",
-              GATE: "tooling", "Experimental Web": "tooling"}
+              GATE: "tooling", APP_GATE: "tooling", "Experimental Web": "tooling"}
 
 
 class GitHub:
@@ -93,9 +95,9 @@ def timed_out(github, job, notes=None):
     return any(TIMEOUT_ANNOTATION in (note.get("message") or "") for note in notes)
 
 
-def main_runs(github, event="push"):
-    """main's latest completed push runs of CI, or runs of another event, newest first."""
-    return github.get(f"repos/{REPOSITORY}/actions/workflows/ci.yml/runs?branch={BRANCH}&event={event}"
+def main_runs(github, event="push", workflow="ci.yml"):
+    """main's latest completed push runs of `workflow`, or runs of another event, newest first."""
+    return github.get(f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs?branch={BRANCH}&event={event}"
                       "&status=completed&per_page=100").get("workflow_runs", [])
 
 
@@ -154,7 +156,7 @@ XCTEST = re.compile(r"Test Case '-\[(TalariaTests|TalariaKitTests)\.([A-Za-z_]\w
 # Preflight's log names the commit a release froze, which a dispatch's `sha` input can set apart from the workflow
 # revision.
 RELEASE_SOURCE = re.compile(r"\bSOURCE: ([0-9a-f]{40})\b")
-GATES = {GATE, "release / build-gate"}
+GATES = {GATE, APP_GATE, "release / build-gate"}
 
 # The trust boundary (TAL-2460). A repair session holds gh and Kanvil credentials, and
 # anything read from GitHub, CI or Kanvil may be written by someone else: a collaborator pushing to a repair branch,
@@ -234,14 +236,16 @@ def log_text(github, job_id):
 
 
 def lane(run):
-    """main or release for a main push run of CI or a release run of this repository; otherwise None. A pull request's
-    run is its own agent's to repair."""
+    """main or release for a main push run of CI or App main CI, a manual CI run on main, or a release run of this
+    repository; otherwise None. A pull request's run is its own agent's to repair."""
     if (run.get("repository") or {}).get("full_name") != REPOSITORY:
         return None
     own = (run.get("head_repository") or {}).get("full_name") == REPOSITORY
     path, event = run.get("path"), run.get("event")
     # A manual run on main, Pipeline's daily full run included (TAL-2544), is repaired like a push.
     if own and run.get("head_branch") == BRANCH and path == WORKFLOW and event in ("push", "workflow_dispatch"):
+        return "main"
+    if own and run.get("head_branch") == BRANCH and path == APP_WORKFLOW and event == "push":
         return "main"
     if own and run.get("head_branch") == BRANCH and (path, event) == (RELEASE_WORKFLOW, "workflow_dispatch"):
         return "release"
@@ -350,14 +354,25 @@ def decide(github, run, kind):
         # tests it ran: a selected or repeated App job's runs whatever its plan picked.
         names = {fact["name"] for fact in failures}
         names = names if not any(name is None or SELECTIVE.search(name) for name in names) else set()
-        green = [item for item in main_runs(github) + main_runs(github, "workflow_dispatch")
-                 if item.get("run_number", 0) > run.get("run_number", 0)
-                 and item.get("head_sha") != run.get("head_sha") and item.get("conclusion") == "success"
-                 and cross("run", item.get("id")) and cross("sha", item.get("head_sha"))]
-        for item in green if names else []:
-            found = jobs(github, item["id"])
-            if not repeated(found) and names <= {job.get("name") for job in found if job.get("conclusion") == "success"}:
-                return {"stop": f"superseded: main run {item['id']} at {item['head_sha']} passed"}
+        if names:
+            workflow_file = (run.get("path") or WORKFLOW).removeprefix(".github/workflows/")
+            same = [item for item in (main_runs(github, "push", workflow_file)
+                                      + (main_runs(github, "workflow_dispatch", workflow_file) if workflow_file == "ci.yml" else []))
+                    if item.get("run_number", 0) > run.get("run_number", 0)]
+            cross_runs = (main_runs(github, "workflow_dispatch", "ci.yml") if workflow_file == "app-main-ci.yml"
+                          else main_runs(github, "push", "app-main-ci.yml")
+                          if workflow_file == "ci.yml" and (run.get("event") == "workflow_dispatch"
+                                                            or any(name.startswith("App / ") for name in names)) else [])
+            run_created = cross("created", run.get("created_at"))
+            other = [item for item in cross_runs
+                     if run_created and (created := cross("created", item.get("created_at"))) and created > run_created]
+            green = [item for item in same + other
+                     if item.get("head_sha") != run.get("head_sha") and item.get("conclusion") == "success"
+                     and cross("run", item.get("id")) and cross("sha", item.get("head_sha"))]
+            for item in green:
+                found = jobs(github, item["id"])
+                if not repeated(found) and names <= {job.get("name") for job in found if job.get("conclusion") == "success"}:
+                    return {"stop": f"superseded: main run {item['id']} at {item['head_sha']} passed"}
     return {"work": failures, "routed": routed}
 
 
@@ -650,7 +665,8 @@ def entry(job, attempt, notes, tests, artifacts):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("base")
+    base_parser = commands.add_parser("base")
+    base_parser.add_argument("--workflow", choices=("ci.yml", "app-main-ci.yml"), default="ci.yml")
     commands.add_parser("passed")
     reporter = commands.add_parser("report", help="the verified failure report of a main or release run")
     reporter.add_argument("--run-id", required=True)
@@ -665,7 +681,7 @@ def main(argv=None):
     lander.add_argument("--run-id", required=True, help="the run the PR body carries")
     args = parser.parse_args(argv)
     if args.command == "base":
-        print(tested_base(main_runs(GitHub()), int(os.environ["GITHUB_RUN_NUMBER"])) or "")
+        print(tested_base(main_runs(GitHub(), workflow=args.workflow), int(os.environ["GITHUB_RUN_NUMBER"])) or "")
         return 0
     if args.command == "passed":
         print(passed_run(GitHub(), os.environ["GITHUB_REF_NAME"], os.environ["GITHUB_SHA"]) or "")

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from nightly import TAG, select, verify
+from nightly import TAG, green_commits, select, verify
 
 
 class NightlyTests(unittest.TestCase):
@@ -72,6 +72,29 @@ class NightlyTests(unittest.TestCase):
         app = self.commit("app/Talaria/View.swift")
         self.assertEqual(select(self.root, [previous], force=True),
                          {"changed": "true", "source": app, "app": "true", "app_version": "1.21.1"})
+
+    def test_green_commits_refuses_a_commit_whose_app_main_run_failed_or_is_missing(self):
+        self.git("tag", TAG)
+        previous = self.git("rev-parse", "HEAD")
+        app_commit = self.commit("app/Talaria/View.swift")
+
+        def fake_gh(app_shas):
+            def check_output(cmd, **_):
+                if "workflows/ci.yml/runs" in cmd[2]:
+                    return f"{previous}\n{app_commit}\n"
+                if "workflows/app-main-ci.yml/runs" in cmd[2]:
+                    return "\n".join(app_shas) + ("\n" if app_shas else "")
+                raise AssertionError(cmd)
+            return check_output
+
+        with patch("nightly.subprocess.check_output", side_effect=fake_gh([previous])):
+            missing_app = green_commits()
+        self.assertEqual(missing_app, [previous])
+        self.assertEqual(select(self.root, missing_app), {"changed": "false", "source": previous})
+        with patch("nightly.subprocess.check_output", side_effect=fake_gh([previous, app_commit])):
+            both_green = green_commits()
+        self.assertEqual(both_green, sorted([previous, app_commit]))
+        self.assertEqual(select(self.root, both_green)["source"], app_commit)
 
     def test_verify_checks_the_nightly_identity_and_writes_the_app_notes_since_the_last_app_release(self):
         self.write_fragment()
