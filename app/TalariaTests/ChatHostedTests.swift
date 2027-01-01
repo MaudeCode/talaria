@@ -978,7 +978,7 @@ final class ChatHostedTests: XCTestCase {
         let alert = try XCTUnwrap(presented)
         XCTAssertEqual(alert.message, "Confirm the owner's model change")
         attachHostedScreenshot(window, name: "owner-model-confirmation-message")
-        XCTAssertTrue(HostedAccessibility.tap("Cancel", in: alert))
+        await tapAlert("Cancel", in: alert)
         let dismissed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
         XCTAssertTrue(dismissed)
         XCTAssertNil(viewModel.modelSwitchConfirmation)
@@ -1055,7 +1055,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertEqual(viewModel.selectedModelID, "old-model")
         settle(0.4)
         attachHostedScreenshot(window, name: "model-warning")
-        XCTAssertTrue(HostedAccessibility.tap("Cancel", in: first))
+        await tapAlert("Cancel", in: first)
         let cancelled = await awaitCondition { window.rootViewController?.presentedViewController == nil }
         XCTAssertTrue(cancelled)
         XCTAssertEqual(updates, 1)
@@ -1066,7 +1066,7 @@ final class ChatHostedTests: XCTestCase {
         let secondAlert = await presentedAlert(in: window)
         var currentAlert = try XCTUnwrap(secondAlert)
         for update in 3...refusalCount {
-            XCTAssertTrue(HostedAccessibility.tap("Change Model", in: currentAlert))
+            await tapAlert("Change Model", in: currentAlert)
             let refreshed = await awaitCondition { viewModel.modelSwitchConfirmation?.confirmToken == "token-\(update)" }
             XCTAssertTrue(refreshed, "The server's warning \(update) never reached the model")
             let title = update == 3 ? "Context changed" : "Context changed \(update)"
@@ -1085,7 +1085,7 @@ final class ChatHostedTests: XCTestCase {
             if update == 3 { attachHostedScreenshot(window, name: "model-refreshed") }
             currentAlert = warning
         }
-        XCTAssertTrue(HostedAccessibility.tap("Change Model", in: currentAlert))
+        await tapAlert("Change Model", in: currentAlert)
         let applied = await awaitCondition { viewModel.selectedModelID == "contributor" }
         XCTAssertTrue(applied)
         XCTAssertEqual(updates, refusalCount + 1)
@@ -2199,7 +2199,7 @@ final class ChatHostedTests: XCTestCase {
             field.insertText(text)
             settle(0.3)
             attachHostedScreenshot(window, name: "owner-work-steer-\(text.count)")
-            XCTAssertTrue(HostedAccessibility.tap("Send", in: try XCTUnwrap(alert())))
+            try await tapAlert("Send", in: XCTUnwrap(alert()))
         }
 
         let chip = await awaitElement(in: window, where: containing("Background tasks · 3"))
@@ -2223,12 +2223,12 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertTrue(refused, "A refused steer did not say so")
         settle(0.3)
         attachHostedScreenshot(window, name: "owner-work-steer-refused")
-        XCTAssertTrue(HostedAccessibility.tap("OK", in: try XCTUnwrap(alert())))
+        try await tapAlert("OK", in: XCTUnwrap(alert()))
         _ = await awaitCondition { alert() == nil }
         try await run("Steer", on: "Read the logs")
         let kept = await awaitCondition { alert()?.textFields?.first?.text == "please refuse this" }
         XCTAssertTrue(kept, "The refused message was not kept")
-        XCTAssertTrue(HostedAccessibility.tap("Cancel", in: try XCTUnwrap(alert())))
+        try await tapAlert("Cancel", in: XCTUnwrap(alert()))
         _ = await awaitCondition { alert() == nil }
 
         try await run("Stop", on: "npm run dev")
@@ -2739,14 +2739,14 @@ final class ChatHostedTests: XCTestCase {
         let asked = await presentedAlert(in: window)
         let cancelled = try XCTUnwrap(asked, "Tapping the chip did not ask before changing bypass")
         XCTAssertEqual(cancelled.title, "Turn off approval bypass")
-        XCTAssertTrue(HostedAccessibility.tap("Cancel", in: cancelled))
+        await tapAlert("Cancel", in: cancelled)
         let dismissed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
         XCTAssertTrue(dismissed, "Cancel left the confirmation up")
         XCTAssertNotNil(HostedAccessibility.elements(in: window).first(where: isChip), "Cancel turned bypass off")
 
         HostedAccessibility.activate(try await requireElement(in: window, where: isChip))
         let confirmed = await presentedAlert(in: window)
-        XCTAssertTrue(HostedAccessibility.tap("Turn off approval bypass", in: try XCTUnwrap(confirmed)))
+        try await tapAlert("Turn off approval bypass", in: XCTUnwrap(confirmed))
         let removed = await awaitNoElement(in: window, where: isChip)
         XCTAssertTrue(removed, "A server-confirmed disabled bypass left the chip")
     }
@@ -2854,7 +2854,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertTrue(editAsked, "The held edit never asked")
         XCTAssertEqual(alert()?.title, "Discard Later Messages?")
         XCTAssertEqual(alert()?.message, "Editing this message will discard 5 later messages.")
-        XCTAssertTrue(HostedAccessibility.tap("Cancel", in: try XCTUnwrap(alert())))
+        try await tapAlert("Cancel", in: XCTUnwrap(alert()))
         let editCancelled = await awaitCondition { window.rootViewController?.presentedViewController == nil }
         XCTAssertTrue(editCancelled, "Cancel left the confirmation up")
 
@@ -2862,7 +2862,7 @@ final class ChatHostedTests: XCTestCase {
         let regenerateAsked = await awaitCondition { alert() != nil }
         XCTAssertTrue(regenerateAsked, "The held regenerate never asked")
         XCTAssertEqual(alert()?.message, "Regenerating this response will discard 5 later messages.")
-        XCTAssertTrue(HostedAccessibility.tap("Cancel", in: try XCTUnwrap(alert())))
+        try await tapAlert("Cancel", in: XCTUnwrap(alert()))
         let regenerateCancelled = await awaitCondition { window.rootViewController?.presentedViewController == nil }
         XCTAssertTrue(regenerateCancelled, "Cancel left the confirmation up")
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Step one done."), "Cancel changed the transcript")

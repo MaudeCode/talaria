@@ -526,7 +526,7 @@
   "FixtureTeardownTests/testTeardownDrainsAHeldSessionListReloadAndTheNextFixtureStartsClean": 1.1,
   "HostedViewTests/testAHostedButtonIsFoundByItsIdentifierAndActivates": 0.2,
   "HostedViewTests/testAHostedTextViewUsesALocalInputViewByDefault": 0.2,
-  "HostedViewTests/testAlertActionWaitsForManualDismissalBeforeRequestingAnotherWarning": 0.1,
+  "HostedViewTests/testAlertTapReturnsOnceItsActionRanAfterTheDismissal": 0.1,
   "HostedViewTests/testControlActivationUsesItsRegisteredEventOnceAndHonorsDisabledState": 0.2,
   "HostedViewTests/testCoveredNavigationPagesDoNotSupplyToolbarActions": 0.2,
   "HostedViewTests/testDeferredRootReplacementDoesNotPopANewerPage": 0.2,

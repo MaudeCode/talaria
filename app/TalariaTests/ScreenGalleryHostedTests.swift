@@ -652,7 +652,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
         let before = try await fixture.client.profiles()
         XCTAssertTrue(before.profiles?.contains { $0.name == "fixture-work" } == true, "Opening confirmation must not delete")
         attachHostedScreenshot(window, name: "profiles-delete-confirmation")
-        XCTAssertTrue(HostedAccessibility.tap("Delete", in: alert))
+        await tapAlert("Delete", in: alert)
         _ = try await requireElement(in: window, label: "Profiles")
         XCTAssertTrue(settingsPresented, "Deleting must return to the list without dismissing Settings")
         let gone = await awaitNoElement(in: window) { HostedAccessibility.identifier(of: $0) == "settings-profile-row-fixture-work" }
@@ -1174,7 +1174,7 @@ final class ScreenGalleryHostedTests: XCTestCase {
                         attachHostedScreenshot(window, name: "kanban-execution-help-\(variant.name)")
                         let presented = await presentedAlert(in: window)
                         let alert = try XCTUnwrap(presented)
-                        XCTAssertTrue(HostedAccessibility.tap("OK", in: alert))
+                        await tapAlert("OK", in: alert)
                         let dismissed = await awaitCondition {
                             !HostedAccessibility.labels(in: window).contains {
                                 $0.hasPrefix("Workspace, Skills, Maximum Runtime, and Prerequisite are set")

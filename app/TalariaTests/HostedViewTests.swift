@@ -80,17 +80,18 @@ final class HostedViewTests: XCTestCase {
         XCTAssertEqual(invocations, 1)
     }
 
-    func testAlertActionWaitsForManualDismissalBeforeRequestingAnotherWarning() throws {
+    /// UIKit can finish a dismissal on a later main-queue turn, which cannot run until the tap suspends (TAL-3059).
+    func testAlertTapReturnsOnceItsActionRanAfterTheDismissal() async {
         let alert = UIAlertController(title: "Model warning", message: nil, preferredStyle: .alert)
         var refreshRequests = 0
         alert.addAction(UIAlertAction(title: "Refresh warning", style: .default) { _ in refreshRequests += 1 })
-        var finishDismissal: (() -> Void)?
-        XCTAssertTrue(HostedAccessibility.tap("Refresh warning", in: alert, dismiss: { _, completion in
-            finishDismissal = completion
-        }))
-        XCTAssertEqual(refreshRequests, 0, "A refreshed warning must not race the harness's unfinished dismissal")
-        try XCTUnwrap(finishDismissal)()
-        XCTAssertEqual(refreshRequests, 1, "Completing dismissal must dispatch the selected action exactly once")
+        await tapAlert("Refresh warning", in: alert, dismiss: { _, completion in
+            DispatchQueue.main.async {
+                XCTAssertEqual(refreshRequests, 0, "A refreshed warning must not race the harness's unfinished dismissal")
+                completion()
+            }
+        })
+        XCTAssertEqual(refreshRequests, 1, "The tap returned before its action ran")
     }
 
     func testHostedWindowDisablesExplicitSwiftUIAnimations() async throws {
@@ -670,7 +671,7 @@ final class SettingsPlacementHostedTests: XCTestCase {
         XCTAssertTrue(alert.message?.contains("Control-Return") == true)
         XCTAssertTrue(alert.message?.contains("They hide while you type or read older messages.") == true)
         attachHostedScreenshot(window, name: "settings-composer-help")
-        XCTAssertTrue(HostedAccessibility.tap("OK", in: alert))
+        await tapAlert("OK", in: alert)
     }
 
     func testProfileSwitchConvergesOnTheServerSelectionAfterForegroundRefresh() async throws {

@@ -491,6 +491,36 @@ extension XCTestCase {
         waitUntil { updates >= 2 }
     }
 
+    /// Taps an alert's button: SwiftUI alerts are `UIAlertController`s, whose buttons ignore `accessibilityActivate`.
+    /// Dismisses the alert before its action runs, since that action may present another one. Returns once the action has
+    /// run and the window has committed what it changed. The action can run on a later main-queue turn than the
+    /// dismissal, and one that clears `isPresented` then drops an alert the test reopened in between (TAL-3059).
+    @MainActor
+    func tapAlert(
+        _ title: String,
+        in alert: UIAlertController,
+        dismiss: @MainActor (UIAlertController, @escaping () -> Void) -> Void = { alert, completion in
+            alert.dismiss(animated: false, completion: completion)
+        },
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        guard let action = alert.actions.first(where: { $0.title == title }),
+              let handler = action.value(forKey: "handler") else {
+            return XCTFail("The alert offers no \(title)", file: file, line: line)
+        }
+        typealias Handler = @convention(block) (UIAlertAction) -> Void
+        let window = alert.viewIfLoaded?.window
+        var acted = false
+        dismiss(alert) {
+            unsafeBitCast(handler as AnyObject, to: Handler.self)(action)
+            acted = true
+        }
+        let finished = await awaitCondition { acted }
+        XCTAssertTrue(finished, "The alert never finished dismissing for \(title)", file: file, line: line)
+        if let window { commitDisplay(of: window) }
+    }
+
     /// What a failing test was showing, once it has failed.
     @MainActor
     func attachFailureScreenshot(_ window: UIWindow, name: String) {
@@ -684,25 +714,6 @@ enum HostedAccessibility {
 
     static func labels(in root: NSObject) -> [String] {
         elements(in: root).compactMap(\.accessibilityLabel)
-    }
-
-    /// Taps an alert's button: SwiftUI alerts are `UIAlertController`s, whose buttons ignore `accessibilityActivate`.
-    /// Completes the harness's manual dismissal before dispatching an action that may present another alert.
-    static func tap(
-        _ title: String,
-        in alert: UIAlertController,
-        dismiss: @MainActor (UIAlertController, @escaping () -> Void) -> Void = { alert, completion in
-            alert.dismiss(animated: false, completion: completion)
-        }
-    ) -> Bool {
-        guard let action = alert.actions.first(where: { $0.title == title }),
-              let handler = action.value(forKey: "handler") else { return false }
-        typealias Handler = @convention(block) (UIAlertAction) -> Void
-        dismiss(alert) {
-            unsafeBitCast(handler as AnyObject, to: Handler.self)(action)
-        }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        return true
     }
 
     /// Performs the element's default action, as a VoiceOver double tap does, then lets the result reach the tree.
