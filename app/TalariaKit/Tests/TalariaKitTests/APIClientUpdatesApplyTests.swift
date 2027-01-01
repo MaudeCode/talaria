@@ -108,7 +108,7 @@ final class APIClientUpdatesApplyTests: APIClientTestCase {
         XCTAssertEqual(present.displayMessage(default: "fallback"), "boom")
     }
 
-    func testTolerantDecodingIgnoresUnknownAndMissingFields() throws {
+    func testUpdatesApplyIgnoresUnknownAndMissingFields() throws {
         // Unknown future keys and an otherwise-empty payload must not crash.
         let response = try decodeApply("""
         { "future_key": "ignored", "nested": { "anything": [1, 2, 3] } }

@@ -52,7 +52,7 @@ final class APIClientMemoryEndpointTests: APIClientTestCase {
         XCTAssertEqual(response.externalNotesEnabled, true)
     }
 
-    func testMemoryToleratesMissingFields() async throws {
+    func testMemoryDecodesMinimalPayload() async throws {
         let client = makeClient(handler: expectRequest(method: "GET", path: "/api/memory", reply: """
             {
               "memory": "",
@@ -138,7 +138,7 @@ final class APIClientMemoryEndpointTests: APIClientTestCase {
         XCTAssertEqual(response.path, "/Users/test/.hermes/memories/USER.md")
     }
 
-    func testMemoryWriteToleratesMissingFieldsAndUnknownSection() async throws {
+    func testMemoryWriteDecodesMinimalPayloadAndUnknownSection() async throws {
         let client = makeClient(handler: expectRequest(method: "POST", path: "/api/memory/write", reply: """
             {
               "section": "future"

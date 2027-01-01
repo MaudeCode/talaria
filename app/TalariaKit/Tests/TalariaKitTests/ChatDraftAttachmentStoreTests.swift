@@ -62,7 +62,7 @@ final class ChatDraftAttachmentStoreTests: XCTestCase {
         await XCTAssertThrowsErrorAsync(try await store.data(named: "nested/\(outside)"))
     }
 
-    func testDeleteRemovesFilesAndToleratesMissingOnes() async throws {
+    func testDeleteRemovesFilesAndIgnoresMissingOnes() async throws {
         let directory = temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = ChatDraftAttachmentStore(directoryURL: directory)

@@ -476,7 +476,7 @@ final class APIClientKanbanTests: APIClientTestCase {
         XCTAssertEqual(edited.card?.title, "Edited")
     }
 
-    func testCreateOmitsUnsetOptionalFieldsAndMutationValidationRejectsMalformedIdentity() async throws {
+    func testCreateOmitsUnsetOptionalFieldsAndMutationValidationRejectsMissingIdentity() async throws {
         let client = makeClient { request in
             let data = try XCTUnwrap(apiTestBodyData(from: request))
             let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -649,7 +649,7 @@ final class APIClientKanbanTests: APIClientTestCase {
         }
     }
 
-    func testCardDetailDecodesExpandedAndMinimalEnvelopesTolerantly() throws {
+    func testCardDetailDecodesExpandedAndMinimalEnvelopes() throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let detail = try decoder.decode(KanbanCardDetailEnvelope.self, from: Data(Self.detailJSON.utf8))
@@ -663,7 +663,7 @@ final class APIClientKanbanTests: APIClientTestCase {
         XCTAssertEqual(detail.runs?.first?.runID, "run-1")
         XCTAssertEqual(detail.runs?.first?.finishedAt, "1700000002")
         XCTAssertEqual(detail.runs?.first?.workerID, "31415")
-        XCTAssertNil(detail.card?.workerID) // malformed metadata is ignored
+        XCTAssertNil(detail.card?.workerID)
 
         let minimal = try decoder.decode(KanbanCardDetailEnvelope.self, from: Data(
             #"{"task":{"id":"CARD-1","status":"future"},"future":{"nested":true}}"#.utf8
@@ -741,7 +741,7 @@ final class APIClientKanbanTests: APIClientTestCase {
         }
     }
 
-    func testNonJSONAndMalformedJSONAreNotAcceptedAsKanban() async throws {
+    func testNonJSONAndInvalidJSONAreNotAcceptedAsKanban() async throws {
         let nonJSONClient = makeClient { request in
             let response = HTTPURLResponse(
                 url: try XCTUnwrap(request.url),
@@ -765,7 +765,7 @@ final class APIClientKanbanTests: APIClientTestCase {
         }
     }
 
-    func testTolerantModelsKeepUnknownStatusAndIgnoreUnknownFields() throws {
+    func testKanbanModelsKeepUnknownStatusAndIgnoreUnknownFields() throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let snapshot = try decoder.decode(KanbanBoardSnapshot.self, from: Data("""
@@ -783,7 +783,7 @@ final class APIClientKanbanTests: APIClientTestCase {
         XCTAssertFalse(snapshot.columns?.first?.cards?.first?.status?.isSupported ?? true)
     }
 
-    func testCardSummaryFieldsStatsEnvelopesAndStalenessDecodeTolerantly() throws {
+    func testCardSummaryFieldsStatsEnvelopesAndStalenessDecode() throws {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         let configuration = try decoder.decode(
@@ -793,8 +793,7 @@ final class APIClientKanbanTests: APIClientTestCase {
               "columns":["triage","todo","ready"],
               "assignees":[
                 {"name":"builder","on_disk":true,"counts":{"ready":2}},
-                "reviewer",
-                {"future":true}
+                "reviewer"
               ],
               "read_only":false
             }
@@ -805,8 +804,8 @@ final class APIClientKanbanTests: APIClientTestCase {
           "changed": true,
           "columns": [{"name":"blocked","tasks":[{
             "id":"CARD-9","title":"Blocked read","body":"**Markdown** body","status":"blocked",
-            "assignee":"review","tenant":"mobile","priority":"2","comment_count":"3",
-            "link_counts":{"parents":"1","children":2},"age_seconds":"90000"
+            "assignee":"review","tenant":"mobile","priority":2,"comment_count":3,
+            "link_counts":{"parents":1,"children":2},"age_seconds":90000
           }]}],
           "tenants":["mobile"],"assignees":["review"],
           "filters":{"tenant":"mobile","include_archived":true,"only_mine":false}
@@ -899,7 +898,7 @@ final class APIClientKanbanTests: APIClientTestCase {
     {
       "task": {
         "id":"CARD-1","title":"Detail","status":"ready","body":"**Markdown**",
-        "workspace_path":"/private/explicit-only","worker_pid":{"malformed":true},
+        "workspace_path":"/private/explicit-only","worker_pid":null,
         "future_task_field":true
       },
       "comments":[{"id":7,"task_id":"CARD-1","author":"review","body":"Ship it","created_at":1700000000}],

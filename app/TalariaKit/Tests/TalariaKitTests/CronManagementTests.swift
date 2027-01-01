@@ -445,7 +445,7 @@ final class CronManagementViewModelTests: APIClientTestCase {
     }
 
     @MainActor
-    func testTasksViewModelLoadToleratesDeliveryOptionsFailure() async throws {
+    func testTasksViewModelLoadContinuesWhenDeliveryOptionsFail() async throws {
         let routes: TestRoutes = [
             "/api/crons": .json(#"{"jobs": [{"id": "job123", "name": "Digest"}]}"#),
             "/api/crons/status": .json(#"{"running": {}}"#),
@@ -876,7 +876,7 @@ final class CronManagementViewModelTests: APIClientTestCase {
     }
 
     @MainActor
-    func testCronJobEditorCatalogsTolerateUnavailableCatalogs() async throws {
+    func testCronJobEditorCatalogsKeepDraftWhenUnavailable() async throws {
         var profilesFail = true
         let routes: TestRoutes = [
             "/api/models": .failure(URLError(.timedOut)),

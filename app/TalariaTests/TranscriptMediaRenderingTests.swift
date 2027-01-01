@@ -111,7 +111,7 @@ final class TranscriptMediaRenderingTests: XCTestCase {
         attachHostedScreenshot(window, name: "chat-svg-preview-\(name)")
     }
 
-    func testMalformedSVGPreviewPreservesItsSource() async throws {
+    func testInvalidSVGPreviewPreservesItsSource() async throws {
         let fixture = try FixtureApp([UITestFixtureEnvironment.diagramPreviewsArgument], for: self)
         let session = try await fixture.session()
         let source = UITestFixtureURLProtocol.invalidSVGSource

@@ -3,7 +3,7 @@ import XCTest
 @testable import TalariaKit
 
 final class LogsResponseTests: APIClientTestCase {
-    func testLogsRequestAndTolerantPayloads() async throws {
+    func testLogsRequestAndMinimalContractPayloads() async throws {
         let payloads = [
             #"{"file":"webui","lines":["first","  continuation","last"],"total_bytes":8192,"mtime":1794477600,"truncated":true,"files":[{"id":"webui","exists":true}],"future":{"anything":1}}"#,
             #"{"file":"webui","lines":[],"hint":"No log yet","mtime":null}"#,

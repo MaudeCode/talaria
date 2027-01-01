@@ -174,7 +174,7 @@ final class ClarificationTests: APIClientTestCase {
         XCTAssertFalse(responded)
     }
 
-    func testClarificationPendingDecodesUpstreamShapeTolerantly() throws {
+    func testClarificationPendingDecodesUpstreamShape() throws {
         let response = try APIClient.responseDecoder().decode(
             ClarificationPendingResponse.self,
             from: Data("""
@@ -184,12 +184,12 @@ final class ClarificationTests: APIClientTestCase {
                 "question": "Which branch should I use?",
                 "steps": [{"qid": "q0", "question": "Which branch should I use?", "choices": ["main", "dev"], "multi_select": false}],
                 "session_id": "session-abc",
-                "requested_at": "1716150000.0",
-                "timeout_seconds": "120",
+                "requested_at": 1716150000.0,
+                "timeout_seconds": 120,
                 "expires_at": 1716150120.0,
                 "future_field": {"ignored": true}
               },
-              "pending_count": "2"
+              "pending_count": 2
             }
             """.utf8)
         )

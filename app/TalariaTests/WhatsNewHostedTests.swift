@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 import UIKit
 import XCTest
@@ -298,18 +297,11 @@ final class WhatsNewHostedTests: XCTestCase {
     }
 
     func testUnconfiguredLaunchOffersItOverOnboarding() async throws {
-        let keychain = EmptyKeychain()
-        let registryDefaults = UserDefaults.ephemeral("WhatsNewHostedTests.registry")
-        let authManager = AuthManager(
-            keychain: keychain,
-            headerStore: .shared,
-            cookieStorage: URLSessionConfiguration.ephemeral.httpCookieStorage!,
-            profileEntityCache: ProfileEntityCache(defaults: nil),
-            serverRegistry: ServerRegistry(keychain: keychain, identityDefaults: registryDefaults)
-        )
+        let fixture = try FixtureApp(configured: false, for: self)
+        let authManager = fixture.environment.authManager
         XCTAssertEqual(authManager.state, .unconfigured)
         let offered = announcement()
-        let window = try hostLaunch(authManager: authManager, presenter: WhatsNewPresenter(pending: offered, defaults: defaults))
+        let window = try hostWindow(fixture.root(whatsNew: WhatsNewPresenter(pending: offered, defaults: defaults)))
 
         try await requireHeading(in: window)
         attachHostedScreenshot(window, name: "whats-new-over-onboarding")
@@ -323,18 +315,10 @@ final class WhatsNewHostedTests: XCTestCase {
 
     /// TAL-2387: every window binds the one app-wide presenter, and the sheet comes up in one of them.
     func testTwoWindowsPresentItInOneOnly() async throws {
-        let keychain = EmptyKeychain()
-        let registryDefaults = UserDefaults.ephemeral("WhatsNewHostedTests.registry")
-        let authManager = AuthManager(
-            keychain: keychain,
-            headerStore: .shared,
-            cookieStorage: URLSessionConfiguration.ephemeral.httpCookieStorage!,
-            profileEntityCache: ProfileEntityCache(defaults: nil),
-            serverRegistry: ServerRegistry(keychain: keychain, identityDefaults: registryDefaults)
-        )
+        let fixture = try FixtureApp(configured: false, for: self)
         let clock = ManualTestClock()
         let presenter = WhatsNewPresenter(pending: announcement(), defaults: defaults, clock: clock)
-        let windows = try (0..<2).map { _ in try hostLaunch(authManager: authManager, presenter: presenter) }
+        let windows = try (0..<2).map { _ in try hostWindow(fixture.root(whatsNew: presenter)) }
         func showing() -> [UIWindow] {
             windows.filter { HostedAccessibility.element(in: $0, label: WhatsNewSheet.title) != nil }
         }
@@ -355,8 +339,7 @@ final class WhatsNewHostedTests: XCTestCase {
         let authManager = fixture.environment.authManager
         guard case .loggedIn = authManager.state else { return XCTFail("The fixture starts signed in") }
         let first = announcement("1.1.0", rows: 2)
-        let signedIn = try hostLaunch(authManager: authManager, cache: fixture.cache,
-                                      presenter: WhatsNewPresenter(pending: first, defaults: defaults))
+        let signedIn = try hostWindow(fixture.root(whatsNew: WhatsNewPresenter(pending: first, defaults: defaults)))
         try await requireHeading(in: signedIn)
         HostedAccessibility.activate(try await requireElement(in: signedIn, label: "Continue"))
         _ = await awaitNoElement(in: signedIn) { $0.accessibilityLabel == WhatsNewSheet.title }
@@ -367,8 +350,7 @@ final class WhatsNewHostedTests: XCTestCase {
         // Signing out of the only server returns to onboarding.
         XCTAssertEqual(authManager.state, .unconfigured)
         let second = announcement("1.2.0", rows: 2, firstTicket: 3)
-        let loggedOut = try hostLaunch(authManager: authManager, cache: fixture.cache,
-                                       presenter: WhatsNewPresenter(pending: second, defaults: defaults))
+        let loggedOut = try hostWindow(fixture.root(whatsNew: WhatsNewPresenter(pending: second, defaults: defaults)))
         try await requireHeading(in: loggedOut)
         HostedAccessibility.activate(try await requireElement(in: loggedOut, label: "Continue"))
         _ = await awaitNoElement(in: loggedOut) { $0.accessibilityLabel == WhatsNewSheet.title }
@@ -396,19 +378,6 @@ final class WhatsNewHostedTests: XCTestCase {
         // A replay shows and acknowledges every packaged row, so none comes back on its own.
         XCTAssertEqual(acknowledged, installed.rows.map(\.id))
     }
-
-    private func hostLaunch(authManager: AuthManager, cache: ModelContainer? = nil,
-                            presenter: WhatsNewPresenter) throws -> UIWindow {
-        let container = try cache ?? ModelContainer(
-            for: CachedSession.self, CachedMessage.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-        )
-        return try hostWindow(
-            ContentView(authManager: authManager, whatsNew: presenter)
-                .environment(\.scenePhase, .active)
-                .modelContainer(container)
-        )
-    }
 }
 
 /// A screen that can hold another sheet up while the presenter's announcement waits.
@@ -428,17 +397,4 @@ private struct WhatsNewHost: View {
             .sheet(isPresented: $other.showsOther) { Text("Synthetic dialog") }
             .whatsNewPresentation($presenter.presented, defaults: presenter.defaults)
     }
-}
-
-/// A keychain with no saved server: a fresh, unconfigured install.
-private final class EmptyKeychain: KeychainStoring {
-    private var values: [String: String] = [:]
-    func save(_ value: String, forKey key: KeychainStore.Key) throws { values[key.rawValue] = value }
-    func load(_ key: KeychainStore.Key) throws -> String? { values[key.rawValue] }
-    func delete(_ key: KeychainStore.Key) throws { values[key.rawValue] = nil }
-    func save(_ value: String, forKey key: KeychainStore.Key, scope: String) throws {
-        values[KeychainStore.scopedKey(key, scope: scope)] = value
-    }
-    func load(_ key: KeychainStore.Key, scope: String) throws -> String? { values[KeychainStore.scopedKey(key, scope: scope)] }
-    func delete(_ key: KeychainStore.Key, scope: String) throws { values[KeychainStore.scopedKey(key, scope: scope)] = nil }
 }

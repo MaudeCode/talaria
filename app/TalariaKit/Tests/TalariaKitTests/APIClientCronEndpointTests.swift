@@ -2,7 +2,7 @@ import XCTest
 @testable import TalariaKit
 
 final class APIClientCronEndpointTests: APIClientTestCase {
-    func testCronsBuildsExpectedPathAndDecodesTolerantJobList() async throws {
+    func testCronsBuildsExpectedPathAndDecodesJobList() async throws {
         let client = makeClient { request in
             XCTAssertEqual(request.url?.path, "/api/crons")
             XCTAssertEqual(request.httpMethod, "GET")
@@ -334,7 +334,7 @@ final class APIClientCronEndpointTests: APIClientTestCase {
         XCTAssertEqual(response.job?.provider, "openai")
     }
 
-    func testCronDeliveryOptionsBuildsExpectedPathAndDecodesTolerantly() async throws {
+    func testCronDeliveryOptionsBuildsExpectedPathAndDecodesPayload() async throws {
         let client = makeClient { request in
             XCTAssertEqual(request.url?.path, "/api/crons/delivery-options")
             XCTAssertEqual(request.httpMethod, "GET")

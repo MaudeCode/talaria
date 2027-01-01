@@ -37,7 +37,7 @@ extension ChatViewModelSendTests {
         }
     }
 
-    func testModelConfirmationDecodesSharedWarningsAndRejectsMalformedRefusals() throws {
+    func testModelConfirmationDecodesSharedWarningsAndRejectsInvalidRefusals() throws {
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: sharedContractFixture("model-confirmation")) as? [String: Any])
         let body = try JSONSerialization.data(withJSONObject: XCTUnwrap(fixture["refusal"]))
         let refusal = try XCTUnwrap(APIError.http(statusCode: 409, body: String(decoding: body, as: UTF8.self)).modelConfirmationRequired)

@@ -9,7 +9,7 @@ final class TranscriptMediaTests: XCTestCase {
         return decoder
     }()
 
-    func testMessageDecodesTheServerDisplayBodyAndDropsMalformedMediaItems() throws {
+    func testMessageDecodesTheServerDisplayBodyAndSkipsInvalidMediaItems() throws {
         let message = try decoder.decode(ChatMessage.self, from: Data(#"""
         {
           "role": "assistant",

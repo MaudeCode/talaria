@@ -11,44 +11,6 @@
       "app/scripts/test-prepare-ui-simulator": 17,
       "app/scripts/test-run-ios": 2
     },
-    "fake-tolerance-decode": {
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientAgentControlTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientCronEndpointTests.swift": 2,
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientGitTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientKanbanTests.swift": 5,
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientMemoryEndpointTests.swift": 2,
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientProvidersTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientSessionDetailAttachmentTests.swift": 2,
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientSessionListTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientSkillEndpointTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientUpdatesApplyTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/APIClientWorkspaceFileTests.swift": 3,
-      "app/TalariaKit/Tests/TalariaKitTests/CacheStoreTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/ChatDraftAttachmentStoreTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/ChatDraftStoreTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/ChatViewModelSendTests+ModelConfirmation.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/ChatViewModelSendTests+OwnerChatControls.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/ChatViewModelSessionToolsetsTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/ClarificationTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/ConfigurationSyncTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/CronManagementTests.swift": 2,
-      "app/TalariaKit/Tests/TalariaKitTests/CustomHeaderInjectionTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/KanbanEventStreamClientTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/KanbanFeatureStateBulkActionTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/KanbanFeatureStateDispatcherTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/LiveActivityTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/LiveUpdatesTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/LogsSettingsTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/ModelCatalogTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/PersonIdentityTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/SSEClientTests.swift": 11,
-      "app/TalariaKit/Tests/TalariaKitTests/ServerSettingsStoreTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/TranscriptMediaTests.swift": 1,
-      "app/TalariaKit/Tests/TalariaKitTests/UntrustedInputFuzzTests.swift": 2,
-      "app/TalariaKit/Tests/TalariaKitTests/WhatsNewAnnouncementTests.swift": 3,
-      "app/TalariaKit/Tests/TalariaKitTests/WorkspaceFileLinkTests.swift": 3,
-      "app/TalariaTests/TranscriptMediaRenderingTests.swift": 1
-    },
     "heavy-endpoint-mock": {
       "web/packages/frontend/src/features/auth/LoginPage.test.tsx": 1,
       "web/packages/frontend/src/features/background/AgentsPage.test.tsx": 1,
@@ -95,9 +57,6 @@
       "web/packages/frontend/src/features/whats-new/WhatsNew.test.tsx": 1,
       "web/packages/frontend/src/shell/NoPasswordWarning.test.tsx": 1,
       "web/packages/frontend/src/stream/connection.test.ts": 1
-    },
-    "leak-bare-root": {
-      "app/TalariaTests/WhatsNewHostedTests.swift": 1
     }
   },
   "exceptions": [
@@ -502,6 +461,48 @@
       "file": "web/packages/frontend/src/api/queryClient.test.ts",
       "count": 1,
       "reason": "The test asserts the 2 s deadline the query cache passes to requestIdleCallback, a production value, not a wait of its own."
+    },
+    {
+      "rule": "fake-tolerance-decode",
+      "file": "app/TalariaKit/Tests/TalariaKitTests/ChatDraftStoreTests.swift",
+      "count": 1,
+      "reason": "Proves device-persisted drafts.json recovery drops a corrupt attachment entry without losing the user's draft text (app/AGENTS.md device-persisted data contract)."
+    },
+    {
+      "rule": "fake-tolerance-decode",
+      "file": "app/TalariaKit/Tests/TalariaKitTests/ChatViewModelSendTests+OwnerChatControls.swift",
+      "count": 1,
+      "reason": "Proves the TAL-1414 fail-closed security contract: a present but malformed allowed_choices field over unvalidated SSE frames or API responses offers no actions instead of falling open."
+    },
+    {
+      "rule": "fake-tolerance-decode",
+      "file": "app/TalariaKit/Tests/TalariaKitTests/KanbanEventStreamClientTests.swift",
+      "count": 1,
+      "reason": "Proves the Kanban SSE frame decoder rejects malformed unvalidated stream frames without advancing the cursor (app/AGENTS.md SSE frame contract)."
+    },
+    {
+      "rule": "fake-tolerance-decode",
+      "file": "app/TalariaKit/Tests/TalariaKitTests/LiveUpdatesTests.swift",
+      "count": 1,
+      "reason": "Proves the live-updates SSE frame decoder ignores unvalidated non-JSON event frames (app/AGENTS.md SSE frame contract)."
+    },
+    {
+      "rule": "fake-tolerance-decode",
+      "file": "app/TalariaKit/Tests/TalariaKitTests/SSEClientTests.swift",
+      "count": 10,
+      "reason": "Proves SSEEventDecoder handling of unvalidated chat SSE frames, including field-level isolation, type drift, and transport-error reporting on corrupt done and error frames (app/AGENTS.md SSE frame contract)."
+    },
+    {
+      "rule": "fake-tolerance-decode",
+      "file": "app/TalariaKit/Tests/TalariaKitTests/UntrustedInputFuzzTests.swift",
+      "count": 2,
+      "reason": "Fuzzes SSE and model decoders with arbitrary untrusted byte payloads to prove bounded runtime and memory without trapping."
+    },
+    {
+      "rule": "fake-tolerance-decode",
+      "file": "app/TalariaKit/Tests/TalariaKitTests/WhatsNewAnnouncementTests.swift",
+      "count": 2,
+      "reason": "Proves the offline Info.plist What's New contract (app/docs/release-notes.md): missing, malformed, or mismatched bundled payloads stay quiet without hiding later rows."
     }
   ]
 }

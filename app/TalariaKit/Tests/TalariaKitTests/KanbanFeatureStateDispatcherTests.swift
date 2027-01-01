@@ -254,7 +254,7 @@ extension KanbanFeatureStateTests {
         XCTAssertEqual(boardRequestCount, 3)
     }
 
-    func testMalformedRunResultIsUncertainWhilePreviewFailureIsSafeAndRetryable() async {
+    func testIncompleteRunResultIsUncertainWhilePreviewFailureIsSafeAndRetryable() async {
         let malformed = KanbanDispatchResponseError.missingResultCategories
         let runClient = DispatcherClient(dispatchResults: [.failure(malformed)])
         let runState = KanbanFeatureState(

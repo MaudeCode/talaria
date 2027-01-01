@@ -16,7 +16,7 @@ final class ChatViewModelSessionToolsetsTests: APIClientTestCase {
         }
     }
 
-    func testMalformedCatalogStaysAnError() async throws {
+    func testNullCatalogResponseStaysAnError() async throws {
         let client = makeClient { request in apiTestJSONResponse("null", for: request) }
         do {
             _ = try await client.fetchToolsetsCatalog(sessionID: "session-abc", toolsets: nil)
