@@ -121,7 +121,7 @@ def reuse(selected, plan, image_base, suites, tree):
         lane.update(mode="empty", identifiers=[], reasons=[f"Passed in PR run {receipt['run_id']}."])
     if any(lane["mode"] != "empty" for lane in plan["lanes"].values()):
         reused.discard("app")
-    # The package lane is the whole decode check: every plan that selects it names the contract proof there.
+    # The package lane is the whole decode check: a plan that needs the contract proof names it there.
     if plan["lanes"][PACKAGE]["mode"] == "empty":
         reused |= selected & {"contract_decode"}
     else:

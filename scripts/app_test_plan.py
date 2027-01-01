@@ -29,14 +29,15 @@ import subprocess
 
 PACKAGE, HOSTED = "TalariaKitTests", "TalariaTests"
 TARGETS = (PACKAGE, HOSTED)
-PACKAGE_DIR = "app/TalariaKit/Tests/TalariaKitTests/"
+PACKAGE_TESTS = "app/TalariaKit/Tests/"
+PACKAGE_DIR = f"{PACKAGE_TESTS}TalariaKitTests/"
 HOSTED_DIR = "app/TalariaTests/"
 PROJECT = "app/Talaria.xcodeproj/project.pbxproj"
 OWNERSHIP = "app/ci/test-ownership.json"
 PRODUCTION_DIRS = ("app/Talaria/", "app/TalariaKit/Sources/", "app/TalariaLiveActivityWidget/", "app/TalariaShareExtension/")
 # The App's contract proof (app-package-tests): the decoding test of Web's recorded responses, the fixture decode table
 # (TAL-2997) and SharedContractTests beside them. A selected contract_decode suite runs them whatever else the package
-# lane holds.
+# lane holds, unless only package tests selected it (TAL-3644): then they run when no other test reaches the change.
 CONTRACT_PROOF = (f"{PACKAGE}/APIClientSessionListTests/testLiveUpstreamContractResponsesDecodeWhenSupplied",
                   f"{PACKAGE}/ContractFixtureDecodeTests", f"{PACKAGE}/SharedContractTests")
 # Members that run without their name at the call site; a change to one reaches every user of its type instead.
@@ -830,7 +831,8 @@ def plan(paths, base, head, tree, suites, path_suites, deleted=frozenset(), *, u
     per-path classification."""
     planner = Planner(base, head, tree)
     fixtures = {path: path_suites(path) for path in paths if re.fullmatch(r"contracts/fixtures/[^/]+\.json", path)}
-    app_paths = sorted(path for path in paths if path not in fixtures and "app" in path_suites(path))
+    app_paths = sorted(path for path in paths if path not in fixtures
+                       and ("app" in path_suites(path) or path.startswith(PACKAGE_TESTS)))
     swift = [path for path in app_paths if path.endswith(".swift")]
     try:
         before, after = {}, {}
@@ -865,7 +867,11 @@ def plan(paths, base, head, tree, suites, path_suites, deleted=frozenset(), *, u
     lanes = planner.lanes
     for target, suite in ((PACKAGE, "contract_decode"), (HOSTED, "app")):
         planner.fixtures(target, {path.rsplit("/", 1)[1] for path, selected in fixtures.items() if suite in selected})
-    if "contract_decode" in suites and not lanes[PACKAGE].full:
+    # The router gives a package test this route alone when its diff needs no App build. The proof then only fills an
+    # empty lane, such as a deletion's, so that the job still compiles the package.
+    proven = any("contract_decode" in path_suites(path) for path in paths
+                 if not (path.startswith(PACKAGE_TESTS) and path_suites(path) == {"contract_decode"}))
+    if "contract_decode" in suites and not lanes[PACKAGE].full and (proven or not lanes[PACKAGE].identifiers):
         lanes[PACKAGE].add(set(CONTRACT_PROOF), "The contract_decode suite is selected: the App's contract proof runs.")
     return {"version": 1, "base": base, "head": head or "working tree",
             "lanes": {target: lanes[target].result(unlabelled_pr) for target in TARGETS}}

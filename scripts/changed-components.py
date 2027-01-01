@@ -333,11 +333,37 @@ def affected(paths, classify=path_suites):
     return set().union(*map(classify, paths)) if paths else set(SUITES)
 
 
-def diff_classifier(base, head, paths, deleted):
-    """Selection and both test plans must see the same workflow changes, including deletions."""
+def diff_classifier(base, head, paths, deleted, tested_worktree=False):
+    """Selection and both test plans must see the same workflow changes, including deletions, and the same package test
+    routes. Those read the Xcode project the jobs test: the working tree's with `tested_worktree`, otherwise head's."""
     overrides = workflow_overrides(base, head, paths)
     overrides.update({path: {"tooling"} for path in deleted})
-    return lambda path: overrides[path] if path in overrides else path_suites(path)
+    classify = lambda path: overrides[path] if path in overrides else path_suites(path)
+    overrides.update(package_test_overrides(paths, classify, None if tested_worktree else head))
+    return classify
+
+
+PACKAGE_TESTS = "app/TalariaKit/Tests/"
+PROJECT = "app/Talaria.xcodeproj/project.pbxproj"
+
+
+def package_test_overrides(paths, classify, revision):
+    """Package tests the Xcode project does not compile need no App build, so they select the package tests through
+    contract_decode instead of app (TAL-3644). Any other App change, a project that names one of the files or a folder
+    around it, and a project that cannot be read keep the build. A revision of None reads the working tree."""
+    tests = [path for path in paths if path.startswith(PACKAGE_TESTS)]
+    if not tests or any("app" in classify(path) for path in paths if not path.startswith(PACKAGE_TESTS)):
+        return {}
+    try:
+        project = git("show", f"{revision}:{PROJECT}").decode() if revision else Path(PROJECT).read_text()
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return {}
+    # Groups nest, so an entry may hold only a file's or folder's own name.
+    named = {entry.strip('"').rstrip("/").rsplit("/", 1)[-1]
+             for entry in re.findall(r'\bpath = ("(?:[^"\\]|\\.)*"|[^;"]+);', project)}
+    if not named or any(named.intersection(path.split("/")[2:]) for path in tests):
+        return {}
+    return {path: classify(path) - {"app"} | {"contract_decode"} for path in tests}
 
 
 # The Web artifact stamps What's New from release fragments through these (TAL-1616), yet none selects a web_* suite, so
@@ -660,7 +686,8 @@ def main():
                         help="Select nothing: an earlier manual run already passed this commit (TAL-3522).")
     parser.add_argument("--reuse", action="store_true", help="On main pushes, credit passing PR checks on this tree.")
     parser.add_argument("--tested-worktree", action="store_true",
-                        help="Read test identifiers from the checked-out working tree (CI's tested checkout) rather than --head.")
+                        help="Read test identifiers and the Xcode project from the checked-out working tree (CI's tested checkout) "
+                             "rather than --head.")
     args = parser.parse_args()
     if args.reuse and (args.app_plan != "outputs" or not args.agent_image_plan):
         parser.error("--reuse needs --app-plan and --agent-image-plan")
@@ -721,7 +748,7 @@ def main():
         if args.local or args.base:
             paths = changed_paths(base, head)
             deleted = git_deleted_workflows(base, head)
-            classify = diff_classifier(base, head, paths, deleted)
+            classify = diff_classifier(base, head, paths, deleted, args.tested_worktree)
             selected = affected(paths, classify)
             if args.app_plan and paths:
                 tree = app_test_plan.Tree(None if head is None or args.tested_worktree else head)
