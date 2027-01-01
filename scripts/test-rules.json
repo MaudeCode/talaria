@@ -466,6 +466,19 @@
       ],
       "message": "test-audit ready: choose how to reach a control from the layout the page settles on (the test project, or a wait for the presentation it chose), never from a visibility check a refit can change before the click (docs/testing.md)"
     },
+    "ready-menu-keys": {
+      "paths": [
+        "web/packages/frontend/src/"
+      ],
+      "patterns": [
+        "\\bkeyboard\\(\\s*['\"]\\{(?:Arrow|Home|End)"
+      ],
+      "nearby": {
+        "lines": 1,
+        "pattern": "^\\s*await screen\\.findByRole\\(['\"](?:menu|listbox)['\"][^)]*\\);?$"
+      },
+      "message": "test-audit ready: wait for the menu's first row to have focus before pressing keys; the menu focuses it in a later frame than it appears (docs/testing.md)"
+    },
     "heavy-offgraph-body": {
       "paths": [
         "app/TalariaTests/",

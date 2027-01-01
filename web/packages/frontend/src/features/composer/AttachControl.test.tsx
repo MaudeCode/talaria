@@ -70,7 +70,8 @@ describe('AttachControl', () => {
     const { picks } = renderControl()
     trigger().focus()
     await userEvent.keyboard('{Enter}')
-    await screen.findByRole('menu')
+    // The menu focuses its first row in a later frame than it appears, and keys pressed before that reach no row.
+    await waitFor(() => { expect(screen.getByRole('menuitem', { name: 'Take photo' })).toHaveFocus() })
     await userEvent.keyboard('{ArrowDown}{Enter}')
     expect(picks.files).toHaveBeenCalledOnce()
     expect(picks.camera).not.toHaveBeenCalled()
