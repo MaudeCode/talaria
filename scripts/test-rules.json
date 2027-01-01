@@ -508,6 +508,18 @@
       },
       "message": "test-audit ready: wait for the menu's first row to have focus before pressing keys; the menu focuses it in a later frame than it appears (docs/testing.md)"
     },
+    "ready-popup-focus": {
+      "paths": [
+        "web/packages/frontend/src/"
+      ],
+      "patterns": [
+        "\\bexpect\\(await [^;]*\\bfindByRole\\('(?:combobox|dialog|alertdialog)'.*\\)\\.toHaveFocus\\("
+      ],
+      "multilinePatterns": [
+        "^[ \\t]*const (\\w+) = await [^\\n]*\\bfindByRole\\('(?:combobox|dialog|alertdialog)'[^\\n]*\\n(?:(?![^\\n]*(?:\\.focus\\(|\\bawait (?!\\w+\\.find)))[^\\n]*\\n){0,8}?[ \\t]*expect\\(\\1\\)\\.toHaveFocus\\("
+      ],
+      "message": "test-audit ready: wait for a popover or dialog to move focus, await waitFor(() => expect(search).toHaveFocus()); it does so in a later frame than it appears (docs/testing.md)"
+    },
     "heavy-offgraph-body": {
       "paths": [
         "app/TalariaTests/",

@@ -310,8 +310,8 @@ describe('ModelChip', () => {
     const dialog = await picker()
     const search = screen.getByRole('combobox', { name: 'Search models…' })
     await screen.findAllByRole('option')
+    await waitFor(() => expect(dialog).toHaveFocus())
     expect(search).not.toHaveFocus()
-    expect(dialog).toHaveFocus()
     expect(screen.getByRole('option', { name: 'Claude Opus 4.7' })).toBeVisible()
   })
 
@@ -338,7 +338,7 @@ describe('ModelChip', () => {
     // No favorites: the picker opens on the selected model's provider.
     expect(within(rail()).getByRole('button', { name: 'Ollama' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('listbox')).not.toContainElement(search)
-    expect(search).toHaveFocus()
+    await waitFor(() => expect(search).toHaveFocus())
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     catalog = { ...COLON_CATALOG, groups: [...COLON_CATALOG.groups, { provider: 'Mistral', provider_id: 'mistral', models: [{ id: '@mistral:large', label: 'Mistral Large', provider_id: 'mistral', bare_id: 'large' }] }] }
