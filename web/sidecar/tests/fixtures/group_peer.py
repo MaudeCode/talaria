@@ -14,9 +14,10 @@ import time
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
 sys.path.append(os.environ["TEST_PACKAGES"])
-from local_recovery_probe import Model, child_env, daemon
+from local_recovery_probe import Model, child_env
 from authority_controls_peer import ModelPeer as ApprovalModel
 from conftest import SidecarProcess, answer_completion, owner_plugins
+from peer_phases import owner_daemon
 
 
 class RoomModel(Model):
@@ -239,7 +240,7 @@ def main():
         HERMES_DISABLE_LAZY_INSTALLS="1", PYTEST_CURRENT_TEST="talaria room fixture", TIRITH_ENABLED="0",
         AWS_EC2_METADATA_DISABLED="true")
     try:
-        with daemon(agent, home, env, barrier=False):
+        with owner_daemon(agent, home, env, barrier=False):
             probe(home, peer, scenario)
     finally:
         peer.release.set()

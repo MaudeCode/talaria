@@ -76,10 +76,10 @@ if not MODES and not SERVE:
     report_modes([], SKIPPED)
     sys.exit(0)
 from agent.context_compressor import SUMMARY_PREFIX
-from local_recovery_probe import Model as HeldModel, child_env, daemon as owner_daemon, rpc, websocket as owner_websocket
+from local_recovery_probe import Model as HeldModel, child_env, rpc, websocket as owner_websocket
 from authority_clarify_peer import ModelPeer as ClarifyPeer
 from authority_controls_peer import ModelPeer as ApprovalPeer
-from conftest import SidecarProcess, answer_completion, owner_plugins
+from conftest import SidecarProcess, answer_completion, owner_plugins, start_agent
 
 PHASES = Phases(STARTED)
 
@@ -93,7 +93,7 @@ class Model(HeldModel):
 
 
 def daemon(*args, **kwargs):
-    return PHASES.daemon(owner_daemon, *args, **kwargs)
+    return PHASES.daemon(*args, **kwargs)
 
 
 def websocket(home, desc):
@@ -571,8 +571,8 @@ async def probe_handoff(home, peer, desc):
 def start_bridge(home, path):
     """The Gateway-side helper as an operator runs it: the owner's Agent interpreter, its home, one allowed profile."""
     env = dict(child_env(), HOME=os.environ["HOME"], HERMES_HOME=str(home), PYTHONPATH=f"{SIDECAR}:{agent}")
-    helper = subprocess.Popen([sys.executable, "-m", "talaria_sidecar.gateway_bridge", "--socket", str(path), "--home", str(home),
-                               "--profile", "default"], cwd=SIDECAR, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    helper = start_agent(["-m", "talaria_sidecar.gateway_bridge", "--socket", path, "--home", home, "--profile", "default"],
+                         cwd=SIDECAR, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     lines = queue.Queue()
     threading.Thread(target=lambda: [*map(lines.put, helper.stdout), lines.put(None)], daemon=True).start()
     assert lines.get(timeout=20) == "gateway session bridge listening\n", "the helper did not start"
@@ -1853,7 +1853,7 @@ def run_alone(mode, home, peer, env, alpha):
     arm(peer, home, mode)
     with PHASES.probe(mode):
         if mode == "dedicated":
-            with PHASES.siblings(owner_daemon, agent, home, env, alpha) as [(_, desc), (_, alpha_desc)]:
+            with PHASES.siblings(agent, home, env, alpha) as [(_, desc), (_, alpha_desc)]:
                 asyncio.run(probe_dedicated(home, peer, desc, alpha, alpha_desc))
         elif mode in PROFILE_MODES:
             successor = PHASES.successor(agent, home, env) if mode == "profiles-restart" else nullcontext()

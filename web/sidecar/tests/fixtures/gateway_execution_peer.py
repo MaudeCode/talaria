@@ -27,14 +27,14 @@ SCENARIOS = ["controls", "restart-config", "restart-safe", "safe", "safe-sibling
 # The MCP sentinel witnesses a safe worker's launches. Every owner boot waits out its connect timeout, so only the
 # scenarios that audit those launches, or read the whole profile, configure it.
 MCP_SCENARIOS = {"controls", "safe", "safe-error"}
-from local_recovery_probe import Model, child_env, daemon as owner_daemon, rpc, websocket
+from local_recovery_probe import Model, child_env, rpc, websocket
 from conftest import SidecarProcess, owner_plugins
 
 PHASES = Phases(STARTED)
 
 
 def daemon(home, env, *, warm_sidecars=()):
-    return PHASES.daemon(owner_daemon, agent, home, env, barrier=False, warm_sidecars=warm_sidecars)
+    return PHASES.daemon(agent, home, env, barrier=False, warm_sidecars=warm_sidecars)
 
 
 WITNESS_HOOK = '''
@@ -359,7 +359,7 @@ def probe_safe_sibling(home: Path, alpha: Path, workspace: Path, witness: Path, 
     """A sibling profile's own owner keeps its behavior, environment and credential while a safe turn is running."""
     owner, audit, ids = Owner(home, workspace, peer), Witness(witness / "audit.jsonl"), {}
     try:
-        with PHASES.siblings(owner_daemon, agent, home, env, alpha) as [_, (_, alpha_desc)]:
+        with PHASES.siblings(agent, home, env, alpha) as [_, (_, alpha_desc)]:
             natives(ids, workspace, [("alpha", alpha, alpha_desc)])
             safe = owner.create("safe", "diagnostic-safe")
             assert safe["state"] == "attached" and safe["snapshot"]["messages"] == [], safe

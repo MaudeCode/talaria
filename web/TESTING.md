@@ -134,7 +134,8 @@ cases through `suite_runner.py` into three layers:
 
 Every test starts the Agent's interpreter through `start_agent`, or `run_agent` for a command that
 ends by itself (sidecar `conftest.py`); `SidecarProcess`, `agent_script` and `run_store_script` use
-them. On Linux each worker keeps one helper process that loaded the Agent's libraries, and each start
+them, and a fixture peer boots its gateway with `owner_daemon` (`fixtures/peer_phases.py`), not the
+Agent's own `local_recovery_probe.daemon`. On Linux each worker keeps one helper process that loaded the Agent's libraries, and each start
 is a fork of it, in its own session with the command, environment, directory and streams the test
 gave (`sidecar/tests/agent_fork.py`, TAL-3652). The sidecar and the Agent modules that read a home
 directory load after the fork. The helper refuses to fork when it has a second thread or when a
