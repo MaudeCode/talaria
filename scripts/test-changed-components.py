@@ -608,107 +608,29 @@ CONTRACT_PROOF = ["TalariaKitTests/APIClientSessionListTests/testLiveUpstreamCon
                   "TalariaKitTests/ContractFixtureDecodeTests", "TalariaKitTests/SharedContractTests"]
 
 
-def pass_routes(tree):
+# What `git cat-file commit` prints for the merge commit a pull request's run tests.
+RAW_MERGE = f"tree {'a' * 40}\nparent {'b' * 40}\nparent {'c' * 40}\n\nmerge"
+
+
+def passed_archive(receipt):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("passed.json", receipt if isinstance(receipt, str) else json.dumps(receipt))
+    return data.getvalue()
+
+
+def pass_routes(head, run=42):
+    """GitHub's answers for a pull request head whose CI run passed and left a receipt."""
     return {
-        f"artifacts?name=ci-passed-{tree}": {"artifacts": [{"id": 7, "name": f"ci-passed-{tree}", "expired": False,
-            "workflow_run": {"id": 42, "repository_id": 9, "head_repository_id": 9}}]},
-        "runs/42": {"id": 42, "run_attempt": 1, "event": "pull_request", "path": ".github/workflows/ci.yml",
-                    "status": "completed", "conclusion": "success", "head_branch": "topic",
-                    "repository": {"id": 9}, "head_repository": {"id": 9}}}
+        f"artifacts?name=ci-passed-{head}": {"artifacts": [{"id": run, "name": f"ci-passed-{head}", "expired": False,
+            "workflow_run": {"id": run, "repository_id": 9, "head_repository_id": 9}}]},
+        f"runs/{run}": {"id": run, "run_attempt": 1, "event": "pull_request", "path": ".github/workflows/ci.yml",
+                        "status": "completed", "conclusion": "success", "head_branch": "topic", "head_sha": head,
+                        "repository": {"id": 9}, "head_repository": {"id": 9}}}
 
 
-class PassTests(unittest.TestCase):
-    tree = "a" * 40
-
-    def reuse(self, receipt, plan, *, run=None, artifact=None, selected=None, api_error=False):
-        routes = pass_routes(self.tree)
-        routes["runs/42"].update(run or {})
-        routes[f"artifacts?name=ci-passed-{self.tree}"]["artifacts"][0].update(artifact or {})
-        data = io.BytesIO()
-        with zipfile.ZipFile(data, "w") as archive:
-            archive.writestr("passed.json", receipt if isinstance(receipt, str) else json.dumps(receipt))
-        def api(path):
-            if api_error:
-                raise subprocess.CalledProcessError(1, "gh api")
-            if path == "artifacts/7/zip":
-                return data.getvalue()
-            return json.dumps(routes[path]).encode()
-        with mock.patch.object(ci_passes, "api", api), redirect_stderr(io.StringIO()), \
-                mock.patch.dict(os.environ, GITHUB_REPOSITORY_ID="9", GITHUB_REPOSITORY="MaudeCode/talaria"):
-            return ci_passes.reuse(selected or {"app", "web_server"}, plan, "b" * 40, ALL, self.tree)
-
-    def receipt(self, **changes):
-        return {"tree": self.tree, "run_id": 42, "attempt": 1, "suites": {"app": "lean", "web_server": "full"},
-                "lanes": app_plan.full_plan("passed")["lanes"], **changes}
-
-    def test_untrusted_or_incomplete_proof_preserves_every_check(self):
-        good = self.receipt()
-        plan = app_plan.full_plan("required")
-        self.assertEqual(self.reuse(good, deepcopy(plan)), {"app", "app_package", "app_hosted", "web_server"})
-        for label, receipt, args in (
-            ("fork", good, {"run": {"head_repository": {"id": 10}}}),
-            ("fork artifact", good, {"artifact": {"workflow_run": {"id": 42, "repository_id": 9, "head_repository_id": 8}}}),
-            ("other repository", good, {"run": {"repository": {"id": 8}}}),
-            ("failed", good, {"run": {"conclusion": "failure"}}),
-            ("cancelled", good, {"run": {"conclusion": "cancelled"}}),
-            ("other event", good, {"run": {"event": "push"}}),
-            ("other workflow", good, {"run": {"path": ".github/workflows/other.yml"}}),
-            ("expired", good, {"artifact": {"expired": True}}),
-            ("different tree", self.receipt(tree="b" * 40), {}),
-            ("other run", self.receipt(run_id=43), {}),
-            ("previous attempt", self.receipt(attempt=2), {}),
-            ("api error", good, {"api_error": True}),
-            ("malformed", "{", {}),
-            ("missing lane", self.receipt(lanes={}), {}),
-            ("invalid depth", self.receipt(suites={"app": "partial", "web_server": "lean"}), {}),
-        ):
-            with self.subTest(label):
-                actual = deepcopy(plan)
-                self.assertEqual(self.reuse(receipt, actual, **args), set())
-                self.assertEqual(actual, plan)
-
-    def test_main_keeps_hosted_tests_unless_the_pr_covered_every_identifier(self):
-        first, second = "TalariaTests/A/testOne", "TalariaTests/B/testTwo"
-        for passed, covered in (([], False), ([first], False), ([first, second], True), (["TalariaTests/A", second], True)):
-            with self.subTest(passed=passed):
-                plan = app_plan.full_plan("main")
-                plan["lanes"][app_plan.HOSTED].update(mode="explicit", identifiers=[first, second])
-                receipt = self.receipt()
-                receipt["lanes"][app_plan.HOSTED].update(mode="explicit" if passed else "empty", identifiers=passed)
-                reused = self.reuse(receipt, plan, selected={"app", "relay"})
-                self.assertEqual(reused, {"app", "app_package", "app_hosted"} if covered else {"app_package"})
-                self.assertEqual(plan["lanes"][app_plan.HOSTED]["identifiers"], [] if covered else [first, second])
-                self.assertEqual(plan["lanes"][app_plan.PACKAGE]["mode"], "empty")
-
-    def test_the_contract_decode_is_reused_exactly_when_its_package_tests_are(self):
-        proof, other = (f"{app_plan.PACKAGE}/{name}" for name in ("ContractFixtureDecodeTests", "OtherTests"))
-        decode = {"contract_decode": "lean"}
-        for label, suites, passed, planned, covered in (
-            ("a full App pass holds the proof", {"app": "lean"}, None, [proof], True),
-            ("a decode pass", decode, [proof], [proof], True),
-            ("more package tests planned than passed", decode, [proof], [proof, other], False),
-        ):
-            with self.subTest(label):
-                receipt = self.receipt(suites=suites)
-                if passed:
-                    receipt["lanes"] = {app_plan.PACKAGE: {"mode": "explicit", "identifiers": passed}}
-                plan = app_plan.full_plan("main")
-                plan["lanes"][app_plan.PACKAGE].update(mode="explicit", identifiers=planned)
-                plan["lanes"][app_plan.HOSTED].update(mode="empty", identifiers=[])
-                self.assertEqual(self.reuse(receipt, plan, selected={"contract_decode", "contracts"}),
-                                 {"app_package", "contract_decode"} if covered else set())
-                self.assertEqual(plan["lanes"][app_plan.PACKAGE]["mode"], "empty" if covered else "explicit")
-
-    def test_image_selection_preserves_the_unverified_range(self):
-        for base, covered in (("all", True), ("b" * 40, True), ("c" * 40, False)):
-            with self.subTest(base=base):
-                record = self.receipt(suites={"web_agent_image": "lean"}, image_base=base, lanes={})
-                self.assertEqual(self.reuse(record, app_plan.full_plan("main"), selected={"web_agent_image"}),
-                                 {"web_agent_image"} if covered else set())
-
-
-class RealDiffTests(unittest.TestCase):
-    """Routing over real Git history in a disposable repository."""
+class GitRepository(unittest.TestCase):
+    """A disposable repository with real history."""
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="talaria-ci-routing-")
@@ -729,6 +651,246 @@ class RealDiffTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-m", name)
         return self.git("rev-parse", "HEAD")
+
+    def open_pull(self, number, files):
+        """A pull request from main's tip: its head and the merge commit its CI run tested, as `git cat-file` prints it."""
+        base = self.git("rev-parse", "main")
+        self.git("checkout", "-q", "--detach", base)
+        for path, text in files.items():
+            self.write(path, text)
+        head = self.commit(f"pull {number}")
+        self.git("update-ref", f"refs/pull/{number}/head", head)
+        self.git("checkout", "-q", "main")
+        merged = self.git("commit-tree", "-p", base, "-p", head, "-m", "merge", self.git("merge-tree", "--write-tree", base, head))
+        return head, self.git("cat-file", "commit", merged)
+
+    def squash(self, number):
+        head = f"refs/pull/{number}/head"
+        self.git("merge", "--squash", head)
+        return self.commit(f"fix: pull {number} (#{number})")
+
+
+class PassTests(GitRepository):
+    """A main push's reuse over real merges. GitHub's Actions API is the only fake."""
+
+    SERVER, OTHER_SERVER = "web/packages/server/src/a.ts", "web/packages/server/src/b.ts"
+    FRONTEND, RELAY = "web/packages/frontend/src/a.ts", "relay/src/a.ts"
+
+    def setUp(self):
+        super().setUp()
+        self.git("remote", "add", "origin", str(self.root))
+        self.write("README.md", "start")
+        self.base = self.commit("last tested main")
+        self.routes, self.archives = {}, {}
+        for patch in (mock.patch.dict(os.environ, {**self.env, "GITHUB_REPOSITORY_ID": "9",
+                                                   "GITHUB_REPOSITORY": "MaudeCode/talaria"}),
+                      mock.patch.object(ci_passes, "api", self.api)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+
+    def api(self, path):
+        if path in self.archives:
+            return self.archives[path]
+        if path.startswith("artifacts?") and path not in self.routes:
+            return b'{"artifacts": []}'
+        if path not in self.routes:
+            raise subprocess.CalledProcessError(1, "gh api")
+        return json.dumps(self.routes[path]).encode()
+
+    def passes(self, number, files, suites=None, lanes=None, unrun="[]", **changes):
+        """Open a pull request whose CI passed the suites its diff reaches, and return its receipt."""
+        head, commit = self.open_pull(number, files)
+        suites = suites or routing.reached(self.git("rev-parse", "main"), head)
+        outputs = {suite: str(suite in suites).lower() for suite in ALL}
+        outputs["web_agent_image_base"] = self.base
+        plan = app_plan.full_plan("passed")
+        plan["lanes"].update(lanes or {})
+        outputs.update(app_plan=json.dumps(plan), app_package=plan["lanes"][app_plan.PACKAGE]["mode"],
+                       app_hosted=plan["lanes"][app_plan.HOSTED]["mode"])
+        with mock.patch.dict(os.environ, GITHUB_RUN_ID=str(number), GITHUB_RUN_ATTEMPT="1"):
+            receipt = {**ci_passes.record(outputs, ALL, commit, unrun), **changes}
+        self.routes.update(pass_routes(head, number))
+        self.archives[f"artifacts/{number}/zip"] = passed_archive(receipt)
+        return receipt
+
+    def push(self, selected=None, lanes=None, image_base=None):
+        """What a push of main reuses, the lanes it still runs and its summary rows."""
+        head = self.git("rev-parse", "main")
+        plan = app_plan.full_plan("main")["lanes"]
+        plan.update(deepcopy(lanes or {}))
+        selected = selected or routing.reached(self.base, head)
+        checks = routing.selected_checks(selected, *(plan[target]["mode"] for target in app_plan.TARGETS))
+        summary = io.StringIO()
+        with redirect_stderr(summary):
+            reused = ci_passes.reuse(checks, plan, image_base or self.base, ALL, head, routing.reached)
+        rows = {cells[1]: tuple(cells[2:4]) for line in summary.getvalue().splitlines()
+                if len(cells := re.split(r" ?\| ?", line)) == 5 and cells[2] in ("run", "reused")}
+        self.assertEqual({check for check, row in rows.items() if row[0] == "reused"}, reused)
+        self.assertEqual({check for check, row in rows.items() if row[0] == "run"}, checks - reused)
+        return reused, plan, rows
+
+    def test_a_merge_in_between_reruns_only_the_suites_it_reaches(self):
+        toolchain, router = ".github/actions/web-toolchain/action.yml", "scripts/changed-components.py"
+        workflow = ".github/workflows/web-verify.yml"
+        job = "jobs:\n  server:\n    runs-on: old\n  frontend-unit:\n    runs-on: old\n"
+        self.write(workflow, job)
+        self.base = self.commit("last tested main")
+        mine = {self.SERVER: "mine", self.FRONTEND: "mine", "scripts/check": "mine"}
+        selected = {"web_server", "web_frontend", "web_e2e", "contracts", "tooling"}
+        for number, (label, between, rerun) in enumerate((
+            ("nothing", {}, set()),
+            ("docs", {"docs/guide.md": "text"}, set()),
+            ("Relay", {self.RELAY: "other"}, set()),
+            ("Web server", {self.OTHER_SERVER: "other"}, {"web_server", "web_e2e", "contracts"}),
+            ("the router", {router: "other"}, {"tooling"}),
+            ("one job of a workflow", {workflow: job.replace("old", "new", 1)}, {"web_server", "tooling"}),
+            ("a shared action", {toolchain: "other"}, {"web_server", "web_frontend", "web_e2e", "tooling"}),
+        ), start=1):
+            with self.subTest(label):
+                self.git("reset", "-q", "--hard", self.base)
+                self.passes(number * 10, mine)
+                if between:
+                    self.open_pull(number * 10 + 1, between)
+                    self.squash(number * 10 + 1)
+                self.squash(number * 10)
+                reused, _, rows = self.push(selected)
+                self.assertEqual(reused, selected - rerun)
+                for check in rerun:
+                    self.assertIn(f"#{number * 10} inputs changed", rows[check][1])
+                self.assertIn(f"actions/runs/{number * 10})", rows["web_frontend" if label != "a shared action" else "contracts"][1])
+
+    def test_each_suite_takes_the_newest_receipt_that_proves_it(self):
+        self.passes(1, {self.SERVER: "one"})
+        self.passes(2, {self.RELAY: "two"})
+        for number in (1, 2):
+            self.squash(number)
+        reused, _, rows = self.push()
+        self.assertEqual(reused, {"web_server", "web_e2e", "contracts", "relay"})
+        self.assertIn("of #1", rows["web_server"][1])
+        self.assertIn("of #2", rows["relay"][1])
+        self.assertEqual(self.push({"docker"})[2]["docker"], ("run", "no receipt: no merged pull request ran it"))
+
+    def test_an_unproven_receipt_runs_every_check_and_says_why(self):
+        good = self.passes(1, {self.SERVER: "mine", "app/Talaria/View.swift": "mine"})
+        self.passes(2, {self.RELAY: "other"}, suites={"relay"})
+        for number in (2, 1):
+            self.squash(number)
+        selected = {"app", "web_server"}
+        self.assertEqual(self.push(selected)[0], {"app", "app_package", "app_hosted", "web_server"})
+        artifacts, run = (next(route for route in self.routes if route.startswith(prefix) and self.routes[route] in
+                               pass_routes(good["head"], 1).values()) for prefix in ("artifacts?", "runs/"))
+        fork = {"workflow_run": {"id": 1, "repository_id": 9, "head_repository_id": 8}}
+        for label, reason, changes in (
+            ("no artifact", "no receipt", {artifacts: {"artifacts": []}}),
+            ("fork", "no receipt", {run: {**self.routes[run], "head_repository": {"id": 10}}}),
+            ("fork artifact", "no receipt", {artifacts: {"artifacts": [{**self.routes[artifacts]["artifacts"][0], **fork}]}}),
+            ("other repository", "no receipt", {run: {**self.routes[run], "repository": {"id": 8}}}),
+            ("failed", "no receipt", {run: {**self.routes[run], "conclusion": "failure"}}),
+            ("cancelled", "no receipt", {run: {**self.routes[run], "conclusion": "cancelled"}}),
+            ("other event", "no receipt", {run: {**self.routes[run], "event": "push"}}),
+            ("other head", "no receipt", {run: {**self.routes[run], "head_sha": "b" * 40}}),
+            ("other workflow", "no receipt", {run: {**self.routes[run], "path": ".github/workflows/other.yml"}}),
+            ("expired", "no receipt", {artifacts: {"artifacts": [{**self.routes[artifacts]["artifacts"][0], "expired": True}]}}),
+            ("unanswered", "API error (CalledProcessError)", {run: None}),
+            ("malformed", "unreadable receipt (JSONDecodeError)", "{"),
+            ("no base", "unreadable receipt (KeyError)", {key: value for key, value in good.items() if key != "base"}),
+            ("another head's", "unreadable receipt (ValueError)", {**good, "head": "b" * 40}),
+            ("another run's", "unreadable receipt (ValueError)", {**good, "run_id": 43}),
+            ("previous attempt", "unreadable receipt (ValueError)", {**good, "attempt": 2}),
+            ("missing lane", "unreadable receipt (ValueError)", {**good, "lanes": {}}),
+            ("invalid depth", "unreadable receipt (ValueError)", {**good, "suites": {"app": "partial", "web_server": "lean"}}),
+            ("another tree", "tree not rebuilt", {**good, "tree": "b" * 40}),
+            ("another base", "tree not rebuilt", {**good, "base": self.git("rev-parse", "main")}),
+            ("unknown base", "tree not rebuilt (CalledProcessError)", {**good, "base": "b" * 40}),
+        ):
+            with self.subTest(label):
+                routes, archives = dict(self.routes), dict(self.archives)
+                if isinstance(changes, dict) and changes.keys() <= routes.keys():
+                    self.routes.update(changes)
+                    self.routes = {path: answer for path, answer in self.routes.items() if answer is not None}
+                else:
+                    self.archives["artifacts/1/zip"] = passed_archive(changes)
+                reused, lanes, rows = self.push(selected)
+                self.routes, self.archives = routes, archives
+                self.assertEqual(reused, set())
+                self.assertEqual(lanes, app_plan.full_plan("main")["lanes"])
+                self.assertEqual({why for _, why in rows.values()}, {f"#1 {reason}"})
+
+    def test_main_keeps_hosted_tests_unless_the_pr_covered_every_identifier(self):
+        first, second = "TalariaTests/A/testOne", "TalariaTests/B/testTwo"
+        hosted = {"mode": "explicit", "identifiers": [first, second]}
+        full = {"mode": "full", "identifiers": [app_plan.HOSTED]}
+        for number, (passed, unrun, planned, covered) in enumerate((
+            ([], [], hosted, False), ([first], [], hosted, False), ([first, second], [], hosted, True),
+            (["TalariaTests/A", second], [], hosted, True),
+            # Native Duo tests the PR's runner could not run are not claimed (TAL-3639).
+            ([first, second], [second], hosted, False), (["TalariaTests/A", second], ["TalariaTests/A"], hosted, False),
+            (None, ["TalariaTests/B/testDuo"], hosted, True), (None, ["TalariaTests/B/testDuo"], full, False),
+            (None, [], full, True), (None, None, hosted, False),
+        ), start=1):
+            with self.subTest(passed=passed, unrun=unrun, planned=planned["mode"]):
+                lane = full if passed is None else {"mode": "explicit" if passed else "empty", "identifiers": passed}
+                self.git("reset", "-q", "--hard", self.base)
+                self.passes(number, {"app/Talaria/View.swift": "mine"}, lanes={app_plan.HOSTED: lane},
+                            unrun="" if unrun is None else json.dumps(unrun))
+                self.squash(number)
+                reused, lanes, rows = self.push({"app"}, {app_plan.HOSTED: planned})
+                self.assertEqual(reused, {"app", "app_package", "app_hosted"} if covered else {"app_package"})
+                self.assertEqual(lanes[app_plan.HOSTED]["identifiers"], [] if covered else planned["identifiers"])
+                self.assertEqual(lanes[app_plan.PACKAGE]["mode"], "empty")
+                if not covered:
+                    self.assertEqual(rows["app_hosted"][1], f"#{number} lane not covered")
+
+    def test_the_contract_decode_is_reused_exactly_when_its_package_tests_are(self):
+        proof, other = (f"{app_plan.PACKAGE}/{name}" for name in ("ContractFixtureDecodeTests", "OtherTests"))
+        package = lambda *names: {app_plan.PACKAGE: {"mode": "explicit", "identifiers": list(names)}}
+        empty = {app_plan.HOSTED: {"mode": "empty", "identifiers": []}}
+        for number, (label, suites, passed, planned, covered) in enumerate((
+            ("a full App pass holds the proof", {"app"}, {}, [proof], True),
+            ("a decode pass", {"contract_decode"}, package(proof), [proof], True),
+            ("more package tests planned than passed", {"contract_decode"}, package(proof), [proof, other], False),
+        ), start=1):
+            with self.subTest(label):
+                self.git("reset", "-q", "--hard", self.base)
+                self.passes(number, {"contracts/fixtures/live-responses.json": "{}"}, suites, passed)
+                self.squash(number)
+                reused, lanes, _ = self.push({"contract_decode", "contracts"}, {**package(*planned), **empty})
+                self.assertEqual(reused, {"app_package", "contract_decode"} if covered else set())
+                self.assertEqual(lanes[app_plan.PACKAGE]["mode"], "empty" if covered else "explicit")
+
+    def test_image_selection_preserves_the_unverified_range(self):
+        record = "web/sidecar/agent_support.json"
+        self.passes(1, {record: "one"})
+        self.squash(1)
+        first = self.git("rev-parse", "main")
+        self.write(self.RELAY, "no image input")
+        second = self.commit("Relay only")
+        self.write(record, "two")
+        other = self.commit("another release")
+        self.write(record, "one")
+        self.commit("back to the tested tree's record")
+        # The receipt checked the releases changed since self.base.
+        for base, covered in ((self.base, True), ("all", False), (first, False), (other, False)):
+            with self.subTest(base=base):
+                receipt = {"suites": {"web_agent_image": "lean"}, "image_base": self.base, "lanes": {}}
+                outcome = self.prove_image(receipt, base)
+                self.assertEqual(outcome, covered)
+        self.assertTrue(self.prove_image({"suites": {"web_agent_image": "lean"}, "image_base": "all", "lanes": {}}, other))
+        self.assertTrue(self.prove_image({"suites": {"web_agent_image": "lean"}, "image_base": first, "lanes": {}}, second))
+
+    @staticmethod
+    def prove_image(receipt, image_base):
+        try:
+            ci_passes.prove("web_agent_image", receipt, set(), {}, image_base, routing.reached)
+        except ci_passes.Miss:
+            return False
+        return True
+
+
+class RealDiffTests(GitRepository):
+    """Routing over real Git history in a disposable repository."""
 
     def outputs(self, base, head, *options):
         result = subprocess.run([os.sys.executable, str(SCRIPT), f"--base={base}", f"--head={head}", *options],
@@ -785,9 +947,15 @@ class RealDiffTests(unittest.TestCase):
             **self.env, "GITHUB_OUTPUT": str(output), "DEFAULT_BRANCH": "main", **env})
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
 
-    def test_only_the_successful_pr_gate_records_its_tested_tree_and_lanes(self):
-        self.write("README.md", "merged checkout")
-        self.commit("merge")
+    def test_only_the_successful_pr_gate_records_what_it_tested(self):
+        self.write("README.md", "base")
+        base = self.commit("base")
+        head, merged = self.open_pull(1, {"docs/guide.md": "text"})
+        commit = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=self.root, env=self.env,
+                                input=merged + "\n", text=True, capture_output=True, check=True).stdout.strip()
+        self.git("checkout", "-q", commit)
+        # A gate's checkout is shallow: Git hides the merge's parents.
+        self.write(".git/shallow", commit + "\n")
         tree = self.git("rev-parse", "HEAD^{tree}")
         plan = app_plan.full_plan("PR")
         plan["lanes"][app_plan.HOSTED].update(mode="empty", identifiers=[])
@@ -808,30 +976,33 @@ class RealDiffTests(unittest.TestCase):
                     self.assertFalse(path.exists())
                     continue
                 self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertEqual(output.read_text().strip(), f"tree={tree}")
+                self.assertEqual(output.read_text().strip(), f"head={head}")
                 self.assertEqual(json.loads(path.read_text()), {
-                    "tree": tree, "run_id": 42, "attempt": 2, "suites": {"app": "lean"},
+                    "tree": tree, "base": base, "head": head, "run_id": 42, "attempt": 2, "suites": {"app": "lean"},
                     "lanes": {"TalariaKitTests": {"mode": "full", "identifiers": ["TalariaKitTests"]},
                               "TalariaTests": {"mode": "empty", "identifiers": []}}})
 
     def test_push_reuses_only_passed_web_suites_through_both_gates(self):
         self.write("README.md", "start")
         base = self.commit("previous main")
-        self.write("web/sidecar/tests/test_example.py", "pass")
-        head = self.commit("same files as the PR merge")
-        tree = self.git("rev-parse", "HEAD^{tree}")
+        pull, merged = self.open_pull(1, {"web/sidecar/tests/test_example.py": "pass"})
+        self.git("remote", "add", "origin", str(self.root))
+        # Another pull request merged after the run: its Relay change does not reach the suite.
+        self.write("relay/src/a.ts", "other")
+        self.commit("fix: Relay")
+        head = self.squash(1)
         (self.root / "scripts").symlink_to(SCRIPT.parent)
         summary = self.root / "summary"
-        record = {"tree": tree, "run_id": 42, "attempt": 1, "suites": {"web_sidecar": "lean"}, "lanes": {}}
-        with zipfile.ZipFile(self.root / "pass.zip", "w") as archive:
-            archive.writestr("passed.json", json.dumps(record))
-        routes = pass_routes(tree)
+        with mock.patch.dict(os.environ, GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1"):
+            record = ci_passes.record({suite: str(suite == "web_sidecar").lower() for suite in ALL}, ALL, merged)
+        (self.root / "pass.zip").write_bytes(passed_archive(record))
+        routes = pass_routes(pull)
         routes["workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100"] = {
             "workflow_runs": [{"head_sha": base, "run_number": 1, "conclusion": "success"}]}
         self.write("gh", f"""#!{sys.executable}
 import json, sys
 path = sys.argv[-1].removeprefix("repos/MaudeCode/talaria/actions/")
-if path == "artifacts/7/zip":
+if path == "artifacts/42/zip":
     sys.stdout.buffer.write(open("pass.zip", "rb").read())
 else:
     print(json.dumps({routes!r}[path]))
@@ -841,9 +1012,9 @@ else:
                                    GITHUB_REPOSITORY="MaudeCode/talaria", GITHUB_REPOSITORY_ID="9", GITHUB_RUN_NUMBER="2",
                                    GITHUB_STEP_SUMMARY=str(summary), PATH=f"{self.root}{os.pathsep}{os.environ['PATH']}",
                                    BASH_ENV="", ENV="", GH_TOKEN="")
-        self.assertEqual(flags["web_sidecar"], "false")
+        self.assertEqual((flags["web_sidecar"], flags["relay"]), ("false", "true"), summary.read_text())
         self.assertIn("actions/runs/42", summary.read_text())
-        needs = {job: {"result": "skipped"} for job in routing.JOBS}
+        needs = {job: {"result": "success" if job == "relay" else "skipped"} for job in routing.JOBS}
         needs.update(changes={"result": "success", "outputs": flags}, tooling={"result": "success"})
         routing.check_results(needs)
         routing.check_results(needs, routing.WEB_ARTIFACT_JOBS, {"web_sidecar"})
@@ -931,7 +1102,7 @@ print(json.dumps({routes!r}[sys.argv[-1].removeprefix("repos/MaudeCode/talaria/a
         self.assertEqual(set(full), ALL)
         environment = {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}
         with mock.patch.dict(os.environ, environment):
-            receipt = ci_passes.record(full, ALL, "a" * 40)
+            receipt = ci_passes.record(full, ALL, RAW_MERGE, "[]")
         self.assertEqual(receipt["image_base"], "all")
         self.assertEqual({target: lane["mode"] for target, lane in receipt["lanes"].items()},
                          {app_plan.PACKAGE: "full", app_plan.HOSTED: "full"})
@@ -1030,7 +1201,8 @@ print(json.dumps({routes!r}[sys.argv[-1].removeprefix("repos/MaudeCode/talaria/a
 
     def test_app_workflow_selects_the_runner_it_changes(self):
         path = ".github/workflows/app-tests.yml"
-        original = ("jobs:\n  app-build:\n    steps:\n      - run: build\n"
+        original = ("on:\n  workflow_call:\n    inputs:\n      mode:\n        type: string\n"
+                    "jobs:\n  app-build:\n    steps:\n      - run: build\n"
                     "  package-test:\n    # Old description.\n    steps:\n      - run: package\n"
                     "  build-started:\n    steps:\n      - run: plan\n"
                     "  app-test:\n    steps:\n      - run: test\n"
@@ -1039,7 +1211,9 @@ print(json.dumps({routes!r}[sys.argv[-1].removeprefix("repos/MaudeCode/talaria/a
         base = self.commit("fixture App workflow")
         self.write(path, original.replace("Old description.", "New description.")
                                  .replace("run: plan", "run: plan-new")
-                                 .replace("run: receipts", "run: verify-receipts"))
+                                 .replace("run: receipts", "run: verify-receipts")
+                                 .replace("  app-test-gate:\n", "  app-test-gate:\n    outputs:\n      unrun: x\n")
+                                 .replace("jobs:", "    outputs:\n      unrun:\n        value: x\njobs:"))
         self.assertEqual(self.classify(base, self.commit("hosted test orchestration")), {"tooling"})
         self.write(path, original.replace("run: test", "run: test-new"))
         flags = self.outputs(base, self.commit("hosted test runner"), "--app-plan")
@@ -1543,11 +1717,14 @@ final class APIClientSessionListTests: XCTestCase {
         needs["app"]["result"] = "success"
         routing.check_results(needs)
         with mock.patch.dict(os.environ, GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="1"):
-            receipt = ci_passes.record(outputs, ALL, PassTests.tree)
+            receipt = ci_passes.record(outputs, ALL, RAW_MERGE)
         self.assertEqual(receipt["suites"], {"contract_decode": "lean"})
         # The same tree on main, whose longer range also holds an App change.
-        plan = json.loads(outputs["app_plan"])
-        self.assertEqual(PassTests().reuse(receipt, plan, selected={"app"}), {"app_package"})
+        lanes = json.loads(outputs["app_plan"])["lanes"]
+        with redirect_stderr(io.StringIO()), mock.patch.dict(os.environ, GITHUB_REPOSITORY="MaudeCode/talaria"), \
+                mock.patch.multiple(ci_passes, lookup=lambda *_: receipt, pulls=lambda *_: [1], git=lambda *_: receipt["tree"]):
+            reused = ci_passes.reuse({"app", "app_package"}, lanes, self.base, ALL, "HEAD", routing.reached)
+        self.assertEqual(reused, {"app_package"})
 
     def test_ci_outputs_carry_each_lane_and_the_plan(self):
         self.edit("app/Talaria/View.swift", "{}", "{ let x = 1 }")

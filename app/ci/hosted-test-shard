@@ -11,6 +11,7 @@
                                               ran, in its own shard, exactly once, and nothing else ran. An App test plan
                                               checks its explicit TalariaKitTests lane as one shard. The native Duo
                                               shard is checked on its own, or reports DIR's shard-N.skipped reason
+  ci/hosted-test-shard unrun PLAN DIR         print the identifiers (JSON) PLAN gave the shards DIR reports as skipped
   ci/hosted-test-shard native SHARD RESULTS DEVICE
                                               print the native Duo shard's device and each test case's outcome there
   ci/hosted-test-shard filter PLAN            print the anchored `swift test --filter` for an App test plan's explicit
@@ -381,6 +382,11 @@ def check(result, ran, skipped=None):
     return lines + native
 
 
+def unrun(result, skipped):
+    """The planned identifiers of the skipped shards, which CI's pass receipt must not claim (TAL-3639)."""
+    return sorted(identifier for shard in result["shards"] if shard["shard"] in skipped for identifier in shard["planned"])
+
+
 def native(shard, results, device):
     """The native Duo shard's destination proof: the device it ran on and each test case's outcome there. `device` is the simulator's `simctl list devices --json` entry with its runtime."""
     outcomes = {}
@@ -465,6 +471,8 @@ def main(argv):
         ran = {number: path.read_text().split() for number, path in receipts(values[1], ".txt").items()}
         skipped = {number: path.read_text().strip() for number, path in receipts(values[1], ".skipped").items()}
         print("\n".join(check(result, ran, skipped)))
+    elif command == "unrun":
+        print(json.dumps(unrun(json.loads(Path(values[0]).read_text()), receipts(values[1], ".skipped"))))
     elif command == "native":
         print("\n".join(native(json.loads(Path(values[0]).read_text()), json.loads(Path(values[1]).read_text()),
                                json.loads(Path(values[2]).read_text()))))
