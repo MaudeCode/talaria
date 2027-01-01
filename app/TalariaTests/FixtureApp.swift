@@ -296,9 +296,14 @@ final class HostedTestBundle: NSObject, XCTestObservation {
             Task { @MainActor in
                 if scopes.contains(.chat), let window = try? await warmer.hostFixtureChat(["--ui-test-long-bodies"]) {
                     _ = await warmer.awaitElement(in: window, label: "Short reply 25.", timeout: 60)
-                    if let composer = await warmer.composerTextView(in: window) {
-                        composer.becomeFirstResponder()
-                        composer.resignFirstResponder()
+                    // UIKit builds the keyboard only while a field stays focused, up to 40 s on the main thread, and a
+                    // run's stream opens once that ends. Without the send the first test to type paid for it (TAL-2706).
+                    try? await warmer.typeIntoComposer("Warm up", in: window)
+                    if await warmer.awaitElement(in: window, timeout: 60, where: {
+                        $0.accessibilityLabel == "Send" && !$0.accessibilityTraits.contains(.notEnabled)
+                    }) != nil {
+                        try? await warmer.activateSend(in: window)
+                        _ = await warmer.awaitElement(in: window, label: "Fixture opening.", timeout: 60)
                     }
                     window.isHidden = true
                 }
