@@ -985,6 +985,7 @@ else:
         base = self.commit("fixture Web workflow")
         cases = [
             ("server runner", original.replace("ubuntu-latest", "ubuntu-24.04", 1), "web_server"),
+            ("server checks", original + "  server-checks:\n    runs-on: ubuntu-latest\n", "web_server"),
             ("frontend checks", original + "  frontend-checks:\n    runs-on: ubuntu-latest\n", "web_frontend"),
             ("sidecar join", original + "  sidecar-shards:\n    runs-on: ubuntu-latest\n", "web_sidecar"),
             ("cap sidecar workers", original.replace("'4'", "'2'"), "web_sidecar"),

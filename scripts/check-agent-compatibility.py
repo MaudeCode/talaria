@@ -401,7 +401,8 @@ def provision(args, kind, identity, env, agent):
     subprocess.run([*SYNC, "--python", python], cwd=agent, env=env, check=True)
     # The sidecar suite's plugin cases seed their PM store from these, so no case downloads them (TAL-1985). The suite
     # runner owns the install, so its fallback for an unprovisioned checkout runs the same command.
-    sidecar_script('suite_runner').install_pm_tools(agent / ".venv/bin/python", agent, pm_home(agent), env)
+    if not args.skip_sidecar_tests:
+        sidecar_script('suite_runner').install_pm_tools(agent / ".venv/bin/python", agent, pm_home(agent), env)
     return python
 
 
@@ -436,7 +437,9 @@ def agent_checkout(args, kind, identity, env):
             expected = provisioned if args.python else \
                 {"sourceRevision": identity["sourceRevision"], "python": lockfile_python(agent), "sync": SYNC,
                  "pm": sidecar_script('suite_runner').PM_TOOLS}
-            if not expected or json.loads(ready.read_text()) != expected or not (pm_home(agent) / "tools/facts.json").is_file():
+            if not expected or json.loads(ready.read_text()) != expected:
+                return False
+            if not args.skip_sidecar_tests and not (pm_home(agent) / "tools/facts.json").is_file():
                 return False
         except (OSError, ValueError):
             return False
@@ -473,7 +476,7 @@ def check(args, kind, identity, receipt, junit):
         for name in ("home", "tmp"):
             (state / name).mkdir()
         env = {"PATH": os.environ["PATH"], "HOME": str(state / "home"), "TMPDIR": str(state / "tmp"),
-               "UV_CACHE_DIR": str(state / "uv-cache"), "HERMES_HOME": str(state / "home/hermes"),
+               "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR") or str(state / "uv-cache"), "HERMES_HOME": str(state / "home/hermes"),
                "TALARIA_WEB_STATE_DIR": str(state / "home/webui"), "PIP_CONFIG_FILE": os.devnull,
                "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
         for key in ("LD_LIBRARY_PATH", "PLAYWRIGHT_BROWSERS_PATH", "TALARIA_SIDECAR_WORKERS", "TALARIA_SIDECAR_TOTAL_WORKERS"):
@@ -484,8 +487,10 @@ def check(args, kind, identity, receipt, junit):
             agent_python = agent / ".venv/bin/python"
             receipt["python"] = subprocess.check_output([str(agent_python), "-c", "import platform; print(platform.python_version())"],
                                                         env=env, text=True).strip()
-            env.update(TALARIA_WEB_AGENT_DIR=str(agent), TALARIA_WEB_PYTHON=str(agent_python), TALARIA_WEB_TEST_PYTHON=sys.executable,
-                       **{sidecar_script('suite_runner').PM_TOOLS_SOURCE: str(pm_home(agent) / "tools")})
+            env.update(TALARIA_WEB_AGENT_DIR=str(agent), TALARIA_WEB_PYTHON=str(agent_python), TALARIA_WEB_TEST_PYTHON=sys.executable)
+            # A delegated test.sh can warm its own store when an image-only checkout has no PM tools.
+            if (pm_home(agent) / "tools/facts.json").is_file():
+                env[sidecar_script('suite_runner').PM_TOOLS_SOURCE] = str(pm_home(agent) / "tools")
             if not args.skip_sidecar_tests or args.command:
                 env['TALARIA_WEB_IMPORTER_DIR'] = str(provision_importer(state / 'agent-importers'))
             # The retained formats first shipped in 0.22.1; promotion must not bypass their probe.

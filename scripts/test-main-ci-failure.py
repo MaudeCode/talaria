@@ -177,7 +177,7 @@ class ReportTests(unittest.TestCase):
                         context = {"inputs": {"mode": "hosted", "hosted_lane": hosted, "package_lane": package},
                                    "matrix": {"duo": duo, "storage": "json", "variant": variant, "batch": "1/2",
                                               "release": "v1.2.3", "shard": "1/3" if key == "server" else 1},
-                                   "needs": {"agent-releases": {"outputs": {"shard-count": 3}}}}
+                                   "needs": {"agent-releases": {"outputs": {"shard-count": 5}}}}
                         yield prefix + actions["render"](label, context)
 
         for path in (handoff.WORKFLOW, handoff.RELEASE_WORKFLOW):
