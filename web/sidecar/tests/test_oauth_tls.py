@@ -4,12 +4,11 @@ Agent trusts and an install-environment rotation under a running sidecar behave 
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 
 pytestmark = requires_agent
 
@@ -19,8 +18,8 @@ PROBE = Path(__file__).with_name("oauth_tls_probe.py")
 def probe(tmp_path: Path, *args: str) -> dict:
     home = tmp_path / ".hermes"
     home.mkdir()
-    run = subprocess.run([AGENT_PYTHON, str(PROBE), str(AGENT_DIR), *args[:1], str(tmp_path), *args[1:]], env=isolated_env(home),
-                         capture_output=True, text=True, timeout=120)
+    run = run_agent([str(PROBE), str(AGENT_DIR), *args[:1], str(tmp_path), *args[1:]], env=isolated_env(home),
+                    capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     return json.loads(run.stdout.strip().splitlines()[-1])
 

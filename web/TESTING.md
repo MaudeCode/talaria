@@ -132,6 +132,27 @@ cases through `suite_runner.py` into three layers:
 - `compatibility` exercises an actual supported Agent API or native contract. It
   runs against each of the three immutable supported releases and their interpreters.
 
+Every test starts the Agent's interpreter through `start_agent`, or `run_agent` for a command that
+ends by itself (sidecar `conftest.py`); `SidecarProcess`, `agent_script` and `run_store_script` use
+them. On Linux each worker keeps one helper process that loaded the Agent's libraries, and each start
+is a fork of it, in its own session with the command, environment, directory and streams the test
+gave (`sidecar/tests/agent_fork.py`, TAL-3652). The sidecar and the Agent modules that read a home
+directory load after the fork. The helper refuses to fork when it has a second thread or when a
+preloaded module read a home directory: take the named module out of `PRELOAD`. macOS always starts
+a new interpreter. So does a command that could load other code than the helper did: an interpreter
+option, a variable the interpreter or C library reads first (`PYTHON*`, `LANG`, `LC_*`, `TZ`,
+`MALLOC_*`, `GLIBC_*`), another value for a variable a preloaded module read (`PATH` is one),
+another Agent directory, or a directory on its path that holds a stand-in for a preloaded module.
+A worker whose helper died warns and starts new interpreters from then on.
+
+A test that checks starting itself needs a real start. Pass `real="..."`, naming what it checks:
+
+- the sidecar's own start and handshake (`test_handshake_reports_the_pinned_agent`)
+- a process's start time or command line
+- the order of the Agent's first imports, or a setting the command itself makes before one
+- another Agent directory, or a broken or missing Agent
+- a chosen interpreter: `SidecarProcess(python=...)`, always a real start
+
 `sidecar/tests/process_inventory.json` is the reviewed inventory for process and
 compatibility exceptions. Each family names its property, layer and exact pytest
 parameter suffixes. Empty suffix means an unparameterized test; `[]` is an actual

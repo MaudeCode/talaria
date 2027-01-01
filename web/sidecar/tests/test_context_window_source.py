@@ -3,12 +3,11 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import json
-import subprocess
 from types import SimpleNamespace
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, fake_module, isolated_env, requires_agent, run_agent
 from talaria_sidecar.methods import Registry, chat, providers
 
 # Runs on the Agent interpreter with the real resolver and compressor; only its network lookups are stubbed.
@@ -49,7 +48,7 @@ with scoped_home(Path(os.environ["HERMES_HOME"])):
 def test_live_agent_and_lookup_report_the_agents_marker(tmp_path) -> None:
     root = tmp_path / ".hermes"
     root.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     expected = {"pinned": "pinned", "fallback": "fallback", "detected": None}
@@ -109,8 +108,8 @@ def test_repeated_lookups_leave_inference_credentials_untouched(tmp_path) -> Non
     rows = [{"id": f"k{i}", "label": f"row{i}", "auth_type": "api_key", "priority": i, "source": "manual",
              "access_token": f"sk-synthetic-pool-{i}", "base_url": lab} for i in (1, 2)]
     (root / "auth.json").write_text(json.dumps({"version": 1, "providers": {}, "credential_pool": {"lab": rows}}))
-    run = subprocess.run([AGENT_PYTHON, "-c", SELECTION_PROBE, str(AGENT_DIR), lab, keyed],
-                         env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", SELECTION_PROBE, str(AGENT_DIR), lab, keyed],
+                    env=isolated_env(root), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     assert out["sent"] == [[lab, "sk-synthetic-pool-1", 64000]] * 3 + [[keyed, "", 64000]] * 2 + [["https://elsewhere.invalid/v1", "", 64000]]

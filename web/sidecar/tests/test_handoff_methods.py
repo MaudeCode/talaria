@@ -6,13 +6,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import subprocess
 import textwrap
 from contextlib import closing
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, FakeModel, SidecarProcess, answer_completion, assert_matches, isolated_env, requires_agent, serve_model
+from conftest import AGENT_DIR, FakeModel, SidecarProcess, answer_completion, assert_matches, isolated_env, requires_agent, run_agent, serve_model
 
 pytestmark = requires_agent
 
@@ -77,7 +76,7 @@ def _seed(home, session_id: str) -> None:
         db.close()
         """
     )
-    subprocess.run([AGENT_PYTHON, "-c", script], env=isolated_env(home, PYTHONPATH=str(AGENT_DIR)), check=True, timeout=60)
+    run_agent(["-c", script], env=isolated_env(home, PYTHONPATH=str(AGENT_DIR)), check=True, timeout=60)
 
 
 def test_append_message_writes_one_row_and_bumps_message_count(hermes_home) -> None:

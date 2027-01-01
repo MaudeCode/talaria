@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import json
-import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, SIDECAR_ROOT, SidecarProcess, fake_module, isolated_env, requires_agent, run_agent
 from talaria_sidecar.methods import stt
 
 # Synthetic credentials and a local command: every built-in the old hand-rolled resolver knew,
@@ -29,7 +28,7 @@ def agent_provider(hermes_home) -> str:
         "config = transcriber._load_stt_config(); print(label(config) or resolve(config))"
     )
     env = isolated_env(hermes_home, **STT_ENV)
-    done = subprocess.run([AGENT_PYTHON, "-c", script], cwd=str(AGENT_DIR), env=env, capture_output=True, text=True, timeout=60, check=True)
+    done = run_agent(["-c", script], cwd=str(AGENT_DIR), env=env, capture_output=True, text=True, timeout=60, check=True)
     return done.stdout.strip().splitlines()[-1]
 
 
@@ -127,7 +126,7 @@ print(json.dumps({"result": result, "installs": len(installs)}))
 def test_capability_reports_the_provider_the_action_runs(hermes_home, config, account, expected):
     (hermes_home / "config.yaml").write_text(config)
     env = isolated_env(hermes_home, PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}", GROQ_API_KEY="gsk-synthetic-groq")
-    done = subprocess.run([AGENT_PYTHON, "-c", ACTION_SCRIPT, str(hermes_home), account], cwd=str(AGENT_DIR), env=env,
-                          capture_output=True, text=True, timeout=60)
+    done = run_agent(["-c", ACTION_SCRIPT, str(hermes_home), account], cwd=str(AGENT_DIR), env=env,
+                     capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout.strip().splitlines()[-1]) == {"result": expected, "installs": 0}

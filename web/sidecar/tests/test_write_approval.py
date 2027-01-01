@@ -13,7 +13,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, assert_matches, isolated_env, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, isolated_env, requires_agent, run_agent, start_agent
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import write_approval
 
@@ -22,8 +22,8 @@ SKILL = "---\nname: demo-skill\ndescription: Staged by the test\n---\n\nStep one
 
 def _agent(home: pathlib.Path, code: str, *args: str) -> dict:
     """Run ``code`` on the Agent's interpreter in ``home``; it prints one tool result."""
-    out = subprocess.run([AGENT_PYTHON, "-c", f"import sys; sys.path.insert(0, sys.argv[1]); {code}", str(AGENT_DIR), *args],
-                         check=True, capture_output=True, text=True, cwd=AGENT_DIR, env=isolated_env(home, PATH="/usr/bin:/bin"), timeout=120)
+    out = run_agent(["-c", f"import sys; sys.path.insert(0, sys.argv[1]); {code}", str(AGENT_DIR), *args],
+                    check=True, capture_output=True, text=True, cwd=AGENT_DIR, env=isolated_env(home), timeout=120)
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 
@@ -196,8 +196,8 @@ def test_a_skill_write_landing_during_an_approval_is_never_overwritten(lock_watc
     skill_file = hermes_home / "skills" / "demo-skill" / "SKILL.md"
     concurrent = SKILL.replace("Step one.", "Step one.\nStep two, from another run.")
     # Another Agent run holds the skill's lock and writes SKILL.md once the approval waits for that lock.
-    holder = subprocess.Popen([AGENT_PYTHON, "-c", f"import sys; sys.path.insert(0, sys.argv[1]); {HOLD_SKILL_LOCK}", str(AGENT_DIR), str(skill_file), concurrent],
-                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=AGENT_DIR, env=isolated_env(hermes_home, PATH="/usr/bin:/bin"))
+    holder = start_agent(["-c", f"import sys; sys.path.insert(0, sys.argv[1]); {HOLD_SKILL_LOCK}", str(AGENT_DIR), str(skill_file), concurrent],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=AGENT_DIR, env=isolated_env(hermes_home))
     try:
         assert holder.stdout.readline().strip() == "ready"
         request_id = lock_watched.request("write_approval.approve", {"profile_home": str(hermes_home), "kind": "skills",

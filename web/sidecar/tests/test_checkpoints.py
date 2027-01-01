@@ -11,7 +11,7 @@ import textwrap
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, OneToolCallModel, SidecarProcess, isolated_env, requires_agent, serve_model
+from conftest import AGENT_DIR, SIDECAR_ROOT, OneToolCallModel, SidecarProcess, isolated_env, requires_agent, run_agent, serve_model
 
 pytestmark = requires_agent
 
@@ -36,7 +36,7 @@ def _take_checkpoint(home: pathlib.Path, workspace: pathlib.Path, reason: str) -
         assert agent_checkpoints("manager").CheckpointManager(enabled=True).ensure_checkpoint({str(workspace)!r}, {reason!r})
         """
     )
-    subprocess.run([AGENT_PYTHON, "-c", script], env=_agent_env(home), check=True, timeout=60)
+    run_agent(["-c", script], env=_agent_env(home), check=True, timeout=60)
 
 
 def _agent_writes(home: pathlib.Path, workspace: pathlib.Path, files: dict[str, str]) -> None:
@@ -52,7 +52,7 @@ def _agent_writes(home: pathlib.Path, workspace: pathlib.Path, files: dict[str, 
             manager.record_agent_write(str(path))
         """
     )
-    subprocess.run([AGENT_PYTHON, "-c", script], env=_agent_env(home), check=True, timeout=60)
+    run_agent(["-c", script], env=_agent_env(home), check=True, timeout=60)
 
 
 @pytest.fixture

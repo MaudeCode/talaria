@@ -3,12 +3,11 @@ import base64
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import time
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, isolated_env, requires_agent, run_agent
 from talaria_sidecar import SIDECAR_RPC_VERSION
 
 
@@ -32,7 +31,7 @@ def test_standalone_resumes_native_guest_handoffs(tmp_path, scenario):
            "HERMES_ANON_API_SECRET": "synthetic_secret"}
     if scenario != "plain_device":
         (owner / "auth.json").write_text(json.dumps({"version": 1, "providers": {"nous": guest}}))
-        seeded = subprocess.run([AGENT_PYTHON, str(probe), str(AGENT_DIR), "seed"],
+        seeded = run_agent([str(probe), str(AGENT_DIR), "seed"],
             env=isolated_env(owner, **env), capture_output=True, text=True, timeout=40)
         assert seeded.returncode == 0, seeded.stdout + seeded.stderr
         record = json.loads(seeded.stdout)["records"][0]
@@ -47,7 +46,7 @@ def test_standalone_resumes_native_guest_handoffs(tmp_path, scenario):
         (owner / "auth.json").write_text(json.dumps({"version": 1, "providers": {"nous": {"access_token": wrong, "expires_at": "2099-01-01T00:00:00Z", "portal_base_url": "https://portal.example.invalid"}}}))
     process_home = owner if scenario == "plain_device" else launch
     peer = SidecarProcess(process_home, env=env,
-        command=[AGENT_PYTHON, str(probe), str(AGENT_DIR), "serve"])
+        args=[str(probe), str(AGENT_DIR), "serve"])
     try:
         result = peer.result("runtime.handshake", {"rpc_version": SIDECAR_RPC_VERSION})
         assert result["compatible"], result

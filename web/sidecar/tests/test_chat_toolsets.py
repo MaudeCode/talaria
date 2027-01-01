@@ -5,9 +5,8 @@ defaults' unlisted toolsets (TAL-3183)."""
 from __future__ import annotations
 
 import json
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 from talaria_sidecar import harness_toolset
 
 # Runs on the Agent interpreter: real config loading and toolset resolution, a stand-in AIAgent that records its kwargs.
@@ -59,7 +58,7 @@ def test_turn_toolsets_follow_the_profile_config_unless_overridden(tmp_path) -> 
     (root / "profiles" / "engine").mkdir(parents=True)
     (root / "profiles" / "engine" / "config.yaml").write_text("context:\n  engine: lcm\nplatform_toolsets:\n  cli: [file, memory]\n")
     env = isolated_env(root)
-    run = subprocess.run([AGENT_PYTHON, "-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     (custom, plain, legacy, override, engine), (_, plain_tools, legacy_tools, _, _) = json.loads(run.stdout.strip().splitlines()[-1])
     # The profile's saved CLI list, nothing it omitted.
@@ -134,7 +133,7 @@ def test_disabled_toolsets_win_over_overrides_and_cached_agents(tmp_path) -> Non
     root = tmp_path / '.hermes'
     root.mkdir()
     (root / 'config.yaml').write_text('platform_toolsets:\n  cli: [file, todo]\n')
-    run = subprocess.run([AGENT_PYTHON, '-c', POLICY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(['-c', POLICY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     result = json.loads(run.stdout.strip().splitlines()[-1])
     assert 'todo_list' in result['initial']['tools']
@@ -303,7 +302,7 @@ def test_harness_toolset_is_on_for_every_web_turn_unless_the_profile_disables_it
     root = tmp_path / '.hermes'
     root.mkdir()
     (root / 'config.yaml').write_text('platform_toolsets:\n  cli: [file]\n')
-    run = subprocess.run([AGENT_PYTHON, '-c', HARNESS_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(['-c', HARNESS_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     harness_tools = {schema["name"] for schema, _, _ in harness_toolset._TOOLS}
@@ -329,7 +328,7 @@ def test_terminal_open_runs_the_agent_command_guard(tmp_path) -> None:
     """TAL-1974: the real Agent guard refuses a hardline command before ``server.terminal_open`` is asked."""
     root = tmp_path / '.hermes'
     root.mkdir()
-    run = subprocess.run([AGENT_PYTHON, '-c', TERMINAL_GUARD_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(['-c', TERMINAL_GUARD_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     assert out["sent"] == [] and out["result"]["condition"] == "approval_denied" and "BLOCKED" in out["result"]["error"], out

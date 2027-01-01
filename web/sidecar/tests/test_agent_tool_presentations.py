@@ -4,10 +4,9 @@ lists no tool the newest supported Agent dropped."""
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, isolated_env, requires_agent
+from conftest import AGENT_DIR, SIDECAR_ROOT, isolated_env, requires_agent, run_agent
 
 FIXTURE = Path(__file__).resolve().parents[3] / 'contracts/fixtures/tool-presentations.json'
 
@@ -64,8 +63,8 @@ def test_older_release_tools_leave_with_their_release() -> None:
 
 @requires_agent
 def test_every_registered_agent_tool_has_a_presentation(tmp_path) -> None:
-    run = subprocess.run([AGENT_PYTHON, '-c', PROBE], cwd=AGENT_DIR, env=isolated_env(tmp_path / 'hermes'),
-                         capture_output=True, text=True, timeout=120)
+    run = run_agent(['-c', PROBE], cwd=AGENT_DIR, env=isolated_env(tmp_path / 'hermes'),
+                    capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stdout + run.stderr
     registered = set(json.loads(run.stdout.strip().splitlines()[-1]))
     releases = supported_releases()

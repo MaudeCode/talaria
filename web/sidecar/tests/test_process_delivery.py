@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import json
 import pathlib
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, STORE_PRELUDE, SidecarProcess, isolated_env
+from conftest import AGENT_DIR, STORE_PRELUDE, SidecarProcess, isolated_env, run_agent
 
 
 DELEGATION_LEDGER_IMPORT = """
@@ -21,10 +20,10 @@ except ModuleNotFoundError as exc:
 
 def _agent(home: pathlib.Path, code: str, *args: str) -> str:
     """Run ``code`` on the pinned Agent's interpreter with ``home`` as its Hermes home, after ``STORE_PRELUDE``."""
-    env = isolated_env(home, PATH="/usr/bin:/bin")
+    env = isolated_env(home)
     prelude = "import sys, json, time; sys.path.insert(0, sys.argv[1])\n" + STORE_PRELUDE + DELEGATION_LEDGER_IMPORT
     script = prelude + code + "\ndb.close()\nstore.close()\n"
-    out = subprocess.run([AGENT_PYTHON, "-c", script, str(AGENT_DIR), *args], env=env, capture_output=True, text=True)
+    out = run_agent(["-c", script, str(AGENT_DIR), *args], env=env, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     return out.stdout.strip()
 

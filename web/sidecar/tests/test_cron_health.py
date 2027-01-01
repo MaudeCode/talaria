@@ -7,7 +7,7 @@ import pathlib
 import subprocess
 import time
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, ledger_row, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, isolated_env, ledger_row, requires_agent, start_agent
 
 
 def _create(sidecar: SidecarProcess, home: pathlib.Path) -> str:
@@ -44,7 +44,7 @@ sys.stdin.read()
 def test_a_live_owner_reads_running_and_refuses_run_now(handshaken: SidecarProcess, hermes_home: pathlib.Path, tmp_path: pathlib.Path) -> None:
     job_id = _create(handshaken, hermes_home)
     params = {"profile_home": str(hermes_home)}
-    owner = subprocess.Popen([AGENT_PYTHON, "-c", _OWNER, str(AGENT_DIR), job_id], env=isolated_env(hermes_home, home=tmp_path), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    owner = start_agent(["-c", _OWNER, str(AGENT_DIR), job_id], env=isolated_env(hermes_home, home=tmp_path), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         assert owner.stdout is not None and owner.stdout.readline().strip() == "claimed"
         [job] = handshaken.result("cron.list", params)["jobs"]
@@ -100,7 +100,7 @@ def test_stopping_a_gateway_claimed_run_ends_it_and_books_cancelled(handshaken: 
     ready = tmp_path / "script-started"
     job_id = _script_job(handshaken, hermes_home, _held_script(ready))
     params = {"profile_home": str(hermes_home), "job_id": job_id}
-    owner = subprocess.Popen([AGENT_PYTHON, "-c", _GATEWAY_FIRE, job_id], cwd=AGENT_DIR, env=isolated_env(hermes_home, home=tmp_path), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    owner = start_agent(["-c", _GATEWAY_FIRE, job_id], cwd=AGENT_DIR, env=isolated_env(hermes_home, home=tmp_path), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     try:
         _wait_for_file(ready)
         [listed] = handshaken.result("cron.list", {"profile_home": str(hermes_home)})["jobs"]
@@ -172,7 +172,7 @@ def test_run_now_holds_the_agent_fire_claim(handshaken: SidecarProcess, hermes_h
     assert "CLAIMED True" in output["content"], output["content"]
     assert not handshaken.result("cron.get", {**params, "job_id": job_id})["job"].get("fire_claim")
     # A claim a live gateway process holds wins: run-now does not start a second run.
-    claimer = subprocess.Popen([AGENT_PYTHON, "-c", _CLAIM, str(AGENT_DIR), job_id], env=isolated_env(hermes_home, home=tmp_path), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    claimer = start_agent(["-c", _CLAIM, str(AGENT_DIR), job_id], env=isolated_env(hermes_home, home=tmp_path), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         assert claimer.stdout is not None and claimer.stdout.readline().strip() == "claimed"
         refused = handshaken.result("cron.run", {**params, "job_id": job_id})

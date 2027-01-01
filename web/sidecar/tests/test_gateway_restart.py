@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, isolated_env, requires_agent, run_agent
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import gateway
 
@@ -450,7 +450,7 @@ def test_a_named_profiles_gateway_loads_its_own_env_never_the_default_profiles(t
 @requires_agent
 def test_the_restart_wait_is_the_installed_agents_own_budget_plus_headroom(hermes_home) -> None:
     code = f"import sys; sys.path.insert(0, {str(AGENT_DIR)!r}); from pathlib import Path; from talaria_sidecar.methods.gateway import _restart_wait; print(_restart_wait(Path({str(hermes_home)!r})))"
-    out = subprocess.run([AGENT_PYTHON, "-c", code], env=isolated_env(hermes_home), capture_output=True, text=True, timeout=120, check=True).stdout
+    out = run_agent(["-c", code], env=isolated_env(hermes_home), capture_output=True, text=True, timeout=120, check=True).stdout
     assert float(out.strip().splitlines()[-1]) > gateway._RESTART_FALLBACK_SECONDS + gateway._RESTART_HEADROOM_SECONDS, out
 
 
@@ -497,6 +497,6 @@ def test_the_restart_wait_follows_the_restarted_profiles_own_env(hermes_home) ->
     work = _profile(hermes_home, "work", "HERMES_RESTART_AFTER_TURN_TIMEOUT=7200\n")
     code = (f"import sys; sys.path.insert(0, {str(AGENT_DIR)!r}); from pathlib import Path; from talaria_sidecar.methods.gateway import _restart_wait; "
             f"print(_restart_wait(Path({str(work)!r})), _restart_wait(Path({str(hermes_home)!r})))")
-    out = subprocess.run([AGENT_PYTHON, "-c", code], env=isolated_env(hermes_home, HERMES_RESTART_AFTER_TURN_TIMEOUT="60"), capture_output=True, text=True, timeout=180, check=True).stdout
+    out = run_agent(["-c", code], env=isolated_env(hermes_home, HERMES_RESTART_AFTER_TURN_TIMEOUT="60"), capture_output=True, text=True, timeout=180, check=True).stdout
     named, root = (float(value) for value in out.strip().splitlines()[-1].split())
     assert named > 7200 > root, out

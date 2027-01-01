@@ -16,7 +16,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, owner_plugins, requires_agent
+from conftest import AGENT_DIR, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, owner_plugins, requires_agent, run_agent, start_agent
 from fixtures.peer_phases import setup_owner_env, warm_sidecar
 
 
@@ -159,8 +159,8 @@ main()
     log_path = tmp_path / "gateway.log"
     with log_path.open("w") as log:
         def launch(*args, **kwargs):
-            return subprocess.Popen([AGENT_PYTHON, "-c", gateway_code, *args], cwd=AGENT_DIR,
-                                    stdout=log, stderr=subprocess.STDOUT, **kwargs)
+            return start_agent(["-c", gateway_code, *args], cwd=AGENT_DIR,
+                               stdout=log, stderr=subprocess.STDOUT, **kwargs)
         gateway = model.gateway = launch(env=env, stdin=subprocess.DEVNULL)
         successor = sidecar = None
         def import_successor():
@@ -277,7 +277,7 @@ def test_stopped_manual_run_books_cancelled_without_a_failure_notice(owner, via)
         assert sidecar.result("cron.cancel", {**params, "reason": "first reason"})["status"] == "stopping"
         assert sidecar.result("cron.cancel", {**params, "reason": "second reason"})["status"] == "stopping"
     else:
-        subprocess.run([AGENT_PYTHON, "-c", AGENT_CANCEL, job["id"], "first reason"], cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
+        run_agent(["-c", AGENT_CANCEL, job["id"], "first reason"], cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
     # The cancel crosses the same exact-owner path as a Web disconnect: the gateway latches it and the run ends.
     model.wait_cancelled(admission)
     [listed] = sidecar.result("cron.list", {"profile_home": str(home)})["jobs"]
@@ -326,8 +326,8 @@ def test_lost_submitter_recovers_same_admission_without_another_run(owner, resta
             sidecar.proc.wait(timeout=10)
         os.kill(child, signal.SIGKILL)
         if remove_job:
-            subprocess.run([AGENT_PYTHON, "-c", "import sys; from cron.jobs import remove_job; assert remove_job(sys.argv[1])", job["id"]],
-                           cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
+            run_agent(["-c", "import sys; from cron.jobs import remove_job; assert remove_job(sys.argv[1])", job["id"]],
+                      cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
         if restart_sidecar:
             replacement = SidecarProcess(home, env={"OPENAI_API_KEY": "loopback-only", "OPENAI_BASE_URL": f"http://127.0.0.1:{model.server_port}/v1"})
             listed = replacement.result("cron.list", {"profile_home": str(home)})["jobs"]
@@ -379,8 +379,8 @@ def test_owner_disconnect_and_restart_leave_unknown_guarded_without_resubmission
     assert retained["running_elsewhere"] is False and "unverified" in retained["last_error"]
     stored = sidecar.result("cron.get", params)["job"]
     assert stored["state"] == "paused" and stored.get("fire_claim") and not stored.get("last_run_at"), stored
-    subprocess.run([AGENT_PYTHON, "-c", "import sys; from cron.jobs import update_job; assert update_job(sys.argv[1], {'profile':'edited-profile'})", job["id"]],
-                   cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
+    run_agent(["-c", "import sys; from cron.jobs import update_job; assert update_job(sys.argv[1], {'profile':'edited-profile'})", job["id"]],
+              cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
     assert sidecar.result("cron.list", {"profile_home": str(home)})["jobs"][0]["profile"] == job["profile"]
     assert sidecar.result("cron.get", params)["job"]["profile"] == job["profile"], "Web recovery preflight must use the frozen execution profile"
     for method, extra in (("cron.resume", {}), ("cron.delete", {}), ("cron.update", {"updates": {"enabled": True}})):
@@ -437,16 +437,16 @@ def test_run_now_refuses_a_task_that_cannot_fire_so_a_separate_claimer_never_dou
     elif state == "disabled":
         sidecar.result("cron.update", {**params, "updates": {"enabled": False}})
     else:
-        subprocess.run([AGENT_PYTHON, "-c", "import sys; from cron.jobs import update_job; assert update_job(sys.argv[1], {'state': 'completed'})", job["id"]],
-                       cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
+        run_agent(["-c", "import sys; from cron.jobs import update_job; assert update_job(sys.argv[1], {'state': 'completed'})", job["id"]],
+                  cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
     before = sidecar.result("cron.get", params)["job"]
     # A stale client sends cron.run straight to the sidecar, past Web's can_run_now.
     request = sidecar.request("cron.run", params)
     reply = wait_for(lambda: "executed" if model.started.is_set() else reply_to(sidecar, request))
     stored = sidecar.result("cron.get", params)["job"]
     # A separate process takes the Agent's own Trigger-now claim, which resumes a paused or disabled job.
-    claimer = subprocess.run([AGENT_PYTHON, "-c", "import sys; from cron.jobs import claim_job_for_fire; print(bool(claim_job_for_fire(sys.argv[1], force=True)))", job["id"]],
-                             cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
+    claimer = run_agent(["-c", "import sys; from cron.jobs import claim_job_for_fire; print(bool(claim_job_for_fire(sys.argv[1], force=True)))", job["id"]],
+                        cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True, timeout=30)
     runners = (["web"] if reply == "executed" else []) + (["claimer"] if claimer.stdout.strip() == "True" else [])
     assert runners == ([] if state == "terminal" else ["claimer"]), runners
     assert reply["error"]["data"]["condition"] == "cron_not_runnable", reply

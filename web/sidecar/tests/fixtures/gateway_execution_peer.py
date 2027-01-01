@@ -20,6 +20,7 @@ import time
 STARTED = time.monotonic()
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
+sys.path.append(os.environ["TEST_PACKAGES"])
 from peer_phases import POLL_SECONDS, Phases, held_request, report_modes, setup_owner_env
 
 SCENARIOS = ["controls", "restart-config", "restart-safe", "safe", "safe-sibling", "safe-error"]

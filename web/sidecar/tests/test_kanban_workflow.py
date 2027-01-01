@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import pathlib
 import sqlite3
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, isolated_env, requires_agent, run_agent
 
 
 @requires_agent
@@ -57,8 +56,8 @@ assert len(opens) == len(boards) == 2, opens
 assert not schema_statements(), schema_statements()
 print(f"switcher: {len(opens)} connections for {len(boards)} boards, 0 schema statements", flush=True)
 '''
-    result = subprocess.run(
-        [AGENT_PYTHON, "-c", probe, str(AGENT_DIR)],
+    result = run_agent(
+        ["-c", probe, str(AGENT_DIR)],
         env=isolated_env(hermes_home), capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr

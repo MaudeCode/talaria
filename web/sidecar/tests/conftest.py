@@ -8,6 +8,7 @@ Tests never touch ``~/.hermes``, nor test against its Agent.
 
 from __future__ import annotations
 
+import functools
 import importlib.machinery
 import json
 import os
@@ -21,6 +22,7 @@ import textwrap
 import threading
 import time
 import types
+import warnings
 from collections import OrderedDict
 from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,7 +35,9 @@ FIXTURES = pathlib.Path(__file__).resolve().parent / "fixtures"
 OFFLINE = pathlib.Path(__file__).resolve().parent / "offline"
 sys.path.insert(0, str(SIDECAR_ROOT / "scripts"))
 pytest.register_assert_rewrite('suite_runner')
-from suite_runner import PM_STORE, case_layer, link_pm_store, needs_agent, process_snapshot
+import agent_fork
+from agent_fork import ForkedProcess, ForkHelper
+from suite_runner import PM_STORE, case_layer, harness_process_scan, link_pm_store, needs_agent, process_snapshot
 
 pytest_plugins = ['suite_runner']
 
@@ -128,7 +132,64 @@ def run_store_script(hermes_home: pathlib.Path, body: str, *, sidecar: bool = Fa
     """Run ``body`` after ``STORE_PRELUDE`` on the Agent's interpreter against ``hermes_home``, closing both handles."""
     script = STORE_PRELUDE + textwrap.dedent(body) + "\ndb.close()\nstore.close()\n"
     path = f"{SIDECAR_ROOT}:{AGENT_DIR}" if sidecar else str(AGENT_DIR)
-    subprocess.run([AGENT_PYTHON, "-c", script], env=isolated_env(hermes_home, PYTHONPATH=path, **extra), check=True, timeout=60)
+    run_agent(["-c", script], env=isolated_env(hermes_home, PYTHONPATH=path, **extra), check=True, timeout=60)
+
+
+_fork_lock = threading.Lock()
+
+
+@functools.cache
+def fork_helper() -> ForkHelper | None:
+    """This worker's helper for forked Agent starts; None when it cannot start, and every start is then an ordinary one."""
+    env = isolated_env(pathlib.Path("/nonexistent"))
+    del env["PYTHONPATH"]
+    try:
+        with harness_process_scan():
+            return ForkHelper.start(AGENT_PYTHON, AGENT_DIR, env)
+    except OSError as error:
+        warnings.warn(f"Agent processes start the ordinary way: {error}", stacklevel=1)
+        return None
+
+
+def start_agent(args: list[str], *, real: str = "", **options) -> subprocess.Popen:
+    """Start the Agent's interpreter on ``args``; every test starts an Agent process here. ``options`` are ``Popen``'s.
+
+    On Linux the process is forked from a helper that already loaded the Agent's libraries. A test that checks starting
+    itself names what it checks in ``real`` and gets an ordinary start, as do macOS, a failed helper and a command whose environment or
+    directories would change what the helper loaded (``ForkHelper.can_run``). TESTING.md says when to use ``real``.
+    """
+    command = [str(AGENT_PYTHON), *map(str, args)]
+    # A fixture process is no worker: it uses the helper it was forked from, or none.
+    if not real and sys.platform == "linux" and AGENT_DIR and (agent_fork.INHERITED or "PYTEST_CURRENT_TEST" in os.environ):
+        env = dict(options.get("env") or os.environ)
+        cwd = str(options.get("cwd") or os.getcwd())
+        with _fork_lock:
+            helper = agent_fork.INHERITED or fork_helper()
+        if helper and env.get("TALARIA_SIDECAR_AGENT_DIR", str(AGENT_DIR)) == str(AGENT_DIR) and helper.can_run(command[1:], cwd, env):
+            try:
+                return ForkedProcess(helper, command, **{**options, "env": env, "cwd": cwd})
+            except OSError as error:
+                warnings.warn(f"This Agent process starts the ordinary way: {error}", stacklevel=1)
+    return subprocess.Popen(command, **options)
+
+
+def run_agent(args: list[str], *, real: str = "", capture_output: bool = False, check: bool = False, input: str | None = None,
+              timeout: float | None = None, **options) -> subprocess.CompletedProcess:
+    """``subprocess.run`` over ``start_agent``."""
+    if capture_output:
+        options.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if input is not None:
+        options["stdin"] = subprocess.PIPE
+    with start_agent(args, real=real, **options) as process:
+        try:
+            out, err = process.communicate(input, timeout=timeout)
+        except BaseException:
+            process.kill()
+            raise
+    done = subprocess.CompletedProcess(process.args, process.returncode, out, err)
+    if check:
+        done.check_returncode()
+    return done
 
 
 def isolated_env(hermes_home: pathlib.Path, *, home: pathlib.Path | None = None, **extra: str) -> dict[str, str]:
@@ -162,6 +223,13 @@ def owner_plugins(*enabled: str) -> dict[str, list[str]]:
     return {"disabled": adapters, **({"enabled": list(enabled)} if enabled else {})}
 
 
+def peer_env(tmp_path: pathlib.Path) -> dict[str, str]:
+    """Environment of a fixture peer that imports this module on the Agent's interpreter. The peer puts ``TEST_PACKAGES``,
+    where pytest lives, last on its path: the Agent's own libraries win, and its process can be forked."""
+    return isolated_env(tmp_path / "hermes", TALARIA_WEB_AGENT_DIR=str(AGENT_DIR), TALARIA_WEB_PYTHON=str(AGENT_PYTHON),
+                        PYTHONPATH=str(SIDECAR_ROOT), TEST_PACKAGES=str(pathlib.Path(pytest.__file__).parent.parent))
+
+
 def share_pm_store(root: pathlib.Path) -> dict[str, str]:
     """Link a disposable Hermes root's machine-scoped PM toolchain and uv cache into the store the runner seeded with the
     provisioned PM tools, and return the environment that runs the case offline: the network guard and an offline uv.
@@ -173,10 +241,7 @@ def share_pm_store(root: pathlib.Path) -> dict[str, str]:
 
 def agent_script(home: pathlib.Path, code: str) -> None:
     """Run ``code`` on the Agent's interpreter in ``home``'s isolated environment, with the Agent checkout on its path."""
-    result = subprocess.run(
-        [AGENT_PYTHON, "-c", "import sys; sys.path.insert(0, sys.argv[1]);\n" + code, str(AGENT_DIR)],
-        env=isolated_env(home), capture_output=True, text=True,
-    )
+    result = run_agent(["-c", "import sys; sys.path.insert(0, sys.argv[1]);\n" + code, AGENT_DIR], env=isolated_env(home), capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -190,17 +255,19 @@ def ledger_row(home: pathlib.Path, job_id: str) -> dict:
 class SidecarProcess:
     """Drive one sidecar over stdio from a test."""
 
-    def __init__(self, hermes_home: pathlib.Path, *, env: dict | None = None, python: str | None = None, agent_dir: pathlib.Path | None = None, command: list[str] | None = None):
+    def __init__(self, hermes_home: pathlib.Path, *, env: dict | None = None, python: str | None = None, agent_dir: pathlib.Path | None = None, args: list[str] | None = None, real: str = ""):
         environ = isolated_env(hermes_home, **{
             "TALARIA_SIDECAR_AGENT_DIR": str(agent_dir or AGENT_DIR or ""),
             "PYTHONUNBUFFERED": "1",
             "TALARIA_SIDECAR_LOG_LEVEL": "DEBUG",
             **(env or {}),
         })
-        self.proc = subprocess.Popen(
-            command or [python or AGENT_PYTHON or sys.executable, "-m", "talaria_sidecar"],
-            cwd=str(SIDECAR_ROOT), env=environ, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1,
-        )
+        args = args or ["-m", "talaria_sidecar"]
+        options = {"cwd": str(SIDECAR_ROOT), "env": environ, "stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "bufsize": 1}
+        if python or AGENT_PYTHON is None:  # a chosen interpreter
+            self.proc = subprocess.Popen([python or sys.executable, *args], **options)
+        else:
+            self.proc = start_agent(args, real=real, **options)
         self._next_id = 0
         self._lines: queue.Queue = queue.Queue()
         self.stderr_lines: list[str] = []

@@ -5,12 +5,11 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import textwrap
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, requires_agent
+from conftest import AGENT_DIR, SIDECAR_ROOT, requires_agent, run_agent
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import Registry, chat
 
@@ -84,7 +83,7 @@ SCENARIOS = textwrap.dedent(
 @requires_agent
 def test_withdraw_and_send_now_against_the_pinned_agent():
     env = {**os.environ, "PYTHONPATH": f"{SIDECAR_ROOT}{os.pathsep}{AGENT_DIR}"}
-    run = subprocess.run([AGENT_PYTHON, "-c", SCENARIOS], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", SCENARIOS], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-2000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     # The withdrawn steer leaves the slot; the others keep their order and are still delivered.

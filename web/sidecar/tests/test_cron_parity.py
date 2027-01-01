@@ -5,11 +5,10 @@ from __future__ import annotations
 
 import json
 import pathlib
-import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, agent_script, isolated_env, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, agent_script, isolated_env, requires_agent, run_agent
 
 
 @requires_agent
@@ -103,7 +102,7 @@ if job:
 tick(verbose=False)
 """
     for home in (hermes_home, execution_home):
-        subprocess.run([AGENT_PYTHON, "-c", code, str(AGENT_DIR), created["id"]], env=isolated_env(home, home=tmp_path), check=True, capture_output=True, text=True, timeout=60)
+        run_agent(["-c", code, str(AGENT_DIR), created["id"]], env=isolated_env(home, home=tmp_path), check=True, capture_output=True, text=True, timeout=60)
     outputs = handshaken.result("cron.output", {"profile_home": str(execution_home), "job_id": created["id"]})
     assert outputs["outputs"], outputs
     assert "synthetic-execution-key" in outputs["outputs"][0]["content"]

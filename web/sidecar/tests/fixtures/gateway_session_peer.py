@@ -22,6 +22,7 @@ STARTED = time.monotonic()
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 SIDECAR = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
+sys.path.append(os.environ["TEST_PACKAGES"])
 from peer_phases import POLL_SECONDS, SURFACE_NOTE, Phases, held_request, report_modes, setup_owner_env
 
 # A watch's injected idle reaction poll: the production 10 s interval is pinned by the fast watch tests.

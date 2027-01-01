@@ -4,9 +4,8 @@ with the Agent CLI's mapping, and a routing edit rebuilds the cached agent like 
 from __future__ import annotations
 
 import json
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 
 ROUTING = ("providers_allowed", "providers_ignored", "providers_order", "provider_sort", "provider_require_parameters",
            "provider_data_collection", "openrouter_min_coding_score")
@@ -75,7 +74,7 @@ def test_turns_carry_the_profile_provider_routing_and_rebuild_when_it_changes(tm
     (root / "profiles" / "plain").mkdir(parents=True)
     (root / "profiles" / "plain" / "config.yaml").write_text("openrouter:\n  min_coding_score: 1.5\n")
     env = isolated_env(root)
-    run = subprocess.run([AGENT_PYTHON, "-c", PROBE % (ROUTING,), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE % (ROUTING,), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     assert seen[0] == {

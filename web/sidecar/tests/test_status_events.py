@@ -6,13 +6,12 @@ from __future__ import annotations
 
 import importlib
 import json
-import subprocess
 import sys
 from types import SimpleNamespace
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, fake_module, isolated_env, requires_agent, run_agent
 from test_chat_turn import Ctx, FakeAgent, _params, _patch
 from talaria_sidecar.methods import chat
 from talaria_sidecar.methods.chat import _status_events
@@ -203,8 +202,8 @@ def test_pinned_compaction_progress_opens_the_span(tmp_path, engine_text):
     progress mark."""
     home = tmp_path / "hermes"
     home.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", PINNED_COMPACTION_PROBE, str(AGENT_DIR), engine_text],
-                         env=isolated_env(home), capture_output=True, text=True, timeout=90)
+    run = run_agent(["-c", PINNED_COMPACTION_PROBE, str(AGENT_DIR), engine_text],
+                    env=isolated_env(home), capture_output=True, text=True, timeout=90)
     assert run.returncode == 0, run.stderr[-4000:]
     probe = json.loads(run.stdout.strip().splitlines()[-1])
     assert probe["events"] == ["compressing"]

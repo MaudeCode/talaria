@@ -5,7 +5,7 @@ from pathlib import Path
 import threading
 from types import SimpleNamespace
 
-from conftest import SidecarProcess, assert_matches, fake_module, requires_agent, run_store_script
+from conftest import SidecarProcess, assert_matches, fake_module, requires_agent, run_agent, run_store_script
 from talaria_sidecar import agent_store
 from talaria_sidecar.methods import Registry, chat
 from talaria_sidecar.runtime import agent_mcp_name
@@ -270,10 +270,9 @@ print(json.dumps(out))
 
 
 def _native_cache_windows(hermes_home) -> dict:
-    import subprocess
-    from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, isolated_env
-    done = subprocess.run([AGENT_PYTHON, '-c', _CACHE_WINDOWS], env=isolated_env(hermes_home, PYTHONPATH=f'{SIDECAR_ROOT}:{AGENT_DIR}'),
-                          check=True, timeout=60, capture_output=True, text=True)
+    from conftest import AGENT_DIR, SIDECAR_ROOT, isolated_env
+    done = run_agent(['-c', _CACHE_WINDOWS], env=isolated_env(hermes_home, PYTHONPATH=f'{SIDECAR_ROOT}:{AGENT_DIR}'),
+                     check=True, timeout=60, capture_output=True, text=True)
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 

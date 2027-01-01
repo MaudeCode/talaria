@@ -7,7 +7,7 @@ import pathlib
 import subprocess
 import time
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent, run_agent, start_agent
 
 # The Agent's own ``save_env_value``, paused between its locked read and its atomic replace until ``go`` exists.
 PAUSED_AGENT_WRITE = """
@@ -39,7 +39,7 @@ def wait_for_mark(mark: pathlib.Path, proc: subprocess.Popen) -> None:
 
 def paused_agent_write(home: pathlib.Path) -> tuple[subprocess.Popen, pathlib.Path]:
     ready, go = home / "agent-ready", home / "agent-go"
-    proc = subprocess.Popen([AGENT_PYTHON, "-c", PAUSED_AGENT_WRITE, str(AGENT_DIR), str(ready), str(go)], env=isolated_env(home), stderr=subprocess.PIPE, text=True)
+    proc = start_agent(["-c", PAUSED_AGENT_WRITE, str(AGENT_DIR), str(ready), str(go)], env=isolated_env(home), stderr=subprocess.PIPE, text=True)
     wait_for_mark(ready, proc)
     return proc, go
 
@@ -70,7 +70,7 @@ def test_env_write_waits_for_a_concurrent_agent_write(hermes_home: pathlib.Path)
     (hermes_home / ".env").write_text("EXISTING=1\n")
     agent, go = paused_agent_write(hermes_home)
     contending = hermes_home / "talaria-contending"
-    writer = subprocess.Popen([AGENT_PYTHON, "-c", CONTENDING_WRITE, str(contending)], env=isolated_env(hermes_home,
+    writer = start_agent(["-c", CONTENDING_WRITE, str(contending)], env=isolated_env(hermes_home,
         PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR)), stderr=subprocess.PIPE, text=True)
     try:
         # The Agent holds the lock mid-write: once the write has asked for it, it cannot finish before the Agent's.
@@ -161,7 +161,7 @@ assert budgets and all(timeout>.02 for timeout in budgets), budgets
 assert (home/'.env').read_text()=='EXISTING=1\\n'
 '''
     try:
-        result = subprocess.run([AGENT_PYTHON, '-c', script], env=isolated_env(hermes_home,
+        result = run_agent(['-c', script], env=isolated_env(hermes_home,
             PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR)), capture_output=True, text=True, timeout=30)
         assert result.returncode == 0, result.stdout + result.stderr
     finally:
@@ -190,7 +190,7 @@ assert seen and seen == [None] * len(seen), seen
 assert "ROOT_WRITTEN_KEY" not in os.environ
 assert "ROOT_WRITTEN_KEY=root-value" in (Path(os.environ["HERMES_HOME"]) / ".env").read_text().splitlines()
 """
-    result = subprocess.run([AGENT_PYTHON, "-c", script, str(AGENT_DIR)], env=isolated_env(hermes_home), capture_output=True, text=True)
+    result = run_agent(["-c", script, str(AGENT_DIR)], env=isolated_env(hermes_home), capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -207,7 +207,7 @@ print(json.dumps(dict(parse_dotenv_file(Path(sys.argv[2])))))
 def parsed_env(home: pathlib.Path) -> dict:
     import json
 
-    result = subprocess.run([AGENT_PYTHON, "-c", PARSED_ENV, str(AGENT_DIR), str(home / ".env")], env=isolated_env(home), capture_output=True, text=True)
+    result = run_agent(["-c", PARSED_ENV, str(AGENT_DIR), str(home / ".env")], env=isolated_env(home), capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout)
 

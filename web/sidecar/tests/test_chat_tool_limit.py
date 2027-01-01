@@ -5,9 +5,8 @@ the server can drop the row."""
 from __future__ import annotations
 
 import json
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 
 # Runs on the Agent interpreter: the Agent's own summary-request constant, a stand-in AIAgent returning its exit shape.
 PROBE = """
@@ -55,6 +54,6 @@ def test_an_exhausted_tool_budget_reports_the_limit_and_the_agents_summary_reque
     root = tmp_path / ".hermes"
     root.mkdir()
     env = isolated_env(root)
-    run = subprocess.run([AGENT_PYTHON, "-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     assert json.loads(run.stdout.strip().splitlines()[-1]) == {"status": "completed", "tool_limit_reached": True, "request_matches": True}

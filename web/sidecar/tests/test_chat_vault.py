@@ -2,11 +2,10 @@
 installed Agent's real ``browser_vault_*`` tools, a fake locked backend and no browser."""
 
 import json
-import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 
 
 PROBE = r'''
@@ -118,8 +117,8 @@ DECLINED = {"unlock": "unlock_cancelled", "save_login": "save_declined", "code":
 def probe(tmp_path, tool, outcome):
     home = tmp_path / "hermes"
     home.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", PROBE, str(AGENT_DIR), tool, outcome],
-                         env=isolated_env(home), capture_output=True, text=True, timeout=60)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR), tool, outcome],
+                    env=isolated_env(home), capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stderr[-4000:]
     return json.loads(run.stdout.strip().splitlines()[-1])
 
@@ -239,7 +238,7 @@ def test_releasing_an_idle_chat_locks_only_its_unlocks(tmp_path):
     chat's unlock stays."""
     home = tmp_path / "hermes"
     home.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", RELEASE_PROBE, str(AGENT_DIR)], env=isolated_env(home), capture_output=True, text=True, timeout=60)
+    run = run_agent(["-c", RELEASE_PROBE, str(AGENT_DIR)], env=isolated_env(home), capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stderr[-4000:]
     observed = json.loads(run.stdout.strip().splitlines()[-1])
     assert [result.get("already_unlocked", False) for result in observed["results"]] == [False, False, False, True], observed

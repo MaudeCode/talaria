@@ -13,6 +13,7 @@ import time
 
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
+sys.path.append(os.environ["TEST_PACKAGES"])
 from local_recovery_probe import Model, child_env, daemon
 from authority_controls_peer import ModelPeer as ApprovalModel
 from conftest import SidecarProcess, answer_completion, owner_plugins

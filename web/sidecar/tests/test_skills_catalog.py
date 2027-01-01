@@ -2,13 +2,12 @@
 
 import contextlib
 import json
-import subprocess
 import sys
 import types
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, fake_module, isolated_env, requires_agent, load_schema, validate
+from conftest import AGENT_DIR, fake_module, isolated_env, load_schema, requires_agent, run_agent, validate
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import skills
 
@@ -128,8 +127,8 @@ with scoped_home(home):
         reset_session_cwd(token)
 print("catalog-ok")
 '''
-    result = subprocess.run(
-        [AGENT_PYTHON, "-c", code], cwd=AGENT_DIR,
+    result = run_agent(
+        ["-c", code], cwd=AGENT_DIR,
         env=isolated_env(hermes_home), text=True, capture_output=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr

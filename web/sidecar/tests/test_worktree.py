@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, isolated_env, requires_agent, run_agent
 
 pytestmark = requires_agent
 
@@ -100,8 +100,8 @@ def test_a_retained_worktree_survives_the_agents_sweep_after_a_restart(handshake
     kept, control = _abandoned(handshaken, hermes_home, repo), _abandoned(handshaken, hermes_home, repo)
 
     handshaken.call("worktree.retain", {"paths": [str(kept)]})
-    swept = subprocess.run([AGENT_PYTHON, "-c", _SWEEP, str(repo)], env=isolated_env(hermes_home, PYTHONPATH=str(AGENT_DIR)),
-                           capture_output=True, text=True, timeout=120, check=True)
+    swept = run_agent(["-c", _SWEEP, str(repo)], env=isolated_env(hermes_home, PYTHONPATH=str(AGENT_DIR)),
+                      capture_output=True, text=True, timeout=120, check=True)
     plan = json.loads(swept.stdout.strip().splitlines()[-1])
 
     assert (kept / "draft.txt").exists(), f"retained worktree was swept: {plan}"

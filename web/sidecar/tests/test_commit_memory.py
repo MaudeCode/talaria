@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 
 pytestmark = requires_agent
 
@@ -19,7 +18,7 @@ def test_commit_memory_hands_the_transcript_to_providers_in_the_session_profile(
     (alpha / ".env").write_text("ALPHA_ONLY=alpha\n")
     env = isolated_env(root)
     probe = Path(__file__).with_name("commit_memory_probe.py")
-    run = subprocess.run([AGENT_PYTHON, str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent([str(probe), str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     assert json.loads(run.stdout.strip().splitlines()[-1]) == {
         "result": {"committed": True},

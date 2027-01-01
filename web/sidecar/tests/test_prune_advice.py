@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import os
 import pathlib
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, isolated_env, load_schema, requires_agent, validate
+from conftest import AGENT_DIR, SIDECAR_ROOT, SidecarProcess, isolated_env, load_schema, requires_agent, run_agent, validate
 
 # Every filesystem reports 1 GiB free of 100 GiB, under the Agent's 2 GiB low-disk floor.
 LOW_DISK = """
@@ -18,7 +17,7 @@ COMMANDS = "/autoprune on to enable, /autoprune off to keep everything (never as
 
 def _seed(home: pathlib.Path) -> None:
     code = "import sys, pathlib; from hermes_state import SessionDB; db = SessionDB(db_path=pathlib.Path(sys.argv[1]) / 'state.db'); db.create_session('cli-1', source='cli'); db.close()"
-    subprocess.run([AGENT_PYTHON, "-c", code, str(home)], env=isolated_env(home, PYTHONPATH=str(AGENT_DIR)), check=True, timeout=60)
+    run_agent(["-c", code, str(home)], env=isolated_env(home, PYTHONPATH=str(AGENT_DIR)), check=True, timeout=60)
 
 
 def _advice(proc: SidecarProcess, home: pathlib.Path):

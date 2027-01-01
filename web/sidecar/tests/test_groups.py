@@ -2,22 +2,18 @@
 import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
-import subprocess
 from types import SimpleNamespace
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, fake_module, isolated_env, requires_agent
+from conftest import fake_module, peer_env, requires_agent, run_agent
 
 
 @requires_agent
 @pytest.mark.parametrize("scenario", ["round-trip", "approval", "stop", "partial", "lead"])
 def test_native_group_round_trip(tmp_path, scenario):
-    env = isolated_env(tmp_path / "hermes", TALARIA_WEB_AGENT_DIR=str(AGENT_DIR),
-                       TALARIA_WEB_PYTHON=str(AGENT_PYTHON),
-                       PYTHONPATH=f"{SIDECAR_ROOT}:{Path(pytest.__file__).parent.parent}")
-    result = subprocess.run([AGENT_PYTHON, str(Path(__file__).parent / "fixtures/group_peer.py"), scenario],
-                            env=env, capture_output=True, text=True, timeout=150, check=False)
+    result = run_agent([str(Path(__file__).parent / "fixtures/group_peer.py"), scenario],
+                       env=peer_env(tmp_path), capture_output=True, text=True, timeout=150, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

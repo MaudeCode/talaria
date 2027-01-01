@@ -2,13 +2,12 @@
 Hermes Inbox is offered and admitted only as the installed Agent's ``cron.inbox`` allows."""
 from types import SimpleNamespace
 import contextlib
-import subprocess
 
 import pytest
 
 from talaria_sidecar.errors import InvalidParams
 from talaria_sidecar.methods import cron
-from conftest import AGENT_DIR, AGENT_PYTHON, STORE_PRELUDE, isolated_env, requires_agent
+from conftest import AGENT_DIR, STORE_PRELUDE, isolated_env, requires_agent, run_agent
 
 
 @requires_agent
@@ -32,7 +31,7 @@ assert len(posts) == 1, posts
 assert posts[0]['actor']['id'] == 'cron:nightly', posts
 assert posts[0]['payload']['text'] == 'Synthetic scheduled result', posts
 """
-    result = subprocess.run([AGENT_PYTHON, '-c', code, str(AGENT_DIR)], env=isolated_env(hermes_home), capture_output=True, text=True, timeout=30)
+    result = run_agent(['-c', code, str(AGENT_DIR)], env=isolated_env(hermes_home), capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

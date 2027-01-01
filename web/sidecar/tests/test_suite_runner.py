@@ -598,10 +598,15 @@ def test_shell_reaps_state_after_runner_is_killed(project):
             os.kill(int(pidfile.read_text()), signal.SIGKILL)
 
 
+def use_real_conftest(project):
+    for name in ('conftest.py', 'agent_fork.py'):
+        shutil.copy(SCRIPTS.parent / 'tests' / name, project / 'tests' / name)
+
+
 def test_cleanup_fixture_runs_after_subprocess_mocks_are_restored(project):
     review_process_cases(project, 'Proves the real process scan runs after subprocess mocks unwind and cache state stays test-local.',
                          'tests/test_mocks.py::test_mock', 'tests/test_mocks.py::test_next_cache')
-    shutil.copy(SCRIPTS.parent / 'tests/conftest.py', project / 'tests/conftest.py')
+    use_real_conftest(project)
     (project / 'tests/test_mocks.py').write_text(textwrap.dedent(f"""
         import subprocess, sys, types
         chat = types.ModuleType('talaria_sidecar.methods.chat')
@@ -629,7 +634,7 @@ def test_cleanup_fixture_leaves_sibling_child_alive_and_detects_own_leak(project
         'tests/test_a.py::test_own_child', 'tests/test_a.py::test_leak',
         'tests/test_b.py::test_sibling', 'tests/test_b.py::test_after_sibling_cleanup')
     # Exercise the real basetemp-scanning fixture, without another harness.
-    shutil.copy(SCRIPTS.parent / 'tests/conftest.py', project / 'tests/conftest.py')
+    use_real_conftest(project)
     ready, finished, pidfile = (project / name for name in ('ready', 'finished', 'child.pid'))
     (project / 'tests/test_a.py').write_text(textwrap.dedent(f"""
         import os, subprocess, sys, pathlib, time

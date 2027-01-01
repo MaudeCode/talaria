@@ -6,10 +6,9 @@ Pinned Agent, in its own interpreter."""
 from __future__ import annotations
 
 import json
-import subprocess
 import textwrap
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, isolated_env, requires_agent
+from conftest import AGENT_DIR, SIDECAR_ROOT, isolated_env, requires_agent, run_agent
 
 pytestmark = requires_agent
 
@@ -54,8 +53,8 @@ _SCRIPT = textwrap.dedent("""
 
 
 def test_sync_usage_reuses_one_handle_until_the_file_is_replaced(hermes_home) -> None:
-    out = subprocess.run([AGENT_PYTHON, "-c", _SCRIPT], env=isolated_env(hermes_home, PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}"),
-                         capture_output=True, text=True, timeout=120)
+    out = run_agent(["-c", _SCRIPT], env=isolated_env(hermes_home, PYTHONPATH=f"{SIDECAR_ROOT}:{AGENT_DIR}"),
+                    capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr[-2000:]
     result = json.loads(out.stdout.strip().splitlines()[-1])
     assert result["ok"] == [True] * 5

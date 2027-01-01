@@ -9,7 +9,6 @@ import io
 import json
 import math
 import pathlib
-import subprocess
 import sys
 import threading
 import time
@@ -17,7 +16,7 @@ import types
 import urllib.error
 
 import pytest
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, isolated_env, requires_agent
+from conftest import AGENT_DIR, SidecarProcess, fake_module, isolated_env, requires_agent, run_agent
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from talaria_sidecar.methods import usage
 
@@ -240,7 +239,7 @@ def test_a_pool_account_usage_read_never_refreshes_its_credential(tmp_path):
     the credential, and the Anthropic read goes through the Agent's fetcher with the account's own key."""
     root = tmp_path / ".hermes"
     root.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", READ_ONLY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", READ_ONLY_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     seen = json.loads(run.stdout.strip().splitlines()[-1])
     assert seen["refreshes"] == [], seen
@@ -385,7 +384,7 @@ for profile in ['work', 'home', 'missing', 'work']:
     seen.append([balance['status'], [r['credential_id'] for r in rows if r['matches_api_key']], absent['status']])
 print(json.dumps({'seen': seen, 'requests': requests, 'revisions': revisions}))
 '''
-    run = subprocess.run([AGENT_PYTHON, '-c', code, str(AGENT_DIR)], env=isolated_env(root, OPENROUTER_API_KEY='sk-root-must-not-leak'), capture_output=True, text=True, timeout=120)
+    run = run_agent(['-c', code, str(AGENT_DIR)], env=isolated_env(root, OPENROUTER_API_KEY='sk-root-must-not-leak'), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     result = json.loads(run.stdout.strip().splitlines()[-1])
     assert result['seen'] == [['ok', ['work'], 'no_key'], ['ok', ['home'], 'no_key'], ['no_key', [], 'no_key'], ['ok', ['work'], 'no_key']], (result, run.stderr[-6000:])

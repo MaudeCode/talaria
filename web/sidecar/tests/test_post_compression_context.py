@@ -5,11 +5,10 @@ request-size estimate, and leaves the display ``messages`` untouched."""
 from __future__ import annotations
 
 import json
-import subprocess
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, isolated_env, requires_agent
+from conftest import AGENT_DIR, isolated_env, requires_agent, run_agent
 
 # Runs on the Agent interpreter: a stand-in AIAgent holding the Agent's real ContextCompressor.
 PROBE = """
@@ -132,7 +131,7 @@ def test_an_auto_compressed_turn_returns_pruned_context_and_its_estimate(tmp_pat
     root = tmp_path / ".hermes"
     root.mkdir()
     env = isolated_env(root)
-    run = subprocess.run([AGENT_PYTHON, "-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", PROBE, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     raw_len = len("line of tool output\n" * 20000)
@@ -212,7 +211,7 @@ def outcome(tmp_path_factory) -> dict:
     """One capped-result probe on the Agent interpreter, read by both cap contracts below."""
     root = tmp_path_factory.mktemp("outcome") / ".hermes"
     root.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", OUTCOME_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", OUTCOME_PROBE, str(AGENT_DIR)], env=isolated_env(root), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     return json.loads(run.stdout.strip().splitlines()[-1])
 
@@ -323,7 +322,7 @@ print(json.dumps(out))
 def test_post_compression_context_keeps_skill_reload_pointers(tmp_path, mode) -> None:
     root = tmp_path / ".hermes"
     root.mkdir()
-    run = subprocess.run([AGENT_PYTHON, "-c", SKILL_PROBE, str(AGENT_DIR), mode], env=isolated_env(root), capture_output=True, text=True, timeout=120)
+    run = run_agent(["-c", SKILL_PROBE, str(AGENT_DIR), mode], env=isolated_env(root), capture_output=True, text=True, timeout=120)
     assert run.returncode == 0, run.stderr[-4000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     for label, names in {"raw": ["probe-skill"], "small": ["small-skill"], "stub": ["probe-skill"], "demoted": ["probe-skill"], "parallel": ["small-skill", "other-skill"]}.items():

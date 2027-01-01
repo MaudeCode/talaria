@@ -6,7 +6,7 @@ import subprocess
 import time
 from datetime import datetime, timezone
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SIDECAR_ROOT, SidecarProcess, isolated_env, requires_agent, run_agent
 
 
 @requires_agent
@@ -33,7 +33,7 @@ def _run_on_agent(tmp_path, script):
     home = tmp_path / 'home'
     home.mkdir()
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
-    result = subprocess.run([AGENT_PYTHON, '-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
 
 
@@ -223,8 +223,8 @@ finally:
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(agent),
                        TEST_ROOT=str(tmp_path), RETAINED='1' if retained else '0', HERMES_DISABLE_LAZY_INSTALLS='1',
                        SERVED_HOME=str(served), PROFILE=profile, SIBLING='1' if sibling else '0')
-    result = subprocess.run([AGENT_PYTHON, '-c', script], cwd=agent, env=env,
-                            capture_output=True, text=True, timeout=90)
+    result = run_agent(['-c', script], real='another Agent directory, whose processes are known by command line', cwd=agent, env=env,
+                       capture_output=True, text=True, timeout=90)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-5000:]
     if retained and not sibling:
         until = int(time.time()) + 3600

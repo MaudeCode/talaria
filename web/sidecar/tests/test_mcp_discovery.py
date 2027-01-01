@@ -6,9 +6,8 @@ from __future__ import annotations
 
 import json
 import pathlib
-import subprocess
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, isolated_env, requires_agent, run_agent
 
 STUB_SERVER = """
 import os, sys
@@ -137,7 +136,7 @@ def _configure_stub(home: pathlib.Path, name: str, script: pathlib.Path, *args: 
 
 def _probe(tmp_path: pathlib.Path, root: pathlib.Path, script: str):
     env = isolated_env(root)
-    run = subprocess.run([AGENT_PYTHON, "-c", script, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=180)
+    run = run_agent(["-c", script, str(AGENT_DIR)], env=env, capture_output=True, text=True, timeout=180)
     assert run.returncode == 0, run.stderr[-4000:]
     return json.loads(run.stdout.strip().splitlines()[-1])
 
