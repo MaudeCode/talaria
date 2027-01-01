@@ -1,4 +1,5 @@
 // Shared by the package tests and the App-hosted TalariaTests, which compiles this file too (TAL-399).
+import os
 import XCTest
 @testable import TalariaKit
 
@@ -850,11 +851,15 @@ final class ManualTestClock: Clock, @unchecked Sendable {
         }
     }
 
-    /// Moves time forward by `duration`, letting each woken task run before the next deadline.
+    /// Moves time forward by `duration`. Time passes a deadline only once the task it woke sleeps again, has finished,
+    /// or waits for something outside Swift concurrency, such as a reply the test still holds (TAL-2348). The one limit
+    /// is a task that waits on main-actor tasks nested more than `ConcurrencyJobs.quietMainTurns` deep.
     @MainActor
     func advance(by duration: Duration) async {
         let target = now.advanced(by: duration)
-        for _ in 0..<10 { await Task.yield() }
+        ConcurrencyJobs.startTracking()
+        defer { ConcurrencyJobs.stopTracking() }
+        await ConcurrencyJobs.settle()
         while true {
             let woken: Sleeper? = lock.withLock {
                 guard let (id, sleeper) = sleepers.filter({ $0.value.deadline <= target })
@@ -865,9 +870,90 @@ final class ManualTestClock: Clock, @unchecked Sendable {
             }
             guard let woken else { break }
             woken.continuation.resume()
-            for _ in 0..<10 { await Task.yield() }
+            await ConcurrencyJobs.settle()
         }
         lock.withLock { current = target }
+    }
+}
+
+/// Tells `ManualTestClock` when Swift concurrency has nothing left to run, however slow the host is. While tracking, the
+/// runtime's `swift_task_enqueueGlobal_hook` hands over every job bound for the concurrent pool; each runs on a Dispatch
+/// queue instead, still off the main thread, and is counted until it suspends or ends. Main-actor jobs have no such hook
+/// but run in the main queue's order, whatever the load, so a block queued behind them tells when they have run.
+private enum ConcurrencyJobs {
+    private typealias Original = @convention(thin) (UnownedJob) -> Void
+    private typealias Hook = @convention(thin) (UnownedJob, Original) -> Void
+
+    private struct State {
+        var trackers = 0
+        var unfinished = 0
+        var started = 0
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private static let state = OSAllocatedUnfairLock(initialState: State())
+    /// ponytail: how deep main-actor tasks may nest, each starting the next, before the innermost leaves the main actor
+    /// or ends; either one queues a tracked job. Raise it if a test ever nests them deeper.
+    private static let quietMainTurns = 10
+    private nonisolated(unsafe) static let hook: UnsafeMutablePointer<Hook?> = {
+        guard let symbol = dlsym(dlopen(nil, RTLD_LAZY), "swift_task_enqueueGlobal_hook") else {
+            fatalError("This Swift runtime has no swift_task_enqueueGlobal_hook, which ManualTestClock needs")
+        }
+        return symbol.assumingMemoryBound(to: Hook?.self)
+    }()
+
+    static func startTracking() {
+        state.withLock {
+            $0.trackers += 1
+            hook.pointee = { job, _ in ConcurrencyJobs.run(job) }
+        }
+    }
+
+    static func stopTracking() {
+        state.withLock {
+            $0.trackers -= 1
+            if $0.trackers == 0 { hook.pointee = nil }
+        }
+    }
+
+    /// Returns once no tracked job is left and the main-actor jobs they queued have run without starting another.
+    static func settle() async {
+        await withCheckedContinuation { wait($0) }
+    }
+
+    private static func run(_ job: UnownedJob) {
+        state.withLock {
+            $0.unfinished += 1
+            $0.started += 1
+        }
+        DispatchQueue.global().async {
+            job.runSynchronously(on: globalConcurrentExecutor.asUnownedTaskExecutor())
+            let waiters = state.withLock { state in
+                state.unfinished -= 1
+                guard state.unfinished == 0 else { return [CheckedContinuation<Void, Never>]() }
+                defer { state.waiters = [] }
+                return state.waiters
+            }
+            waiters.forEach(wait)
+        }
+    }
+
+    /// Resumes `waiter` after `quietMainTurns` main-queue turns that began with no tracked job left and saw none start.
+    /// It loops here, not in `settle`, because resuming a task is a tracked job itself.
+    private static func wait(_ waiter: CheckedContinuation<Void, Never>) {
+        let started: Int? = state.withLock {
+            if $0.unfinished == 0 { return $0.started }
+            $0.waiters.append(waiter)
+            return nil
+        }
+        if let started { takeMainTurn(quietMainTurns, since: started, for: waiter) }
+    }
+
+    private static func takeMainTurn(_ left: Int, since started: Int, for waiter: CheckedContinuation<Void, Never>) {
+        DispatchQueue.main.async {
+            guard state.withLock({ $0.started }) == started else { return wait(waiter) }
+            if left == 1 { waiter.resume() } else { takeMainTurn(left - 1, since: started, for: waiter) }
+        }
     }
 }
 
