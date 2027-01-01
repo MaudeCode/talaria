@@ -1589,20 +1589,21 @@ class BrowserPlanTests(unittest.TestCase):
                 if reason:
                     self.assertIn(reason, log)
 
-    def test_browser_spec_batches_splits_changed_specs_in_sorted_order(self):
-        ten = sorted(f"e2e/spec-{index}.spec.ts" for index in range(MAX_SPECS))
-        twenty_one = sorted(f"e2e/spec-{index}.spec.ts" for index in range(2 * MAX_SPECS + 1))
-        eleven = sorted(f"e2e/spec-{index}.spec.ts" for index in range(MAX_SPECS + 1))
+    def test_browser_spec_batches_deal_the_changed_specs_to_a_few_jobs(self):
+        def specs(count):
+            return sorted(f"e2e/spec-{index:03}.spec.ts" for index in range(count))
+
+        def edits(count):
+            return {path: "// new\n" for path in specs(count)}
+
         cases = [
             ("no changed specs produces no batches", {"src/i18n/runtime.test.ts": "// edited\n"}, []),
-            (f"{MAX_SPECS} specs produce one batch", {path: "// new\n" for path in ten}, [("1/1", 1, ten)]),
-            (f"{2 * MAX_SPECS + 1} specs split into batches of {MAX_SPECS}, {MAX_SPECS} and 1",
-             {path: "// new\n" for path in twenty_one},
-             [("1/3", 1, twenty_one[:MAX_SPECS]), ("2/3", 2, twenty_one[MAX_SPECS:2 * MAX_SPECS]),
-              ("3/3", 3, twenty_one[2 * MAX_SPECS:])]),
-            (f"more than {MAX_SPECS} specs beside application code still keep every batch",
-             {"src/main.tsx": "// edited\n", **{path: "// new\n" for path in eleven}},
-             [("1/2", 1, eleven[:MAX_SPECS]), ("2/2", 2, eleven[MAX_SPECS:])]),
+            ("10 specs produce one batch", edits(10), [("1/1", 1, specs(10))]),
+            ("more than 10 specs beside application code still keep every batch", {"src/main.tsx": "// edited\n", **edits(11)},
+             [("1/2", 1, specs(11)[::2]), ("2/2", 2, specs(11)[1::2])]),
+            # Four jobs take up to 96 specs; past that each job keeps to the 24 its timeout holds (TAL-3627).
+            ("41 specs stay in four batches", edits(41), [(f"{n}/4", n, specs(41)[n - 1::4]) for n in range(1, 5)]),
+            ("97 specs need a fifth batch", edits(97), [(f"{n}/5", n, specs(97)[n - 1::5]) for n in range(1, 6)]),
         ]
         for name, edits, expected_batches in cases:
             with self.subTest(name):
@@ -1616,7 +1617,7 @@ class BrowserPlanTests(unittest.TestCase):
                 entries = json.loads(outputs["web_browser_spec_batches"])
                 self.assertEqual([(entry["batch"], entry["index"], json.loads(entry["specs"])) for entry in entries],
                                  expected_batches)
-                self.assertEqual(json.loads(outputs["web_browser_specs"]), [s for _, _, batch in expected_batches for s in batch])
+                self.assertEqual(json.loads(outputs["web_browser_specs"]), sorted(s for _, _, batch in expected_batches for s in batch))
 
     def test_renamed_and_deleted_specs_run_only_what_the_tested_revision_has(self):
         self.git("mv", FRONTEND + "e2e/approval-card.spec.ts", FRONTEND + "e2e/approval-panel.spec.ts")

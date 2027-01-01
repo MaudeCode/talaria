@@ -25,7 +25,7 @@ on:
         type: boolean
         default: false
       # A pull request's Playwright plan (TAL-2391, TAL-3053, scripts/web_browser_plan.py): browser_specs is the flat
-      # list of changed specs and browser_spec_batches the matrix entries that run them, at most MAX_SPECS each. Every
+      # list of changed specs and browser_spec_batches the matrix entries that run them. Every
       # shard runs only on a full run.
       browser:
         type: string
@@ -198,7 +198,7 @@ jobs:
             web/sidecar
             web/packages/server/src
 
-      # The shard count is check-release-agent.py's SHARDS (TAL-1776).
+      # check-release-agent.py owns both shard counts (TAL-1776, TAL-3627).
       - name: Validate the support record and list its releases
         id: list
         working-directory: .
@@ -206,9 +206,13 @@ jobs:
           FULL: ${{ inputs.full }}
         run: |
           tags=$(python3 scripts/check-agent-compatibility.py --list)
-          # Outside a full run, only the active pin of the validated record (TAL-2828).
-          if [[ "$FULL" != true ]]; then tags=$(jq -c '[.["x-talaria"].releaseTag]' web/sidecar/agent_dependency.json); fi
-          shards=$(python3 scripts/check-release-agent.py --list-shards)
+          if [[ "$FULL" == true ]]; then
+            shards=$(python3 scripts/check-release-agent.py --list-shards --full)
+          else
+            # Only the active pin of the validated record (TAL-2828), in more shards.
+            tags=$(jq -c '[.["x-talaria"].releaseTag]' web/sidecar/agent_dependency.json)
+            shards=$(python3 scripts/check-release-agent.py --list-shards)
+          fi
           {
             echo "tags=$tags"
             echo "shards=$shards"
@@ -328,7 +332,8 @@ jobs:
         working-directory: .
         env:
           RELEASES: ${{ needs.agent-releases.outputs.tags }}
-        run: python3 scripts/check-release-agent.py --verify-pr-shards --receipts "$RUNNER_TEMP/agent-shards" --releases "$RELEASES"
+          SHARDS: ${{ needs.agent-releases.outputs.shards }}
+        run: python3 scripts/check-release-agent.py --verify-pr-shards --receipts "$RUNNER_TEMP/agent-shards" --releases "$RELEASES" --shards "$SHARDS"
 
   agent-image:
     if: inputs.agent_image_base != ''
@@ -465,14 +470,14 @@ jobs:
           shard: ${{ matrix.shard }}/8
           name: ${{ matrix.shard }}
 
-  # A pull request runs the spec files it changed on both projects in batches of at most MAX_SPECS (TAL-2391, TAL-3053),
+  # A pull request runs the spec files it changed on both projects in a few batches (TAL-2391, TAL-3053),
   # also when other browser inputs make its plan full: only a full run runs the shards (TAL-2828), which already cover them.
   frontend-e2e-specs:
     needs: web-build
     if: inputs.e2e && !inputs.full && inputs.browser_specs != '[]'
     name: frontend / changed e2e specs (${{ matrix.batch }})
     runs-on: ubuntu-latest
-    # At most ten spec files per batch after the same setup as a shard, which runs about 24.
+    # At most 24 spec files per batch after the same setup as a shard, which runs about as many.
     timeout-minutes: 15
     strategy:
       fail-fast: ${{ github.event_name == 'pull_request' }}

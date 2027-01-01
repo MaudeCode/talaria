@@ -127,8 +127,8 @@ CI's Web contract probe, on Linux, holds Web's responses to the committed
 `contracts/fixtures/live-responses.json`, which the App package tests decode, so
 a Web change that alters no response starts no macOS job
 (see [contract validation](../CONTRACT_TESTS.md)); on a full run the Web end-to-end suite runs
-in six Playwright shards, and the Docker smoke in one job per Compose variant
-(six), beside a job that cross-builds the image's Node stage for arm64, as the
+in six Playwright shards, and the Docker smoke in two jobs of Compose variants
+and one of Agent upgrades, beside a job that cross-builds the image's Node stage for arm64, as the
 release's two-platform build does. Release-plan preparation,
 Relay/Web builds, publication receipt jobs, manifest assembly, TestFlight
 inspection and cutover recovery run on Linux too.

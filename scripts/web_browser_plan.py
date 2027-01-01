@@ -13,9 +13,8 @@ Any other path that selects web_e2e (application code, e2e helpers, fixtures, gl
 config, lockfiles, contracts, server code, the browser workflow and its scripts), a computed import() or require() in
 e2e/ or the Playwright config, an unreadable source file, a path with a control character, or more than `MAX_SPECS`
 changed specs makes the plan `full`. Every shard runs only on a full run (TAL-2828), so every plan keeps all changed
-specs present in the tested tree, uncapped, and `batches()` splits them into the pull-request changed-specs jobs'
-matrix entries, at most `MAX_SPECS` specs each (TAL-3053). Main pushes and manual runs never ask for a plan; manual full
-runs run every shard.
+specs present in the tested tree, uncapped, and `batches()` deals them to the pull-request changed-specs jobs
+(TAL-3053). Main pushes and manual runs never ask for a plan; manual full runs run every shard.
 
 scripts/check-web-browser runs each batch with `--spec=PATH` arguments. It turns them into anchored, escaped Playwright
 file filters with `filters` and, after the run, requires `receipts`: test cases from every selected file in the batch on
@@ -23,6 +22,7 @@ every project and from no other file.
 """
 
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -36,9 +36,12 @@ PROJECTS = ("desktop", "mobile")
 SPEC = re.compile(r"e2e/.+\.(?:spec|test)\.[cm]?[jt]sx?")
 # vitest.config.ts `include`.
 UNIT = re.compile(r"(?:src/.+\.test\.tsx?|scripts/i18n-gate\.test\.ts|scripts/check-ui-rules\.test\.ts)")
-# Batch size for pull-request changed-spec jobs (TAL-3053). A full shard runs about 24 spec files inside the 15-minute
-# cap, so batches of at most ten keep each changed-specs job well under that limit.
+# A pull request's changed-spec jobs (TAL-3053) run up to ten spec files each. More than 40 files still start only
+# MAX_BATCHES jobs, to leave job slots free (TAL-3627), until a job would pass FULL_BATCH: a full shard runs about that
+# many inside the 15-minute cap.
 MAX_SPECS = 10
+MAX_BATCHES = 4
+FULL_BATCH = 24
 SOURCES = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
 IMPORT = re.compile(r"""(?:\bfrom|\bimport|\brequire\s*\(|\bimport\s*\()\s*(['"])([^'"\n]+)\1""")
 # import() or require() of a computed name: the scan cannot tell which file it loads.
@@ -53,15 +56,14 @@ def full(reason, specs=()):
     return {"mode": "full", "specs": list(specs), "reasons": [reason]}
 
 
-def batches(specs, size=MAX_SPECS):
-    """Split `specs` in sorted order into consecutive batches of at most `size`, as web-verify.yml's frontend-e2e-specs
-    matrix entries: the 1-based `index`, its `batch` label N/M, and the specs as the JSON text web-browser takes."""
-    if size < 1:
-        raise ValueError("batch size must be positive")
+def batches(specs):
+    """Deal `specs`, sorted, in turn to batches, so a slow feature's neighbouring files spread over the jobs. Returns
+    web-verify.yml's frontend-e2e-specs matrix entries: the 1-based `index`, its `batch` label N/M, and the specs as the
+    JSON text web-browser takes."""
     ordered = sorted(specs)
-    split = [ordered[index:index + size] for index in range(0, len(ordered), size)]
-    return [{"batch": f"{index}/{len(split)}", "index": index, "specs": json.dumps(batch, separators=(",", ":"))}
-            for index, batch in enumerate(split, 1)]
+    count = max(min(math.ceil(len(ordered) / MAX_SPECS), MAX_BATCHES), math.ceil(len(ordered) / FULL_BATCH))
+    return [{"batch": f"{index}/{count}", "index": index, "specs": json.dumps(ordered[index - 1::count], separators=(",", ":"))}
+            for index in range(1, count + 1)]
 
 
 def targets(importer, specifier):
@@ -136,7 +138,7 @@ def plan(paths, tree, path_suites):
             reasons.append(f"{path}: a deleted spec.")
     if len(specs) > MAX_SPECS:
         return full(
-            f"{len(specs)} changed specs: run in batches of at most {MAX_SPECS} on a pull request, or every shard on a full run.",
+            f"{len(specs)} changed specs: run in {len(batches(specs))} batches on a pull request, or every shard on a full run.",
             specs,
         )
     return {"mode": "specs" if specs else "none", "specs": specs, "reasons": reasons}
