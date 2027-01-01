@@ -101,6 +101,14 @@ function forget(key: string): void {
   sources.delete(key)
 }
 
+/** After unmount, discard page memory but leave persisted drafts available to reload tests. */
+export function resetFeedbackForTests(): void {
+  for (const key of jobs.keys()) forget(key)
+  sources.clear()
+  inFlight.clear()
+  state = null
+}
+
 const megabytes = (bytes: number) => new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 1 }).format(bytes / 1_000_000)
 const seconds = (n: number) => n % 60 ? formatDurationUnits(currentLocale(), [n, 'second']) : formatDurationUnits(currentLocale(), [n / 60, 'minute'])
 function refusalText(name: string, video: boolean, result: Exclude<Compressed, { ok: true }>, limits: FeedbackLimits): string {

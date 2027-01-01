@@ -210,6 +210,13 @@ The chat route graphs also exclude xterm's runtime and stylesheet. Terminal brow
 tests hold those assets to exercise the closeable loading chrome, then verify
 terminal input, resize requests, and closing on desktop and mobile.
 
+Frontend Vitest runs in jsdom. Each worker in the `shared` project reuses its module cache across files.
+At startup, `packages/frontend/vitest.config.ts` assigns files using `vi.mock`, `vi.doMock` or `vi.resetModules`
+to `isolated` automatically. Restart watch mode after adding a file or changing its mock usage.
+Reset page state in `src/test/setup.ts` after unmount. When a file needs a fresh page, list it with a reason
+in the config. Check file order with `npm test -- --project shared --sequence.shuffle.files --sequence.seed=3633`
+from `packages/frontend`.
+
 `packages/frontend/src/**/*.test.ts(x)` run in jsdom against the in-memory contract server; `e2e/*.spec.ts`
 run Playwright against the built assets and the Node server started by `e2e/server.ts`
 (`HERMES_E2E_PORT`, `TALARIA_WEB_AGENT_DIR`, `TALARIA_WEB_SIDECAR_COMMAND` are honoured; without an Agent dir or
