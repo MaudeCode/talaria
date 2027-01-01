@@ -13,11 +13,10 @@ let bundleBuilt = false
 
 /**
  * The TS server ships as a built bin (built once when a fresh checkout has no `dist/`) and serves the frontend
- * bundle, which is not committed (TAL-379). The bundle is rebuilt once per run, so a leftover build from another
- * checkout state can never pass Playwright against stale source. It imports the contracts package, built first.
+ * bundle, which is not committed (TAL-379). Rebuild it once per run unless CI restored this run's checked build.
  */
 function ensureServerBuilt(): void {
-  if (bundleBuilt) return
+  if (bundleBuilt || process.env.TALARIA_PREBUILT_WEB === '1') return
   execFileSync('npm', ['run', 'build', '-w', 'packages/contracts'], { cwd: REPO_ROOT, stdio: 'inherit' })
   if (!existsSync(SERVER_BIN)) execFileSync('npm', ['run', 'build', '-w', 'packages/server'], { cwd: REPO_ROOT, stdio: 'inherit' })
   execFileSync('npm', ['run', 'build:fast', '-w', 'packages/frontend'], { cwd: REPO_ROOT, stdio: 'inherit' })

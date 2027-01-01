@@ -37,8 +37,14 @@ server files the sidecar suite loads (`src/sidecar/`, `src/app.ts`, `src/runtime
 `src/tools/updates.ts`, the `local-reset.json` fixture, and the server's package and TypeScript
 configuration). Other server changes skip them.
 Sidecar test changes skip the server job, except `sidecar/tests/fixtures/`, which server tests read.
-Each Agent job first runs the synthetic runner checks so isolation and cleanup failures surface
-before the longer real-Agent suite.
+The five shards per release restore the provisioned Agent by source revision and reuse the uv cache
+and Sidecar test venv. Only main writes these caches. The checker honors an explicit absolute
+`UV_CACHE_DIR` and otherwise uses a temporary one. Image-only verification skips the PM tools.
+
+`web-build` runs `npm run build:fast` once. The Web toolchain downloads the run's one-day artifact
+and checks the contracts, server and frontend entry points before setting `TALARIA_PREBUILT_WEB=1`
+for the test runners. Leave it unset locally so the runners prepare their own outputs. Only regular
+server shards start MinIO. The separate server checks and latency project do not use it.
 
 The Agent image job runs on GitHub-hosted Ubuntu when the support record, active
 pin, or compatibility checker changes. It verifies added or changed release

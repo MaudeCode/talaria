@@ -45,27 +45,75 @@ defaults:
     working-directory: web
 
 jobs:
+  # All Node consumers use the same checked build, including frontend-only runs. Agent image verification runs alone.
+  web-build:
+    if: inputs.server || inputs.sidecar || inputs.frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/web-toolchain
+      - name: Build contracts, server and production frontend
+        run: npm run build:fast
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-build
+          path: |
+            web/packages/contracts/dist
+            web/packages/server/dist
+            web/static/dist
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  server-checks:
+    if: inputs.server
+    needs: web-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/web-toolchain
+        with:
+          agent: true
+          prebuilt: true
+
+      - name: Contracts and server lint
+        run: npm run lint -w packages/contracts && npm run lint -w packages/server
+
+      - name: Contracts and server strict TypeScript
+        run: npm run typecheck -w packages/contracts && npm run typecheck -w packages/server
+
+      - name: Contracts Vitest
+        run: npm test -w packages/contracts -- --maxWorkers=2
+
+      # The image's entrypoint helpers; the Docker smoke builds the image without running them per variant.
+      - name: Web image script tests
+        run: python3 -m unittest discover -s scripts/lib -p 'test_*.py'
+
+      - name: Generated OpenAPI document and What's New schema are committed
+        run: |
+          npm run openapi
+          git diff --exit-code -- ../contracts/web-api.openapi.json ../contracts/whats-new.schema.json
+
+      - name: Generated sidecar and server method schemas and Agent tool presentations are committed
+        run: |
+          npm run fixtures -w packages/contracts
+          git diff --exit-code -- sidecar/tests/fixtures/schemas.json sidecar/tests/fixtures/server_schemas.json ../contracts/fixtures/tool-presentations.json
+
   server:
     if: inputs.server
     name: server (${{ matrix.storage }} storage, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The server suite runs on the default json storage backend, split across three shards. A full run adds every other
-    # backend (postgres runs against an embedded PGlite the suite starts itself, TAL-1067) and the state-db-latency
-    # project, which pins JSON and runs alone once. The repository checks run once, in a json-backend job without the
-    # suite, so no shard carries them (TAL-1066, TAL-1774).
+    needs: web-build
     strategy:
       fail-fast: false
       matrix:
         storage: ${{ fromJSON(inputs.full && '["json", "jsonl", "sqlite", "postgres"]' || '["json"]') }}
-        shard: ${{ fromJSON(inputs.full && '["1/3", "2/3", "3/3", "latency", "checks"]' || '["1/3", "2/3", "3/3", "checks"]') }}
+        shard: ${{ fromJSON(inputs.full && '["1/3", "2/3", "3/3", "latency"]' || '["1/3", "2/3", "3/3"]') }}
+        # The latency project pins JSON for the entire file.
         exclude:
-          - storage: jsonl
-            shard: checks
-          - storage: sqlite
-            shard: checks
-          - storage: postgres
-            shard: checks
           - storage: jsonl
             shard: latency
           - storage: sqlite
@@ -78,7 +126,8 @@ jobs:
     # minio/minio images, so this pins the last Bitnami build, which starts the server by default.
     services:
       minio:
-        image: bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20
+        # An empty image disables the service for the standalone latency project.
+        image: ${{ matrix.shard != 'latency' && 'bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20' || '' }}
         env:
           MINIO_ROOT_USER: talaria-ci
           MINIO_ROOT_PASSWORD: talaria-ci-synthetic
@@ -87,67 +136,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The checks shard also runs the Web image's script tests, which install through uv.
-      - name: Set up the Web toolchain
-        uses: ./.github/actions/web-toolchain
+      - uses: ./.github/actions/web-toolchain
         with:
-          agent: ${{ matrix.shard == 'checks' }}
-
-      - name: Build contracts
-        run: npm run build -w packages/contracts
-
-      # The server tests and npm-package checks serve the built frontend bundle, which is not committed (TAL-379).
-      - name: Build the frontend bundle
-        run: npm run build:fast -w packages/frontend
-
-      - name: Contracts and server lint
-        if: matrix.shard == 'checks'
-        run: npm run lint -w packages/contracts && npm run lint -w packages/server
-
-      - name: Contracts and server strict TypeScript
-        if: matrix.shard == 'checks'
-        run: npm run typecheck -w packages/contracts && npm run typecheck -w packages/server
+          prebuilt: true
 
       - name: Wait for MinIO
-        if: matrix.shard != 'checks'
+        if: matrix.shard != 'latency'
         run: timeout 60 bash -c 'until curl -fsS http://127.0.0.1:9000/minio/health/live; do sleep 1; done'
 
-      - name: Contracts Vitest
-        if: matrix.shard == 'checks'
-        run: npm test -w packages/contracts -- --maxWorkers=2
-
-      # The image's entrypoint helpers; the Docker smoke builds the image without running them per variant.
-      - name: Web image script tests
-        if: matrix.shard == 'checks'
-        run: python3 -m unittest discover -s scripts/lib -p 'test_*.py'
-
       - name: Server Vitest
-        if: matrix.shard != 'checks'
         env:
-          TALARIA_TEST_BLOB_ENDPOINT: http://127.0.0.1:9000
-          AWS_ACCESS_KEY_ID: talaria-ci
-          AWS_SECRET_ACCESS_KEY: talaria-ci-synthetic
-          AWS_REGION: us-east-1
           SHARD: ${{ matrix.shard }}
         run: |
-          if [ "$SHARD" = latency ]; then set -- --project state-db-latency; else set -- --project server --shard="$SHARD"; fi
+          if [ "$SHARD" = latency ]; then
+            set -- --project state-db-latency
+          else
+            export TALARIA_TEST_BLOB_ENDPOINT=http://127.0.0.1:9000
+            export AWS_ACCESS_KEY_ID=talaria-ci AWS_SECRET_ACCESS_KEY=talaria-ci-synthetic AWS_REGION=us-east-1
+            set -- --project server --shard="$SHARD"
+          fi
           npm test -w packages/server -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/test-report.xml" "$@"
 
       - name: Hold each test inside the run-time budget (TAL-2403)
-        if: matrix.shard != 'checks'
         run: python3 ../scripts/check-test-durations.py "$RUNNER_TEMP/test-report.xml"
-
-      - name: Generated OpenAPI document and What's New schema are committed
-        if: matrix.shard == 'checks'
-        run: |
-          npm run openapi
-          git diff --exit-code -- ../contracts/web-api.openapi.json ../contracts/whats-new.schema.json
-
-      - name: Generated sidecar and server method schemas and Agent tool presentations are committed
-        if: matrix.shard == 'checks'
-        run: |
-          npm run fixtures -w packages/contracts
-          git diff --exit-code -- sidecar/tests/fixtures/schemas.json sidecar/tests/fixtures/server_schemas.json ../contracts/fixtures/tool-presentations.json
 
   agent-releases:
     if: inputs.sidecar
@@ -187,7 +198,7 @@ jobs:
   # Each listed release runs native compatibility in shards of its sidecar suite: the active pin, or every supported
   # release on a full run. The shared runner selects once-only work on the active pin.
   sidecar:
-    needs: agent-releases
+    needs: [agent-releases, web-build]
     name: Sidecar pytest against Agent ${{ matrix.release }} (${{ matrix.shard }}/${{ needs.agent-releases.outputs.shard-count }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -204,9 +215,34 @@ jobs:
         uses: ./.github/actions/web-toolchain
         with:
           agent: true
+          prebuilt: true
 
-      - name: Build the server process-boundary proof runtime
-        run: npm run build -w packages/contracts && npm run build -w packages/server
+      - name: Identify the interpreter and immutable Agent checkout
+        id: cache
+        env:
+          RELEASE: ${{ matrix.release }}
+        run: |
+          revision=$(jq -er --arg tag "$RELEASE" '.releases[] | select(.releaseTag == $tag) | .sourceRevision' sidecar/agent_support.json)
+          active=$(jq -er '.["x-talaria"].releaseTag' sidecar/agent_dependency.json)
+          echo "active=$active" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "python=$(python3 --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+          echo "UV_CACHE_DIR=$HOME/.cache/uv" >> "$GITHUB_ENV"
+          echo "XDG_CACHE_HOME=$HOME/.cache" >> "$GITHUB_ENV"
+
+      - uses: actions/cache/restore@v6
+        id: sidecar-cache
+        with: &sidecar-cache
+          path: |
+            ~/.cache/uv
+            web/sidecar/.venv
+          key: sidecar-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache.outputs.python }}-${{ hashFiles('web/sidecar/agent_support.json', 'web/sidecar/scripts/test.sh') }}
+
+      - uses: actions/cache/restore@v6
+        id: agent-cache
+        with: &agent-cache
+          path: ~/.cache/talaria/agents
+          key: agent-${{ runner.os }}-${{ runner.arch }}-${{ steps.cache.outputs.python }}-${{ steps.cache.outputs.revision }}
 
       - name: Provision the Agent release and run the sidecar suite
         working-directory: .
@@ -223,6 +259,15 @@ jobs:
       - name: Hold each test inside the run-time budget (TAL-2403)
         working-directory: .
         run: python3 scripts/check-test-durations.py "$RUNNER_TEMP"/agent-compatibility/*.junit.xml
+
+      # PRs only restore. One successful main shard writes each immutable key.
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main' && matrix.shard == 1 && matrix.release == steps.cache.outputs.active && steps.sidecar-cache.outputs.cache-hit != 'true'
+        with: *sidecar-cache
+
+      - uses: actions/cache/save@v6
+        if: github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.agent-cache.outputs.cache-hit != 'true'
+        with: *agent-cache
 
       # The join reads this receipt: the shard's result and the cases it ran.
       - name: Retain the Agent compatibility receipt
@@ -308,6 +353,7 @@ jobs:
           if-no-files-found: ignore
 
   frontend-checks:
+    needs: web-build
     if: inputs.frontend
     name: frontend / checks
     runs-on: ubuntu-latest
@@ -320,10 +366,8 @@ jobs:
 
       - name: Set up the Web toolchain
         uses: ./.github/actions/web-toolchain
-
-      - name: Build contracts and server
-        run: npm run build -w packages/contracts && npm run build -w packages/server
-        working-directory: web
+        with:
+          prebuilt: true
 
       - name: Locale parity gate
         run: npm run i18n:gate
@@ -344,13 +388,9 @@ jobs:
       - name: Hold each test inside the run-time budget (TAL-2403)
         run: python3 ../../../scripts/check-test-durations.py "$RUNNER_TEMP/test-report.xml"
 
-      - name: Production build
-        run: npm run build:fast
-
-  # The e2e suite serves the frontend bundle, which its setup rebuilds on every run (static/dist is not committed, TAL-379).
-  # Playwright splits the spec files across the shards; each shard runs both projects for its files. Only a full run
-  # runs them (TAL-2828).
+  # Playwright splits the spec files across the shards on full runs (TAL-2828).
   frontend-e2e:
+    needs: web-build
     if: inputs.frontend && inputs.full
     name: frontend / e2e (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
@@ -392,7 +432,7 @@ jobs:
   # A pull request runs the spec files it changed on both projects in batches of at most MAX_SPECS (TAL-2391, TAL-3053),
   # also when other browser inputs make its plan full: only a full run runs the shards (TAL-2828), which already cover them.
   frontend-e2e-specs:
-    needs: frontend-e2e-spec-batches
+    needs: [frontend-e2e-spec-batches, web-build]
     if: inputs.frontend && !inputs.full && inputs.browser_specs != '[]'
     name: frontend / changed e2e specs (${{ matrix.batch }})
     runs-on: ubuntu-latest

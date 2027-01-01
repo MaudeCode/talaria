@@ -17,30 +17,28 @@ runs:
   steps:
     - name: Set up the Web toolchain
       uses: ./.github/actions/web-toolchain
+      with:
+        prebuilt: true
 
-    - name: Build contracts and server
+    - name: Read the runner image and locked Playwright version
+      id: runner-image
       shell: bash
       working-directory: web
-      run: npm run build -w packages/contracts && npm run build -w packages/server
+      run: |
+        version=$(jq -er '.packages["node_modules/@playwright/test"].version' package-lock.json)
+        echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+        echo "playwright=$version" >> "$GITHUB_OUTPUT"
 
     # check-web-browser installs Chromium into this directory and, in CI on Linux, its system libraries.
     - name: Restore the Playwright browsers
       uses: actions/cache@v6
       with:
         path: web/.codex-tmp/playwright
-        key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+        key: playwright-${{ runner.os }}-${{ steps.runner-image.outputs.playwright }}
 
     # Chromium's system packages (fonts, mesa, xvfb) come from the runner's apt mirror, which has taken over eight minutes
     # for 32 MB (TAL-432). Their .debs are cached per runner image and installed offline on a hit.
     # Key by the runner image and Playwright version so a browser upgrade gets its own dependencies.
-    - name: Name the runner image for the system-package cache
-      id: runner-image
-      shell: bash
-      working-directory: web
-      run: |
-        echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
-        echo "playwright=$(node -p 'require("playwright/package.json").version')" >> "$GITHUB_OUTPUT"
-
     - name: Restore Chromium's system packages
       uses: actions/cache@v6
       with:

@@ -6,6 +6,9 @@ inputs:
   node:
     description: Set up Node and run npm ci in web/.
     default: "true"
+  prebuilt:
+    description: Restore the checked contracts, server and frontend from this run's web-build job.
+    default: "false"
   agent:
     description: Set up Python 3.13 and uv for the Agent release and the sidecar suite.
     default: "false"
@@ -25,6 +28,23 @@ runs:
       shell: bash
       working-directory: web
       run: npm ci --no-audit --no-fund
+
+    - name: Download this run's Web build
+      if: inputs.prebuilt == 'true'
+      uses: actions/download-artifact@v8
+      with:
+        name: web-build
+        path: web
+
+    - name: Require all three build outputs before disabling local rebuilds
+      if: inputs.prebuilt == 'true'
+      shell: bash
+      working-directory: web
+      run: |
+        test -s packages/contracts/dist/index.js
+        test -s packages/server/dist/bin/talaria-web.js
+        test -s static/dist/index.html
+        echo "TALARIA_PREBUILT_WEB=1" >> "$GITHUB_ENV"
 
     - name: Set up Python
       if: inputs.agent == 'true'

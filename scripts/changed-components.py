@@ -251,7 +251,7 @@ def path_suites(path):
             return WEB_BUILD
         if local.startswith(("packages/frontend/", "static/dist/")):
             return {"web_frontend"}
-        # Contracts unit tests stay out of the package build (tsconfig.build.json); the server job's checks shard runs them.
+        # Contracts unit tests stay out of the package build (tsconfig.build.json); server-checks runs them.
         if local.startswith("packages/contracts/src/") and local.endswith(".test.ts"):
             return {"web_server"}
         # HTTP route contracts feed Web and the App probe. Sidecar schema export imports its own entry point.
@@ -484,6 +484,7 @@ WORKFLOW_PARTS = {
     },
     ".github/workflows/web-verify.yml": {
         ("job", "server"): {"web_server"},
+        ("job", "server-checks"): {"web_server"},
         ("job", "frontend-checks"): {"web_frontend"},
         ("job", "sidecar-shards"): {"web_sidecar"},
         ("input", "browser_spec_batches"): {"web_frontend"},

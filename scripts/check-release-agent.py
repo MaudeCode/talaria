@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 # Each listed release's sidecar suite runs as this many jobs.
-SHARDS = 3
+SHARDS = 5
 
 
 def verify_coverage(tag, coverages):

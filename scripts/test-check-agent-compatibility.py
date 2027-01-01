@@ -106,6 +106,7 @@ class FakeTools:
         if command[:2] == ["git", "-C"] and command[3] == "checkout":
             (Path(command[2]) / "uv.lock").write_text(f'version = 1\nrequires-python = "{self.requires_python}"\n')
         if command[0] == "uv":
+            self.uv_cache = kwargs["env"]["UV_CACHE_DIR"]
             venv = Path(kwargs["cwd"]) / ".venv/bin"
             venv.mkdir(parents=True)
             (venv / "python").touch()
@@ -705,6 +706,20 @@ class CheckerTests(unittest.TestCase):
 
     def provisioned(self):
         return [command[-1] for command in self.tools.commands if command[:2] == ["git", "init"]]
+
+    def test_uv_uses_the_requested_cache_during_provisioning(self):
+        cache = str(self.root / "shared-uv")
+        with patch.dict(os.environ, {"UV_CACHE_DIR": cache}):
+            self.main("--skip-docker")
+        self.assertEqual(self.tools.uv_cache, cache)
+
+    def test_image_only_checkout_skips_pm_until_a_suite_needs_it(self):
+        self.main("--skip-sidecar-tests")
+        self.assertTrue(self.tools.ran("docker"))
+        tools = self.cache / "v2026.9.21.pm/tools/facts.json"
+        self.assertFalse(tools.exists())
+        self.main("--skip-docker")
+        self.assertTrue(tools.is_file())
 
     def test_supported_release_is_cached_and_reused(self):
         self.receipt("--release", "v2026.9.14", "--skip-docker")
