@@ -128,7 +128,7 @@ struct PendingNewChatView: View {
             session = created
             createdDetail = detail
         case .failed(var message, let canRetry, let error):
-            if let error { onAPIError(error) }
+            if let error, !APIError.isCancellation(error) { onAPIError(error) }
             if !canRetry {
                 message += " " + String(localized: "Check Chats before starting another chat.")
                 unconfirmedCreationMessage = message

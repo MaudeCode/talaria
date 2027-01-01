@@ -147,6 +147,38 @@ final class ComposerChipLayoutTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(disabled.last).attributes.contains(.disabled))
     }
 
+    /// A request ended by a fixture's reset or the screen's own teardown is not an API error, so a chat an earlier test
+    /// left sending cannot report one into the next test (TAL-2690).
+    func testCancelledFirstSendIsNotReportedAsAnAPIError() async throws {
+        try await checkCancelledFirstSend(duringCreation: false)
+    }
+
+    func testCancelledChatCreationIsNotReportedAsAnAPIError() async throws {
+        try await checkCancelledFirstSend(duringCreation: true)
+    }
+
+    private func checkCancelledFirstSend(duringCreation: Bool) async throws {
+        let prompt = "Cancelled first prompt"
+        let fixture = try FixtureApp(["--ui-test-hold-chat-start"], for: self)
+        let model = SessionListViewModel(server: UITestFixtureEnvironment.serverURL, client: fixture.client)
+        var reported: [Error] = []
+        let window = try hostWindow(NavigationStack {
+            PendingNewChatView(server: UITestFixtureEnvironment.serverURL, viewModel: model, onAPIError: { reported.append($0) }, draftStore: fixture.environment.draftStore)
+        }.environment(\.scenePhase, .active).modelContainer(fixture.cache))
+        // Ends the fixture's open loads, and every later one from this screen, with a cancellation.
+        if duringCreation { UITestFixtureURLProtocol.cancelOpenLoads() }
+        try await sendFromComposer(prompt, in: window)
+        if !duringCreation {
+            let held = await awaitCondition { UITestFixtureHold.shared.pendingCount > 0 }
+            XCTAssertTrue(held, "The first send never reached the fixture")
+            // The window stays up: a dismantled screen disappears a turn later, which the cancellation can beat.
+            UITestFixtureURLProtocol.cancelOpenLoads()
+        }
+        // The notice names the failed send, which reports its error no later than it shows.
+        _ = try await requireElement(in: window, label: "Dismiss notice")
+        XCTAssertTrue(reported.isEmpty, "A cancelled request was reported as an API error: \(reported)")
+    }
+
     private func assertShowsFullTitleOrIconOnly(
         _ chip: some View,
         file: StaticString = #filePath,
