@@ -113,10 +113,12 @@ Nothing re-runs a release by itself: the operator may re-run its failed jobs on
 the same commit, and a source fix is a new commit and a new dispatch. The
 publication jobs record their phases (npm publish and readback, GHCR copy,
 TestFlight transfer and processing) in the step summary. CI's `app-build` job
-caches only the Swift package checkouts (`app/DerivedData/SourcePackages`), keyed
-by both `Package.resolved` files; no macOS job caches the rest of DerivedData,
-which a fresh checkout's mtimes would rebuild anyway. Release App builds restore
-no cache.
+caches the App's Swift package checkouts (`app/DerivedData/SourcePackages`), keyed
+by both `Package.resolved` files, but not the rest of DerivedData, which a fresh
+checkout's mtimes would rebuild anyway. The package tests (`app-package-tests`)
+cache TalariaKit's SwiftPM checkouts and its build products, and set the sources'
+mtimes from their commits so those products are reused (TAL-3516). Release App
+builds restore no cache.
 
 The signed build sets up signing with the shared `ios-signing` action
 (`MaudeCode/.github/actions/ios-signing`, pinned by commit). It imports the
