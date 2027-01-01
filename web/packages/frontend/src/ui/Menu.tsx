@@ -187,18 +187,19 @@ function passThrough(event: BaseUIEvent<SyntheticEvent>) {
  * `data-context-menu` restores the callout on links nested in it, which keep the browser's menu (base.css, TAL-1154).
  */
 export function ContextMenu({ trigger, children, className, label }: Pick<MenuProps, 'trigger' | 'children' | 'className' | 'label'>) {
-  // A browser may follow the long-press finger's lift with mouse events on the trigger, after the menu's grace period for
-  // a press outside it: they must neither close that menu nor activate the trigger (TAL-2692).
+  // A browser may follow the long-press finger's lift with mouse events, after the menu's grace period for a press outside
+  // it, on the trigger or the open menu's backdrop over it: they must neither close that menu nor activate the trigger
+  // (TAL-2692, TAL-3617). They come without a pointerdown, so the next one is a new press, which closes as usual.
   const pressed = useRef(false)
-  const triggerRef = useRef<HTMLDivElement>(null)
   const onOpenChange = (open: boolean, details: BaseContextMenu.Root.ChangeEventDetails) => {
-    if (!open && pressed.current && details.reason === 'outside-press' && triggerRef.current?.contains(details.event.target as Node)) { details.cancel(); return }
+    if (!open && pressed.current && details.reason === 'outside-press') { details.cancel(); return }
     pressed.current = open && details.event.type === 'touchstart'
+    // On the window, ahead of Base UI's document listener for a press outside the menu.
+    if (pressed.current) window.addEventListener('pointerdown', () => { pressed.current = false }, { capture: true, once: true })
   }
   return (
     <BaseContextMenu.Root onOpenChange={onOpenChange}>
       <BaseContextMenu.Trigger
-        ref={triggerRef}
         render={trigger}
         data-context-menu=""
         onContextMenu={passThrough}

@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "category": "Fixed",
+      "summary": "A long-press menu in Talaria Web stays open when you hold for a moment before lifting your finger, instead of closing as you let go.",
+      "highlight": false,
+      "components": [
+        "web"
+      ]
+    }
+  ]
+}
