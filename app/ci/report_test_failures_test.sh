@@ -10,7 +10,16 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin"
 cat > "$work/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >> "$REPORT_TEST_DIR/posts"
+if [[ "$2" == -X ]]; then
+  printf '%s\n' "$*" >> "$REPORT_TEST_DIR/posts"
+else
+  # A commit's combined status: the latest post of each context, here one among another check's.
+  latest=$(tail -n 1 "$REPORT_TEST_DIR/posts")
+  state=${latest#*state=} description=${latest#*description=}
+  jq -n --arg state "${state%% *}" --arg description "${description% -f target_url=*}" '{statuses: [
+    {context: "Other", state: "failure", description: "Failed: a"},
+    {context: "CI fast failure", state: $state, description: $description}]}'
+fi
 EOF
 chmod +x "$work/bin/gh"
 use_fake_tools "$work/bin"
@@ -58,6 +67,19 @@ first=$(sed -n 1p "$work/posts")
 post=$(cat "$work/posts")
 [[ "$post" == *"statuses/$sha"* && "$post" == *"state=success"* && "$post" == *"context=App test failures (shard 2)"* ]] ||
   { echo "Bad passed post: $post" >&2; exit 1; }
+
+# --job: jobs that share a context list every failed one, and a pass takes off only its own (TAL-3522).
+: > "$work/posts"
+for step in "success|a||" "failure|a|failure|Failed: a" "failure|b c|failure|Failed: a, b c" "success|d|failure|Failed: a, b c" \
+            "failure|a|failure|Failed: b c, a" "cancelled|a|failure|Failed: b c, a" "success|a|failure|Failed: b c" \
+            "success|b c|success|The failed checks passed" "success|a|success|The failed checks passed"; do
+  IFS='|' read -r result job state description <<< "$step"
+  "$script" --job "$result" "$sha" "CI fast failure" "$job"
+  latest=$(tail -n 1 "$work/posts")
+  expect_eq "$job $result: ${latest#*-f }" \
+    "$job $result: ${state:+"state=$state -f context=CI fast failure -f description=$description -f target_url=https://github.com/MaudeCode/talaria/actions/runs/42"}"
+done
+expect_eq "$(wc -l < "$work/posts" | tr -d ' ')" 5
 
 # Stopping it leaves nothing following the log.
 if pgrep -f "tail -n \+1 -F $work/log" > /dev/null; then echo "report-test-failures left its log follower running" >&2; exit 1; fi

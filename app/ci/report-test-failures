@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Usage: ci/report-test-failures LOG SHA CONTEXT
 #        ci/report-test-failures --passed SHA CONTEXT
+#        ci/report-test-failures --job STATUS SHA CONTEXT JOB
 # Follows an xcodebuild log and, for each failing test, posts a failure commit status on SHA under CONTEXT naming it, so
 # the failure shows while the job still runs: GitHub serves a job's log only once the job ends. Runs until it gets
 # SIGTERM. Needs
 # GH_TOKEN with statuses: write, GITHUB_REPOSITORY, GITHUB_SERVER_URL and GITHUB_RUN_ID. A failed post is skipped: the
 # job's own result still reports the failure. --passed posts success under CONTEXT instead, once the shard's tests
 # passed: GitHub keeps each context's latest status, so a passing rerun of the commit replaces an earlier failure.
+# --job reports one finished job (success or failure) under a context several jobs share: the status lists every failed
+# job, and a pass takes only its own job off that list.
 set -uo pipefail
 
-usage="usage: ci/report-test-failures LOG SHA CONTEXT | --passed SHA CONTEXT"
+usage="usage: ci/report-test-failures LOG SHA CONTEXT | --passed SHA CONTEXT | --job STATUS SHA CONTEXT JOB"
 url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 post() { # post SHA CONTEXT STATE DESCRIPTION
   gh api -X POST "repos/${GITHUB_REPOSITORY}/statuses/$1" -f state="$3" -f context="$2" \
@@ -17,6 +20,21 @@ post() { # post SHA CONTEXT STATE DESCRIPTION
 }
 if [[ "${1:-}" == --passed ]]; then
   post "${2:?${usage}}" "${3:?${usage}}" success "No failing tests"
+  exit 0
+fi
+if [[ "${1:-}" == --job ]]; then
+  status=${2:?${usage}} sha=${3:?${usage}} context=${4:?${usage}} job=${5:?${usage}}
+  # ponytail: read-then-post, so two jobs failing in the same second can list only the later one. CI Gate decides.
+  failed=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/status?per_page=100" 2> /dev/null |
+    jq -c --arg context "${context}" '[.statuses[] | select(.context == $context and .state == "failure")
+      | .description | ltrimstr("Failed: ") | split(", ")[]]') || failed=
+  others=$(jq -r --arg job "${job}" '. - [$job] | join(", ")' <<< "${failed:-[]}")
+  if [[ "${status}" == failure ]]; then
+    post "${sha}" "${context}" failure "Failed: ${others:+${others}, }${job}"
+  elif [[ "${status}" == success ]] && jq -e --arg job "${job}" 'index($job)' <<< "${failed:-[]}" > /dev/null; then
+    if [[ -n "${others}" ]]; then post "${sha}" "${context}" failure "Failed: ${others}"
+    else post "${sha}" "${context}" success "The failed checks passed"; fi
+  fi
   exit 0
 fi
 log=${1:?${usage}}

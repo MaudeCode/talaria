@@ -1,0 +1,23 @@
+name: CI fast failure
+description: >-
+  Shows a quick check's failure on the pull request's head at once, as the `CI fast failure` commit status, while CI Gate
+  still waits for the other jobs (TAL-3522). A passing rerun clears it. Not a required check. Call it last, unless the
+  job was cancelled; the job grants statuses: write. A fork's read-only token posts nothing.
+inputs:
+  job:
+    description: The job's name, as the status lists it.
+    required: true
+  status:
+    description: The calling job's job.status.
+    required: true
+runs:
+  using: composite
+  steps:
+    - if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        JOB: ${{ inputs.job }}
+        JOB_STATUS: ${{ inputs.status }}
+      run: app/ci/report-test-failures --job "$JOB_STATUS" "$HEAD_SHA" "CI fast failure" "$JOB"

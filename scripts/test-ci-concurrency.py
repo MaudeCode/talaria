@@ -2,8 +2,8 @@
 """CI's concurrency policy, evaluated from the real ci.yml against synthetic event contexts (TAL-1656, TAL-2461).
 
 Initial attempts share one group per pull request, and main's initial push runs share one, so a newer head or push
-cancels superseded work. A retry of an older head or push, or a manual run, gets its own run-scoped group and cannot
-cancel the latest run's checks."""
+cancels superseded work. Manual runs of one commit on one ref queue behind each other (TAL-3522). A retry gets its own
+run-scoped group. Neither can cancel or delay a pull request's or main push's checks."""
 
 import importlib.util
 import json
@@ -17,7 +17,7 @@ spec = importlib.util.spec_from_file_location("hosted", Path(__file__).with_name
 hosted = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hosted)
 
-TOKEN = re.compile(r"\s*(?:('(?:[^']|'')*')|(\d+)|(==|!=|&&|\|\||[!(),])|([A-Za-z_][\w.-]*))")
+TOKEN = re.compile(r"\s*(?:('(?:[^']|'')*')|(\d+)|(==|!=|&&|\|\||[!(),])|([A-Za-z_][\w.*-]*))")
 
 
 def number(value):
@@ -108,12 +108,19 @@ def evaluate(expression, context):
             take(")")
             if name == "fromJSON":
                 return json.loads(arguments[0])
+            if name == "contains":
+                return any(equal(item, arguments[1]) for item in arguments[0] or [])
             if name != "format":
                 raise ValueError(f"unsupported function {name}")
             return re.sub(r"\{(\d+)\}", lambda found: text(arguments[1 + int(found.group(1))]), arguments[0])
         value = context
         for part in name.split("."):
-            value = value.get(part) if isinstance(value, dict) else None
+            if part == "*":
+                continue
+            if isinstance(value, list):
+                value = [item.get(part) for item in value]
+            else:
+                value = value.get(part) if isinstance(value, dict) else None
         return value
 
     value = either()
@@ -158,6 +165,31 @@ class ServerMatrixTests(unittest.TestCase):
                        for shard in render(matrix["shard"], context)
                        if shard == "latency" and {"storage": backend, "shard": shard} not in matrix["exclude"]]
             self.assertEqual(latency, ["json"] if full else [])
+
+
+class FullDepthTests(unittest.TestCase):
+    def test_a_manual_run_or_the_full_ci_label_runs_web_at_full_depth(self):
+        full = WORKFLOW["jobs"]["web"]["with"]["full"]
+        for event, labels, expected in (("workflow_dispatch", None, True), ("pull_request", ["web", "full-ci"], True),
+                                        ("pull_request", ["hosted-tests"], False), ("pull_request", [], False),
+                                        ("push", None, False)):
+            with self.subTest(event=event, labels=labels):
+                payload = {} if labels is None else {"pull_request": {"labels": [{"name": name} for name in labels]}}
+                self.assertEqual(render(full, {"github": {"event_name": event, "event": payload}}), expected)
+
+
+class FailFastTests(unittest.TestCase):
+    def test_a_pull_request_stops_only_matrices_no_receipt_join_reads(self):
+        """A failed shard ends its siblings on a pull request. Main and full runs report every failure, and the Sidecar
+        and App hosted joins need each shard's receipt (TAL-3522)."""
+        for event, expected in (("pull_request", {"smoke", "server", "frontend-unit", "frontend-e2e-specs"}),
+                                ("push", set()), ("workflow_dispatch", set())):
+            with self.subTest(event=event):
+                stopping = {name for path in ("web-verify", "web-docker-smoke", "app-tests")
+                            for name, job in hosted.load(ROOT / f".github/workflows/{path}.yml")["jobs"].items()
+                            if "matrix" in job.get("strategy", {})
+                            and render(job["strategy"].get("fail-fast", True), {"github": {"event_name": event}})}
+                self.assertEqual(stopping, expected)
 
 
 class WebBuildTests(unittest.TestCase):
@@ -218,13 +250,32 @@ class ConcurrencyTests(unittest.TestCase):
             run("push", 103, "a" * 40),
             run("push", 104, "a" * 40, attempt=2),
             run("workflow_dispatch", 106, "a" * 40),
-            run("workflow_dispatch", 107, "a" * 40),
+            run("workflow_dispatch", 107, "b" * 40),
+            run("workflow_dispatch", 108, "a" * 40, ref="refs/heads/topic"),
+            run("workflow_dispatch", 109, "a" * 40, attempt=2),
         ]
         groups = [initial[0], *(other[0] for other in others)]
         self.assertEqual(len(set(groups)), len(groups), groups)
         for other in others:
             self.assertFalse(cancels(other, initial), other)
             self.assertFalse(cancels(initial, other), other)
+
+    def test_a_second_manual_run_of_a_commit_waits_for_the_first(self):
+        for ref in ("refs/heads/main", "refs/heads/topic"):
+            for attempt in (1, "1"):
+                with self.subTest(ref=ref, attempt=attempt):
+                    first = run("workflow_dispatch", 100, "a" * 40, attempt=attempt, ref=ref)
+                    second = run("workflow_dispatch", 200, "a" * 40, attempt=attempt, ref=ref)
+                    self.assertEqual(second[0], first[0])
+                    self.assertFalse(cancels(second, first))
+
+    def test_only_a_manual_run_s_first_attempt_looks_for_one_that_passed(self):
+        step, = (step for step in WORKFLOW["jobs"]["changes"]["steps"] if step.get("id") == "earlier")
+        for event, attempt, looks in (("workflow_dispatch", 1, True), ("workflow_dispatch", 2, False),
+                                      ("push", 1, False), ("pull_request", 1, False)):
+            with self.subTest(event=event, attempt=attempt):
+                context = {"github": {"event_name": event, "run_attempt": attempt}}
+                self.assertEqual(evaluate(step["if"], context), looks)
 
     def test_a_retry_keeps_its_own_runs_group(self):
         self.assertEqual(run("push", 103, "a" * 40, attempt=2)[0], run("push", 103, "a" * 40, attempt=3)[0])

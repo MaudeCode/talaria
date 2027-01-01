@@ -211,9 +211,12 @@ empty, with the reasons:
 
 `--dry-run` prints the plan and the hosted shard layout CI would use without
 running anything. Locally the hosted lane runs on one simulator lease. For full
-proof, run `scripts/test-ios` and `scripts/test-package`; for a branch on CI,
-`gh workflow run ci.yml --ref <branch>` runs the suites the branch's diff reaches
-in full (TAL-3364), so both App targets when the diff reaches the App. Main pushes and
+proof, run `scripts/test-ios` and `scripts/test-package`. On CI, open the pull request
+with `--label full-ci`, or add the label before a push: its one run then tests the suites
+its diff reaches in full (TAL-3522), so both App targets when the diff reaches the App.
+Never dispatch a manual run beside a pull request's own. A branch without one gets the same
+run from `gh workflow run ci.yml --ref <branch>` (TAL-3364); once that passes, another for
+the same commit tests nothing, so re-run it to repeat a green commit. Main pushes and
 releases always run both targets in full.
 
 ### Native iPhone Duo tests in CI

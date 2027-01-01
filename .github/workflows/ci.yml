@@ -1,15 +1,18 @@
 # Pull requests and main pushes run the fast checks of the suites their changed paths reach (TAL-2828); a main push's
 # diff starts at the last main run that completed, because a newer push cancels the run it supersedes (TAL-2461). A
-# manual run is the full run: every suite at full depth. Pipeline dispatches one on main daily, and
-# `gh workflow run ci.yml --ref <branch>` is the one-command full run for a branch.
+# manual run is the full run: every suite at full depth. Pipeline dispatches one on main daily. A pull request labelled
+# full-ci is its own full run, so it needs no manual one beside its checks (TAL-3522); a branch without a pull request
+# gets one with `gh workflow run ci.yml --ref <branch>`.
 #
-#                      pull request / main push            full run (workflow_dispatch)
+#                      pull request / main push            full run (workflow_dispatch or full-ci label)
 # Web server suite     the default json storage backend    every storage backend, plus the latency project
 # Web sidecar suite    the active Agent pin                every supported Agent release
 # Web Playwright       only a pull request's changed specs every shard
 # App                  the tests its diff reaches          both targets in full
 #
 # A full run on main covers every suite. On another branch it covers the suites the branch's diff reaches (TAL-3364).
+# A commit that passed a manual run on a ref is not tested there again: the next manual run selects no suite and names
+# the one that passed. Re-run a run to repeat a green commit on purpose (TAL-3522).
 #
 # App changes run the TalariaKit package tests with `swift test` and build the App, its extensions and test bundle for
 # testing. The simulator-hosted unit tests (TalariaTests) run in up to four simulator jobs split by class (TAL-1896) on
@@ -20,11 +23,13 @@
 # Focused diagnostics can repeat tests independently of CI. A pull request also gets
 # a Playwright plan (TAL-2391, TAL-3053): its changed spec files run in batches of at most 10. No labeled trigger: a label
 # event would start a run that cancels the PR's running one through the concurrency group, so a label added after a run
-# started takes effect on the next push. Release metadata always validates; uncertain classification selects every
+# started takes effect on the next push, full-ci included. Release metadata always validates; uncertain classification selects every
 # suite. A failure on main reaches the repair handoff (docs/main-ci-repair.md).
 # On a main push, reuse only successful same-repository PR checks on this checkout's exact tree. The gate records
 # coverage on PRs and verifies the original selection against the remaining work and explicit reuse on pushes.
-# The always-reporting CI Gate is the required check, including skipped jobs. A main push publishes Experimental Web
+# The always-reporting CI Gate is the required check, including skipped jobs. It waits for every job, so on a pull request
+# the quick checks (tooling, App static, server and frontend static) also post a `CI fast failure` commit status the
+# moment one fails; a passing rerun clears it (TAL-3522). A main push publishes Experimental Web
 # (web-experimental.yml) as soon as the Web artifact's jobs pass, without waiting on the App or Relay (TAL-2848). So does
 # a full run on main, whose checks cover Web changes that no single push's did (TAL-3594).
 #
@@ -44,12 +49,13 @@ permissions:
   contents: read
 
 # A pull request's initial attempts share its group, so a newer head cancels superseded work; main's initial push runs
-# share one too, so a newer merge cancels the run it supersedes (TAL-2461), whose changes the newer run then tests. A
-# retry keeps its old head's or push's event, so it, like a manual run, gets its own run's group and cancels nothing
-# (TAL-1656).
+# share one too, so a newer merge cancels the run it supersedes (TAL-2461), whose changes the newer run then tests.
+# Manual runs of one commit on one ref share a group and cancel nothing: the second waits, then finds what the first
+# proved (TAL-3522). They never join a pull request's or main's group, whose checks and receipts the merge needs. A retry
+# keeps its old head's or push's event, so it gets its own run's group and cancels nothing (TAL-1656).
 concurrency:
-  group: ${{ github.run_attempt == 1 && (github.event_name == 'pull_request' && format('ci-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('ci-{0}', github.ref)) || format('ci-run-{0}', github.run_id) }}
-  cancel-in-progress: true
+  group: ${{ github.run_attempt == 1 && (github.event_name == 'pull_request' && format('ci-{0}', github.event.pull_request.number) || github.event_name == 'push' && format('ci-{0}', github.ref) || format('ci-manual-{0}-{1}', github.ref, github.sha)) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 defaults:
   run:
@@ -62,12 +68,14 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      # A main push reads main's earlier CI runs to find the last one that completed.
+      # A main push reads main's earlier CI runs to find the last one that completed, and a manual run its commit's.
       actions: read
     outputs:
       # Preserve the original selection so a missing reuse receipt cannot excuse a skipped job.
       required: ${{ steps.filter.outputs.required }}
       reused: ${{ steps.filter.outputs.reused }}
+      # The manual run that already passed this commit, when this one therefore selects no suite.
+      passed_run: ${{ steps.earlier.outputs.run }}
       app: ${{ steps.filter.outputs.app }}
       app_checks: ${{ steps.filter.outputs.app_checks }}
       app_macos_tooling: ${{ steps.filter.outputs.app_macos_tooling }}
@@ -106,6 +114,16 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         working-directory: .
         run: git sparse-checkout set --no-cone '/scripts/' '/app/**/*.swift' '/app/Talaria.xcodeproj/project.pbxproj' '/app/ci/test-ownership.json' '/web/packages/frontend/'
+      # Empty when there is none, on a re-run, and when GitHub cannot answer: the run then tests everything.
+      - name: Look for a manual run that passed this commit
+        if: github.event_name == 'workflow_dispatch' && github.run_attempt == 1
+        working-directory: .
+        id: earlier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(python3 scripts/main-ci-failure.py passed) || run=""
+          echo "run=$run" >> "$GITHUB_OUTPUT"
       - name: Classify changed files
         working-directory: .
         id: filter
@@ -114,6 +132,8 @@ jobs:
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           FULL_HOSTED: ${{ contains(github.event.pull_request.labels.*.name, 'hosted-tests') }}
+          FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          PASSED_RUN: ${{ steps.earlier.outputs.run }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -136,7 +156,9 @@ jobs:
             # A manual run is the full run. On main it is every suite at full depth; Pipeline dispatches one
             # daily (TAL-2544, TAL-2828). On another branch it is the suites the branch's diff reaches, at full depth:
             # without a plan or an image base, each selected suite and every supported Agent image runs (TAL-3364).
-            if [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then
+            if [[ -n "${PASSED_RUN:-}" ]]; then
+              python3 scripts/changed-components.py --no-suites >> "$GITHUB_OUTPUT"
+            elif [[ "$GITHUB_REF" == "refs/heads/$DEFAULT_BRANCH" ]]; then
               python3 scripts/changed-components.py --agent-image-plan >> "$GITHUB_OUTPUT"
             else
               python3 scripts/changed-components.py --base="refs/remotes/origin/$DEFAULT_BRANCH" --head="$GITHUB_SHA" --merge-base \
@@ -146,12 +168,23 @@ jobs:
             # Event base.sha can predate a merged parent PR. Checkout fetched
             # the current base branch, as release-fragment validation also uses.
             # The App test and browser plans read this checkout, the merge commit the jobs test, and explain themselves
-            # in the summary.
-            hosted=()
-            if [[ "${FULL_HOSTED}" != true ]]; then hosted+=(--unlabelled-pr); fi
+            # in the summary. Without plans, as on a manual run of the branch, every suite the diff reaches runs in full.
+            plans=()
+            if [[ "${FULL_CI:-}" != true ]]; then
+              plans+=(--app-plan --browser-plan --agent-image-plan --tested-worktree)
+              if [[ "${FULL_HOSTED}" != true ]]; then plans+=(--unlabelled-pr); fi
+            fi
             python3 scripts/changed-components.py --base="refs/remotes/origin/${PR_BASE_REF}" --head="$PR_HEAD" --merge-base \
-              --app-plan --browser-plan --agent-image-plan --tested-worktree "${hosted[@]}" >> "$GITHUB_OUTPUT" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
+              "${plans[@]}" >> "$GITHUB_OUTPUT" 2> >(tee -a "$GITHUB_STEP_SUMMARY" >&2)
           fi
+      # scripts/main-ci-failure.py knows a run that tested nothing by this step's success (REPEATED).
+      - name: Name the earlier manual run
+        if: steps.earlier.outputs.run != ''
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ steps.earlier.outputs.run }}
+        run: |
+          echo "::notice title=Already tested::$URL"
+          echo "No suite selected: [a manual run]($URL) already passed this commit. Re-run this run to test it again." >> "$GITHUB_STEP_SUMMARY"
 
   app-checks:
     name: App static checks
@@ -159,8 +192,13 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.app_checks != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.nvmrc
@@ -175,6 +213,11 @@ jobs:
           python3 ci/check_string_catalogs_test.py
       - name: Test display phase benchmarks
         run: scripts/test-benchmark-display-phases
+      - uses: ./.github/actions/fast-failure
+        if: ${{ !cancelled() }}
+        with:
+          job: App static checks
+          status: ${{ job.status }}
 
   app-macos-tooling:
     name: App simulator tooling
@@ -213,6 +256,9 @@ jobs:
   tooling:
     needs: changes
     if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      statuses: write
     uses: ./.github/workflows/repository-tooling.yml
     with:
       full: ${{ needs.changes.result != 'success' || needs.changes.outputs.tooling != 'false' }}
@@ -220,6 +266,10 @@ jobs:
   web:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.web_server != 'false' || needs.changes.outputs.web_frontend != 'false' || needs.changes.outputs.web_e2e != 'false' || needs.changes.outputs.web_sidecar != 'false') }}
+    permissions:
+      contents: read
+      # web-verify.yml's quick checks post the `CI fast failure` status. GitHub refuses a caller that does not grant it.
+      statuses: write
     uses: ./.github/workflows/web-verify.yml
     with:
       server: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_server != 'false' }}
@@ -227,7 +277,7 @@ jobs:
       e2e: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_e2e != 'false' }}
       sidecar: ${{ needs.changes.result != 'success' || needs.changes.outputs.web_sidecar != 'false' }}
       # Every storage backend, every supported Agent release and every Playwright shard only on a full run (TAL-2828).
-      full: ${{ github.event_name == 'workflow_dispatch' }}
+      full: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'full-ci') }}
       # A pull request's plan; outside a full run, changed spec files run in batches of at most MAX_SPECS.
       browser: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_browser || 'full' }}
       browser_specs: ${{ needs.changes.result == 'success' && needs.changes.outputs.web_browser_specs || '[]' }}
@@ -236,6 +286,9 @@ jobs:
   web-agent-image:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.web_agent_image != 'false') }}
+    permissions:
+      contents: read
+      statuses: write
     uses: ./.github/workflows/web-verify.yml
     with:
       server: false
@@ -276,10 +329,10 @@ jobs:
   experimental:
     # Only changes and the Web artifact's jobs: an App or Relay job neither delays nor blocks Experimental Web. The
     # called workflow checks these results with the CI Gate's own rule (--check-results=web) and publishes only when
-    # they pass.
+    # they pass. A manual run that tested nothing has nothing to publish.
     name: Experimental Web
     needs: [changes, tooling, web, web-agent-image, web-docker, contracts]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.changes.outputs.passed_run == '' }}
     permissions:
       contents: read
       packages: write

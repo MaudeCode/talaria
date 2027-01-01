@@ -91,7 +91,10 @@ A pull request or `main` push runs each selected Web suite at lean depth (one
 storage backend, the active Agent pin, only changed Playwright specs); a manual
 run of `ci.yml`, which Pipeline dispatches daily on `main`, runs full
 depth: every suite on `main`, and on another branch the suites its diff reaches
-(TAL-3364). A release runs no test suite: it builds and publishes (TAL-2828).
+(TAL-3364). A pull request that needs full depth carries the `full-ci` label from
+before its push; never dispatch a manual run beside it (TAL-3522). A `CI fast
+failure` status names a failed lint, type or tooling check while `CI Gate` still
+waits. A release runs no test suite: it builds and publishes (TAL-2828).
 
 Before publishing, inspect the router's selected suites for the actual diff.
 Once CI starts, compare its running jobs with that selection and the affected
