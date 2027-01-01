@@ -27,11 +27,12 @@
 
 SHARD is a JSON file holding one entry of a plan's `shards`.
 
-A full lane runs every class the tested checkout declares; its last shard runs `-only-testing:TalariaTests` without the
-other shards' classes, so a class the scanner missed still runs. A selective lane passes explicit identifiers to every
-shard. The planner groups identifiers by class, since a class's tests share its setup, places the heaviest group first on
-the least-loaded shard, estimates each width's finish from the measured timeline in hosted-test-weights.json, and takes
-the fewest shards within 10% of the fastest. A focused run (repetitions) always uses one shard.
+A full lane runs every class the tested checkout declares; its last iPhone 17 shard runs `-only-testing:TalariaTests`
+without the other shards' classes, so a class the scanner missed still runs. A selective lane passes explicit identifiers
+to every shard. The planner groups identifiers by class, since a class's tests share its setup, places the heaviest group
+first on the least-loaded shard, estimates each width's finish from the measured timeline in hosted-test-weights.json,
+and takes the fewest shards within 10% of the fastest. It lists the shards longest first, the order app-tests.yml starts
+them in when it runs two at a time (TAL-3641). A focused run (repetitions) always uses one shard.
 
 A lane that selects tests only a native iPhone Duo runs (app_test_plan.native_duo, TAL-1456) also gets the native Duo
 shard: those tests on an iPhone Duo at the newest runtime the SDK runs that supports it, beside the lane's iPhone 17
@@ -188,8 +189,9 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
     fastest = min((candidate["finish"] for candidate in candidates), default=0)
     width = next((candidate["width"] for candidate in candidates if candidate["finish"] <= fastest * WITHIN), 0)
     shards = assign(grouped, width)
-    if full:  # The lightest shard runs every class the others do not, so a class the scanner missed still runs.
-        shards.sort(key=lambda shard: (-shard["load"], shard["classes"]))
+    # Longest first. A full lane's last and lightest shard runs every class the others do not, so a class the scanner
+    # missed still runs.
+    shards.sort(key=lambda shard: (-shard["load"], shard["classes"]))
     entries = []
     for index, shard in enumerate(shards, start=1):
         catch_all = full and index == len(shards)
@@ -208,6 +210,8 @@ def plan(lane, repetitions=1, table=None, classes=None, reserved=0, native=None)
         entries[0].update(duo=True, known_failures={})
     if duo_planned:
         entries.append(duo_shard(duo_planned, duo_left_out, len(entries) + 1, table))
+        # GitHub starts a limited matrix in list order, so the Duo shard waits its turn by time (TAL-3641).
+        entries.sort(key=lambda entry: -entry["estimate"])
     timeline = table["timeline"]
     return {"target": TARGET, "mode": lane["mode"], "partial": not full, "width": width, "shards": entries,
             "candidates": candidates,

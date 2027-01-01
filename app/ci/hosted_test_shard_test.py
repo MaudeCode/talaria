@@ -115,12 +115,13 @@ class PlanTests(unittest.TestCase):
     def test_a_full_plan_runs_every_hosted_class_of_this_checkout(self):
         classes = shard.discover()
         result = shard.plan({"mode": "full", "identifiers": ["TalariaTests"]})
-        *lanes, native = result["shards"]
+        lanes = [entry for entry in result["shards"] if not entry.get("duo")]
+        (native,) = [entry for entry in result["shards"] if entry.get("duo")]
         self.assertEqual(sorted(name.split("/")[1] for entry in lanes for name in entry["planned"]), classes)
         # The native Duo shard takes the fifth slot beside the build; its known failures stay out, named by ticket.
         self.assertEqual(len(lanes), result["width"])
         self.assertLessEqual(result["width"], shard.MAX_SHARDS - 1)
-        self.assertTrue(native["duo"] and native["planned"])
+        self.assertTrue(native["planned"])
         self.assertEqual(native["skip"], sorted(shard.app_test_plan.DUO_KNOWN_FAILURES))
 
     def test_every_hosted_class_has_a_measured_weight(self):
@@ -132,7 +133,9 @@ class PlanTests(unittest.TestCase):
                           if unit.path.startswith(shard.app_test_plan.PACKAGE_DIR) and hosted.is_test(unit)], [])
 
     def test_full_run_assigns_each_native_method_only_to_the_duo(self):
-        *phones, duo = shard.plan({"mode": "full", "identifiers": ["TalariaTests"]})["shards"]
+        shards = shard.plan({"mode": "full", "identifiers": ["TalariaTests"]})["shards"]
+        phones = [entry for entry in shards if not entry.get("duo")]
+        (duo,) = [entry for entry in shards if entry.get("duo")]
         self.assertIn("TalariaTests/HostedWindowTests/testAHostedWindowReportsNoHinge", duo["only"])
         for entry in phones:
             args = shard.selection(entry)
@@ -255,6 +258,20 @@ class NativeDuoTests(unittest.TestCase):
                                                                "-skip-testing:TalariaTests/Split/testKnown"])
                 else:
                     self.assertEqual(duo, [])
+
+    def test_shards_are_listed_longest_first_with_the_duo_in_its_place(self):
+        # GitHub starts a limited matrix in list order, so a long shard listed last ends the run late (TAL-3641).
+        table = {**TABLE, "classes": {**TABLE["classes"], "Big": 310.0}}
+        # Big and Heavy1 open the two phone shards, and Light makes the second the longer one.
+        for name, native, listed in [
+            ("a short Duo shard", ["Split"], [(False, 400.0), (False, 310.0), (True, 20.0)]),
+            ("a long Duo shard", ["Heavy3", "Split"], [(False, 400.0), (True, 320.0), (False, 310.0)]),
+        ]:
+            with self.subTest(name):
+                duo_planned = [f"TalariaTests/{cls}" for cls in native]
+                result = shard.plan(lane("Big", "Heavy1", "Light", *native), table=table,
+                                    native=lambda identifiers: (duo_planned, {}))
+                self.assertEqual([(entry.get("duo", False), entry["estimate"]) for entry in result["shards"]], listed)
 
     def test_mixed_selection_routes_by_device_even_when_both_tests_read_the_bar(self):
         selection = lane("AppSidebarPresentationTests/testPushModeSlidesTheScreen",

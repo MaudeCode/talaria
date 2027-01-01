@@ -38,10 +38,11 @@
 # Each test job boots its simulator while the build runs on another runner (TAL-380): hosted macOS allows five
 # concurrent jobs, and a simulator's first boot beside a build on one three-core runner slowed both. It polls the
 # jobs API for the build's upload from before its boot (TAL-405), and queues only once the build holds a runner
-# (TAL-413), so it never holds a macOS slot its own build is still queued for. In hosted mode the build job and the four
-# shards fill the five slots: the package tests run in the build job after its upload, so no shard waits on them
-# (TAL-1891). In build and contracts modes they run in their own job (TAL-1896), beside the build if there is one, and
-# so do a selective hosted run's, whose few shards leave slots to spare (TAL-2402).
+# (TAL-413), so it never holds a macOS slot its own build is still queued for. In hosted mode the build job and a pull
+# request's four shards fill the five slots; any other run starts two shards at a time (TAL-3641). The package tests run
+# in the build job after its upload, so no shard waits on them (TAL-1891). In build and contracts modes they run in
+# their own job (TAL-1896), beside the build if there is one, and so do a selective hosted run's, whose few shards leave
+# slots to spare (TAL-2402).
 
 name: App tests
 
@@ -256,6 +257,10 @@ jobs:
     if: inputs.mode == 'hosted'
     strategy:
       fail-fast: false
+      # Someone waits for a pull request, so it starts every shard at once: 256 is GitHub's largest matrix. Any other run
+      # takes two of the five macOS slots at a time and leaves the rest to pull requests. The plan lists the longest
+      # shard first, and a limited matrix starts in that order (TAL-3641).
+      max-parallel: ${{ github.event_name == 'pull_request' && 256 || 2 }}
       matrix:
         include: ${{ fromJSON(needs.build-started.outputs.shards) }}
     runs-on: xcode-27
