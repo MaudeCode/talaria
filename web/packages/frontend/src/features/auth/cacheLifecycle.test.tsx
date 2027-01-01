@@ -14,6 +14,9 @@ import { resetConnectionsForTests, restoreSend, startTurn, teardownAll } from '.
 import { getTurnIntent } from '../../stream/store'
 import { LoginPage } from './LoginPage'
 
+// These tests answer at the transport, so endpoints send their real requests.
+vi.unmock('../../api/endpoints')
+
 const snapshotKey = 'hermes-boot:queries'
 const projectKey = ['projects']
 const projects = (name: string) => ProjectsSchema.parse({ projects: [{ project_id: name, name }], active_profile: 'default', all_profiles: false, other_profile_count: 0 })

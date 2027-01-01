@@ -8,11 +8,6 @@ import { ApiError } from '../../schemas/common'
 import { BootstrapContext } from '../../app/bootstrap'
 import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  fetchCronBlueprints: vi.fn(), fillCronBlueprint: vi.fn(), fetchCrons: vi.fn(), fetchCronStatus: vi.fn(), fetchCronHistory: vi.fn(), fetchCronRun: vi.fn(), cronAction: vi.fn(),
-  fetchCronContextSources: vi.fn(), fetchCronDeliveryOptions: vi.fn(), fetchCronScripts: vi.fn(), fetchSkills: vi.fn(), fetchProfiles: vi.fn(), fetchModels: vi.fn(),
-}))
 import * as api from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { useTasksWorkbench } from './TasksPage'
@@ -20,8 +15,6 @@ import type { TasksTab } from '../../schemas/url'
 import { teardownAll } from '../../stream/connection'
 import { showToast } from '../toast/toast'
 import { testQueryClient } from '../../test/fixtures'
-
-vi.mock(import('../toast/toast'), async (importOriginal) => ({ ...(await importOriginal()), showToast: vi.fn() }))
 
 // Persisted shape: cron.jobs.create_job record plus _cron_job_for_api projections
 // (profile, toast_notifications, monitor, continuity) with every field set.

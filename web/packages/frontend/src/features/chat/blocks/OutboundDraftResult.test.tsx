@@ -5,8 +5,6 @@ import type { OutboundDraft } from '@maudecode/talaria-web-contracts'
 import { queryWrapper, deferred } from '../../../test/fixtures'
 import { ApiError } from '../../../schemas/common'
 
-vi.mock(import('../../../api/endpoints'), () => ({ fetchOutboundDraft: vi.fn(), actOnOutboundDraft: vi.fn() }))
-vi.mock('../../toast/errorToast', () => ({ showErrorToast: vi.fn() }))
 import * as api from '../../../api/endpoints'
 import { OutboundDraftResult } from './OutboundDraftResult'
 

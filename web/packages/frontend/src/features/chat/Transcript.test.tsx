@@ -9,6 +9,9 @@ import { sessionFixture } from '../../test/fixtures'
 import { requestScroll } from './sendMotion'
 import * as turnActivity from './turnActivity'
 import { stubAnimate } from '../../test/animate'
+import { callRealEndpoints } from '../../test/endpoints'
+
+beforeEach(() => callRealEndpoints('rawFileUrl'))
 
 // The client entry preloads the renderer before any history arrives; a transcript holds its rows until then (TAL-2410).
 beforeAll(() => preloadMarkdownRenderer())

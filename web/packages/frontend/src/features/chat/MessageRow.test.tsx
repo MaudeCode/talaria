@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AssistantMessageRow, BackgroundUpdateRow, NoticeRow, UserMessageRow } from './MessageRow'
 import { Transcript } from './Transcript'
@@ -11,6 +11,9 @@ import type { TurnSummaryPart } from '@maudecode/talaria-web-contracts'
 import { groupAssistantTurns } from './turnActivity'
 import { projectMessages } from './useTranscript'
 import { queryWrapper } from '../../test/fixtures'
+import { callRealEndpoints } from '../../test/endpoints'
+
+beforeEach(() => callRealEndpoints('rawFileUrl'))
 
 afterEach(cleanup)
 // The client entry preloads the renderer before any history arrives; a transcript holds its rows until then (TAL-2410).

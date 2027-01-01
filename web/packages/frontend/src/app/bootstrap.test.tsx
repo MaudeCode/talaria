@@ -10,8 +10,6 @@ import { seedShellQueries } from './bootstrap'
 import { useProfilesQuery, useProjectsQuery, useSettingsQuery, useWorkspacesQuery } from './queries'
 import { testQueryClient } from '../test/fixtures'
 
-vi.mock(import('../api/endpoints'), () => ({ fetchSettings: vi.fn(), fetchProfiles: vi.fn(), fetchWorkspaces: vi.fn(), fetchProjects: vi.fn() }))
-
 const shell = {
   settings: { bot_name: 'Seeded bot', send_key: 'enter' },
   profiles: { profiles: [{ name: 'default', is_active: true }], active: 'default' },

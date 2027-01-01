@@ -14,8 +14,6 @@ import { useProviderQuotas } from '../../lib/useProviderQuotas'
 import { testQueryClient } from '../../test/fixtures'
 import { providerQuotas } from '../../test/responses'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), fetchResetCredits: vi.fn(), redeemResetCredit: vi.fn(), fetchProviderQuotas: vi.fn(), fetchOpenRouterCostHistory: vi.fn() }))
-
 const grant = (id: string, title: string, covers: ResetCredit['covers'], expires_at: string | null, extra: Partial<ResetCredit> = {}): ResetCredit =>
   ({ id, state: 'available', redeemable: true, title, description: null, covers, granted_at: '2029-12-01T00:00:00Z', expires_at, redeemed_at: null, ...extra })
 const listed = (credits: ResetCredit[], history: ResetCredit[] = []): Credits => ResetCreditsSchema.parse({ source_id: 'qsrc_codex', computed_at: '2030-01-01T00:00:00Z', status: 'available', message: null, available_count: credits.length, credits, history })

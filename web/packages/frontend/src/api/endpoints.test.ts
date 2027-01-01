@@ -4,6 +4,7 @@ import * as api from './endpoints'
 import { loadedBuild, tabId } from '../app/tabBuild'
 import { resetAppRootForTests } from '../lib/appRoot'
 import { contractTransport } from '../test/contractTransport'
+import { callRealEndpoints } from '../test/endpoints'
 
 /**
  * TAL-3033: the owner table for the wrappers in `endpoints.ts` that do more than forward. A wrapper is forwarding-only
@@ -206,6 +207,7 @@ const elapse = (ms: number) => {
   for (const { due, controller } of deadlines) if (due <= now && !controller.signal.aborted) controller.abort(new DOMException('deadline', 'TimeoutError'))
 }
 
+beforeEach(() => callRealEndpoints())
 beforeEach(() => {
   resetAppRootForTests()
   resetClientForTests()

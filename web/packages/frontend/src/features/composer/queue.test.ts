@@ -6,7 +6,6 @@ import { ApiError } from '../../schemas/common'
 import { deferred, queryWrapper, sessionFixture } from '../../test/fixtures'
 import { useQueryClient } from '@tanstack/react-query'
 
-vi.mock(import('../../api/endpoints'), async (original) => ({ ...await original(), fetchMessageQueue: vi.fn(), queueMessage: vi.fn(), editQueuedMessage: vi.fn(), moveQueuedMessage: vi.fn(), removeQueuedMessage: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { onReturnToComposer } from './composerReturn'
 import { teardownAll } from '../../stream/connection'

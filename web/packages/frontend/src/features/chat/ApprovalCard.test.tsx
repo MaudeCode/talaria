@@ -6,8 +6,6 @@ import { act, fireEvent, render as renderView, screen, waitFor, within } from '@
 import { deferred, queryWrapper } from '../../test/fixtures'
 import userEvent from '@testing-library/user-event'
 
-vi.mock(import('../../api/endpoints'), () => ({ respondApproval: vi.fn(() => Promise.resolve({ ok: true })), fetchApprovalPending: vi.fn() }))
-vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { ApprovalCard, ApprovalCards } from './ApprovalCard'
 import { Menu, MenuItem } from '../../ui/Menu'
@@ -15,6 +13,9 @@ import { onReturnToComposer, returnStoppedSteer } from '../composer/composerRetu
 import { showToast } from '../toast/toast'
 import { ApiError } from '../../schemas/common'
 import type { ApprovalPending } from '@maudecode/talaria-web-contracts'
+import { replaceEndpoints } from '../../test/endpoints'
+
+beforeEach(() => { replaceEndpoints({ respondApproval: () => Promise.resolve({ ok: true }) }) })
 
 /** Every choice, as the server writes them for an approval that names none (TAL-2481). */
 const ALL: ApprovalPending['allowed_choices'] = ['once', 'session', 'always', 'deny']

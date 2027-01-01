@@ -13,46 +13,36 @@ import { keys } from '../../api/queryKeys'
 let settingsState: Record<string, unknown> = {}
 /** Fields the server derives into every settings response (TAL-1569). */
 const SERVER_FIELDS = { update_channels: ['stable', 'nightly', 'experimental'], agent_update_channel: 'stable', agent_update_channels: ['stable', 'canary', 'main'], agent_channel_selectable: true }
-vi.mock(import('../../api/endpoints'), async () => {
-  const { agentHealth, contractOutput } = await import('../../test/responses')
-  return {
-  restartAgent: vi.fn(), shutdownServer: vi.fn(), passkeyRegisterOptions: vi.fn(), passkeyRegister: vi.fn(), passkeyDelete: vi.fn(),
-  fetchSettings: vi.fn(() => Promise.resolve(settingsState)),
-  fetchSystemHealth: vi.fn(() => Promise.resolve(contractOutput('ops.system', { status: 'ok', display_state: 'ok', display_reason: null }))),
-  fetchAgentBackup: vi.fn(() => Promise.resolve({
-    scope: 'agent_home', available: false, unavailable_reason: 'agent_unavailable',
-    server: 'fixture.invalid', profile: 'default', retention_seconds: 3600, job: null,
-  } satisfies AgentBackupStatus)),
-  uploadAgentRestore: vi.fn(), confirmAgentRestore: vi.fn(),
-  fetchAgentRestore: vi.fn(() => Promise.resolve({
-    available: false, can_upload: false, server: 'fixture.invalid', profile: 'default', job: null,
-  } satisfies AgentRestoreStatus)),
-  fetchAgentHealth: vi.fn(() => Promise.resolve(agentHealth({ display_reason: null }))),
-  fetchUpdatesCheck: vi.fn(() => Promise.resolve({ cached: true, webui: current, agent: current })),
-  checkUpdatesNow: vi.fn(),
-  passkeysList: vi.fn(),
-  applyUpdates: vi.fn(),
-  cancelUpdateNotification: vi.fn((id: string) => Promise.resolve(contractOutput('updateNotifications.cancel', {
-    id, kind: 'update', target: 'webui', phase: 'failed', severity: 'warning', persistent: false, requires_acknowledgement: false, actions: [], destination: null,
-    title: 'Talaria Web update', message: 'Update cancelled', created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:01Z', read_at: null, acknowledged_at: null,
-    acknowledged_action_id: null, verified_revision: null, verified_version: null, detail: null, unread: false, active: false, requires_interaction: false, can_dismiss: true,
-    steps: [], waiting_for_restart: false, presents_dialog: false, dialog_close: 'none',
-  }))),
-  saveSettings: vi.fn(),
-  fetchMcpServers: vi.fn(() => Promise.resolve(contractOutput('mcp.servers', { servers: [] }))),
-  fetchMcpTools: vi.fn(() => Promise.resolve(contractOutput('mcp.tools', { tools: [] }))),
-  toggleMcpServer: vi.fn(),
-  fetchUpdatesSummary: vi.fn(),
-  }
-})
-vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { showToast } from '../toast/toast'
 import { SystemSection } from './SystemSection'
 import { AccessSection } from './AccessSection'
 import { UpdatesCheckSchema } from '@maudecode/talaria-web-contracts'
 import { behindTarget as behind, testQueryClient, updateTarget as target, upToDateTarget } from '../../test/fixtures'
-import { passkeysList } from '../../test/responses'
+import { passkeysList, agentHealth, contractOutput } from '../../test/responses'
+import { replaceEndpoints } from '../../test/endpoints'
+
+beforeEach(() => { replaceEndpoints({
+  fetchSettings: () => Promise.resolve(settingsState),
+  fetchSystemHealth: () => Promise.resolve(contractOutput('ops.system', { status: 'ok', display_state: 'ok', display_reason: null })),
+  fetchAgentBackup: () => Promise.resolve({
+    scope: 'agent_home', available: false, unavailable_reason: 'agent_unavailable',
+    server: 'fixture.invalid', profile: 'default', retention_seconds: 3600, job: null,
+  } satisfies AgentBackupStatus),
+  fetchAgentRestore: () => Promise.resolve({
+    available: false, can_upload: false, server: 'fixture.invalid', profile: 'default', job: null,
+  } satisfies AgentRestoreStatus),
+  fetchAgentHealth: () => Promise.resolve(agentHealth({ display_reason: null })),
+  fetchUpdatesCheck: () => Promise.resolve({ cached: true, webui: current, agent: current }),
+  cancelUpdateNotification: (id: string) => Promise.resolve(contractOutput('updateNotifications.cancel', {
+    id, kind: 'update', target: 'webui', phase: 'failed', severity: 'warning', persistent: false, requires_acknowledgement: false, actions: [], destination: null,
+    title: 'Talaria Web update', message: 'Update cancelled', created_at: '2030-01-01T00:00:00Z', updated_at: '2030-01-01T00:00:01Z', read_at: null, acknowledged_at: null,
+    acknowledged_action_id: null, verified_revision: null, verified_version: null, detail: null, unread: false, active: false, requires_interaction: false, can_dismiss: true,
+    steps: [], waiting_for_restart: false, presents_dialog: false, dialog_close: 'none',
+  })),
+  fetchMcpServers: () => Promise.resolve(contractOutput('mcp.servers', { servers: [] })),
+  fetchMcpTools: () => Promise.resolve(contractOutput('mcp.tools', { tools: [] })),
+}) })
 
 const current = upToDateTarget()
 

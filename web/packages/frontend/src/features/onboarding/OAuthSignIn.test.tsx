@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 
-vi.mock(import('../../api/endpoints'), () => ({ onboardingOauthStart: vi.fn(), onboardingOauthPoll: vi.fn(), onboardingOauthCancel: vi.fn(), connectConnector: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { OAuthSignIn } from './OAuthSignIn'
 

@@ -1,12 +1,12 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { renderHook } from '@testing-library/react'
 
-vi.mock(import('../../api/endpoints'), async () => {
-  const { sessionFixture } = await import('../../test/fixtures')
-  return { newSession: vi.fn(() => Promise.resolve({ session: sessionFixture({ session_id: 'created', title: 'Untitled' }) })) }
-})
 import { newSession } from '../../api/endpoints'
 import { createSessionNow, useCreationId } from './useNewChat'
+import { replaceEndpoints } from '../../test/endpoints'
+import { sessionFixture } from '../../test/fixtures'
+
+beforeEach(() => { replaceEndpoints({ newSession: () => Promise.resolve({ session: sessionFixture({ session_id: 'created', title: 'Untitled' }) }) }) })
 
 describe('createSessionNow (TAL-1040)', () => {
   it('sends selected references and one retry identity with the existing creation choices', async () => {

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...(await importOriginal()), markSessionViewed: vi.fn(() => Promise.resolve({ ok: true as const })) }))
 import * as api from '../../api/endpoints'
 import { useMarkViewed } from './useMarkViewed'
+import { replaceEndpoints } from '../../test/endpoints'
+
+beforeEach(() => { replaceEndpoints({ markSessionViewed: () => Promise.resolve({ ok: true as const }) }) })
 
 let visibility: DocumentVisibilityState = 'visible'
 const setVisibility = (next: DocumentVisibilityState): void => {

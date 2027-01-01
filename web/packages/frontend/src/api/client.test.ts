@@ -6,6 +6,9 @@ import { fetchAnchorScene, fetchToolResult, fetchSessions, searchSessions, fetch
 import { isApiError } from '../schemas/common'
 import { resetAppRootForTests } from '../lib/appRoot'
 
+// These tests answer at the transport, so endpoints send their real requests.
+vi.unmock('./endpoints')
+
 function setBase(href: string) {
   document.querySelector('base')?.remove()
   const base = document.createElement('base')

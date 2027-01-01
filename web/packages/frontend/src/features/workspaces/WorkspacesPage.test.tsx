@@ -4,16 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '../../schemas/common'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  fetchWorkspaces: vi.fn(), saveSettings: vi.fn(),
-  removeWorkspace: vi.fn(), renameWorkspace: vi.fn(), reorderWorkspaces: vi.fn(), addWorkspace: vi.fn(), suggestWorkspaces: vi.fn(),
-}))
-const toast = vi.hoisted(() => vi.fn())
-vi.mock('../toast/toast', () => ({ showToast: toast }))
 import * as api from '../../api/endpoints'
 import { WorkspacesPage } from './WorkspacesPage'
 import { testQueryClient } from '../../test/fixtures'
+import { showToast } from '../toast/toast'
+
+const toast = vi.mocked(showToast)
 
 const spaces = { workspaces: [{ path: '/srv/alpha', name: 'Alpha' }, { path: '/srv/beta', name: 'Beta' }, { path: '/srv/gamma', name: 'Gamma' }], last: null }
 const held = () => new Promise<never>(() => undefined)

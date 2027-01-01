@@ -20,8 +20,6 @@ import { toolText } from '../../i18n/toolText'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { fetchAnchorScene } from '../../api/endpoints'
 
-vi.mock(import('../../api/endpoints'), async (importOriginal) => ({ ...await importOriginal(), fetchAnchorScene: vi.fn() }))
-
 afterEach(() => { cleanup(); localStorage.clear() })
 
 function liveRun() {

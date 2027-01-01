@@ -4,18 +4,21 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '../../schemas/common'
 
-vi.mock(import('../../api/endpoints'), () => ({
-  listDir: vi.fn(), fetchGitInfo: vi.fn(), readFile: vi.fn(), saveFile: vi.fn(), createFile: vi.fn(), createDir: vi.fn(), renameEntry: vi.fn(),
-  deleteEntry: vi.fn(), moveEntry: vi.fn(), exportReport: vi.fn(), revealEntry: vi.fn(), openInVsCode: vi.fn(), fileAccess: vi.fn(),
-  rawFileUrl: vi.fn((sid: string, path: string, inline?: boolean) => `api/file/raw?session_id=${sid}&path=${encodeURIComponent(path)}${inline ? '&inline=1' : ''}`), mediaFileUrl: vi.fn((sid: string, path: string, inline?: boolean) => `api/media?path=${encodeURIComponent(path)}&session_id=${encodeURIComponent(sid)}${inline ? '&inline=1' : ''}`), folderDownloadUrl: vi.fn(() => '/zip'),
-}))
-const toast = vi.hoisted(() => vi.fn())
-vi.mock('../toast/toast', () => ({ showToast: toast }))
 import * as api from '../../api/endpoints'
 import { FilesPage } from './FilesPage'
 import { requestOpenFile } from './openFileRequest'
 import { testQueryClient } from '../../test/fixtures'
 import { contractOutput } from '../../test/responses'
+import { replaceEndpoints } from '../../test/endpoints'
+import { showToast } from '../toast/toast'
+
+const toast = vi.mocked(showToast)
+
+beforeEach(() => { replaceEndpoints({
+  rawFileUrl: (sid: string, path: string, inline?: boolean) => `api/file/raw?session_id=${sid}&path=${encodeURIComponent(path)}${inline ? '&inline=1' : ''}`,
+  mediaFileUrl: (sid: string, path: string, inline?: boolean) => `api/media?path=${encodeURIComponent(path)}&session_id=${encodeURIComponent(sid)}${inline ? '&inline=1' : ''}`,
+  folderDownloadUrl: () => '/zip',
+}) })
 
 const tree = { source: 'workspace' as const, entries: [{ name: 'docs', path: 'docs', is_dir: true, workspace_sort_rank: 1 }, { name: 'a.txt', path: 'a.txt', is_dir: false, size: 3, workspace_sort_rank: 2 }, { name: 'b.txt', path: 'b.txt', is_dir: false, size: 3, workspace_sort_rank: 2 }] }
 const held = () => new Promise<never>(() => undefined)

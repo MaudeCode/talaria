@@ -1,14 +1,9 @@
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 
-// Every endpoint but the settings read and write stays pending.
-vi.mock(import('../../api/endpoints'), async (importOriginal) => {
-  const { pendingEndpoints } = await import('../../test/responses')
-  return { ...pendingEndpoints(await importOriginal()), saveSettings: vi.fn(), fetchSettings: vi.fn() }
-})
-vi.mock('../toast/toast', () => ({ showToast: vi.fn() }))
+import * as api from '../../api/endpoints'
 import { fetchSessions, fetchSettings, saveSettings, searchSessions } from '../../api/endpoints'
 import { keys } from '../../api/queryKeys'
 import { BootstrapContext } from '../../app/bootstrap'
@@ -18,10 +13,14 @@ import { DEFAULT_BOOTSTRAP } from '../../schemas/adapters/memory'
 import { FIXED_TABS, NAV_ITEMS, SIDEBAR_MORE, SIDEBAR_PRIMARY, orderedNav } from '../../shell/nav'
 import { renderRouted } from '../../test/router'
 import { deferred, testQueryClient } from '../../test/fixtures'
-import { sessionRow, sessionSearch, sessionsList } from '../../test/responses'
+import { sessionRow, sessionSearch, sessionsList, pendingEndpoints } from '../../test/responses'
 import { showToast } from '../toast/toast'
 import type { SidebarSourceDisplayMode } from '@maudecode/talaria-web-contracts'
 import { SettingsSection } from './SettingsSection'
+import { replaceEndpoints } from '../../test/endpoints'
+
+// Every endpoint but the settings read and write stays pending.
+beforeEach(() => { replaceEndpoints(pendingEndpoints(api)) })
 
 /** The destinations `shell/nav.ts` places in the sidebar, in its order, then its two buttons: what the drawing must toggle. */
 const ITEMS = [...[...SIDEBAR_PRIMARY, ...SIDEBAR_MORE].flatMap((slot) => NAV_ITEMS.filter((n) => n.id === slot).map((n) => n.label())), 'Feedback', 'Profile switcher']
@@ -192,6 +191,9 @@ const MODES = { cli: 'inline', claude_code: 'inline', messaging: 'hidden', cron:
 const checked = (scope: ReturnType<typeof within>) => scope.getAllByRole('radiogroup').map((g: HTMLElement) => [g.getAttribute('aria-label'), within(g).getByRole('radio', { checked: true }).textContent])
 
 it('shows Hidden, Section and In Recents for every source the server lists, a discovered one included, and saves only the changed one (TAL-3121)', async () => {
+  // A confirmed save re-reads both lists before the next save starts.
+  vi.mocked(fetchSessions).mockResolvedValue(sessionsList({ sessions: [] }))
+  vi.mocked(searchSessions).mockResolvedValue(sessionSearch({ sessions: [] }))
   const { outside } = await renderNavigation(sourced(MODES))
   expect(checked(outside)).toEqual([['Terminal and desktop apps', 'In Recents'], ['Claude Code', 'In Recents'], ['Messaging apps', 'Hidden'], ['Scheduled tasks', 'Section'], ['Webhooks', 'Section'], ['Kanban', 'Hidden'], ['Cowtail', 'Section']])
   expect(outside.getAllByRole('switch')).toHaveLength(1)

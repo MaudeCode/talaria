@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -74,14 +74,20 @@ function toolsetsCatalog(choice: string[] | null, q = '') {
 }
 
 let modes: Awaited<ReturnType<typeof fetchExecutionModes>> = { modes: [{ mode: 'normal', available: true, reason: null, can_attach: true }, { mode: 'ignore_config', available: true, reason: null, can_attach: true }, { mode: 'safe', available: true, reason: null, can_attach: true }], selectable: true }
-vi.mock(import('../../api/endpoints'), () => ({ fetchExecutionModes: vi.fn(() => Promise.resolve(modes)), fetchToolsetsCatalog: vi.fn((choice: string[] | null, _session?: string, q?: string) => Promise.resolve(toolsetsCatalog(choice, q))), fetchModels: vi.fn((_freshness?: string, q?: string) => Promise.resolve(q ? searched(q) : catalog)), fetchWorkspaces: vi.fn(() => Promise.resolve(WORKSPACES)), setModelFavorite: vi.fn(), fetchProviderQuotas: vi.fn(), fetchSettings: vi.fn(), saveSettings: vi.fn() }))
-vi.mock('../toast/errorToast', () => ({ showErrorToast: vi.fn() }))
 import { ExecutionModeChip, ModelChip, QuotaChip, ReasoningChip, ToolsetsChip, WorkspaceChip } from './chips'
 import { Dialog } from '../../ui/Dialog'
 import { fetchExecutionModes, fetchModels, fetchProviderQuotas, fetchSettings, fetchToolsetsCatalog, saveSettings, setModelFavorite } from '../../api/endpoints'
 import { showErrorToast } from '../toast/errorToast'
 import { ApiError } from '../../schemas/common'
 import { testQueryClient } from '../../test/fixtures'
+import { replaceEndpoints } from '../../test/endpoints'
+
+beforeEach(() => { replaceEndpoints({
+  fetchExecutionModes: () => Promise.resolve(modes),
+  fetchToolsetsCatalog: (choice: string[] | null, _session?: string, q?: string) => Promise.resolve(toolsetsCatalog(choice, q)),
+  fetchModels: (_freshness?: string, q?: string) => Promise.resolve(q ? searched(q) : catalog),
+  fetchWorkspaces: () => Promise.resolve(WORKSPACES),
+}) })
 
 // jsdom lays nothing out; the picker's scroller gets a height so the virtualized list renders its rows.
 const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')

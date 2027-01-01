@@ -1,8 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-vi.mock(import('../../api/endpoints'), async (original) => ({ ...(await original()), updateSession: vi.fn(), ownerAction: vi.fn() }))
-vi.mock(import('../toast/toast'), async (original) => ({ ...(await original()), showToast: vi.fn() }))
 import * as api from '../../api/endpoints'
 import { sessionFixture, testQueryClient } from '../../test/fixtures'
 import { ApiError } from '../../schemas/common'

@@ -231,9 +231,17 @@ terminal input, resize requests, and closing on desktop and mobile.
 Frontend Vitest runs in jsdom. Each worker in the `shared` project reuses its module cache across files.
 At startup, `packages/frontend/vitest.config.ts` assigns files using `vi.mock`, `vi.doMock` or `vi.resetModules`
 to `isolated` automatically. Restart watch mode after adding a file or changing its mock usage.
+Answer `api/endpoints` calls with `replaceEndpoints` (`src/test/endpoints.ts`), not a module mock, so the file can stay
+shared: setup makes every endpoint fail by name until a test replaces it and ends the replacement after the test.
+`callRealEndpoints` lets a test that answers at the transport send real requests. Setup also records calls to
+`showToast` and `showErrorToast`.
 Reset page state in `src/test/setup.ts` after unmount. When a file needs a fresh page, list it with a reason
 in the config. Check file order with `npm test -- --project shared --sequence.shuffle.files --sequence.seed=3633`
 from `packages/frontend`.
+
+CI deals the files to shards by their recorded seconds in `packages/frontend/src/test/file-times.json`; an unrecorded file
+weighs the median, and a stale record only skews the balance. Refresh it on a Linux machine from `packages/frontend`:
+`npm test -- --maxWorkers=4 --reporter=default --reporter=./src/test/shards.ts`.
 
 `packages/frontend/src/**/*.test.ts(x)` run in jsdom against the in-memory contract server; `e2e/*.spec.ts`
 run Playwright against the built assets and the Node server started by `e2e/server.ts`
