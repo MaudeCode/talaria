@@ -1,0 +1,1 @@
+{"skip": "CI tooling only; caches SwiftPM build products in app-package-tests and packages CI test builds with zstd."}

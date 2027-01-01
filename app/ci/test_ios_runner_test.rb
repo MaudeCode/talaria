@@ -2,6 +2,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "fileutils"
 require "json"
 require "yaml"
 require "open3"
@@ -391,16 +392,120 @@ class TestIOSRunnerTest < Minitest::Test
     steps = action["runs"]["steps"].map { |step| [step["name"], step] }.to_h
     names = steps.keys
     assert_equal(["actions/checkout@v7", "./.github/actions/setup-xcode"], package["steps"][0, 2].map { |step| step["uses"] })
+    [build, package].each do |job|
+      checkout = job["steps"].first
+      assert_equal(0, checkout.dig("with", "fetch-depth"), "#{job["name"]} needs commit history for mtime normalization")
+      assert_equal("blob:none", checkout.dig("with", "filter"), "#{job["name"]} should avoid fetching historical blobs")
+    end
+    # Two-tier SwiftPM caching (TAL-3516): checkouts/repositories keyed on Xcode + Package.resolved, and build products
+    # keyed on Xcode + Package.resolved + Swift sources with a restore-keys prefix.
+    checkouts_cache = steps.fetch("Restore SwiftPM checkouts")
+    assert_equal("actions/cache@v6", checkouts_cache["uses"])
+    %w[app/TalariaKit/.build/checkouts app/TalariaKit/.build/repositories app/TalariaKit/.build/workspace-state.json]
+      .each { |path| assert_includes(checkouts_cache.dig("with", "path"), path) }
+    ["runner.os", "steps.cache-env.outputs.xcode", "hashFiles('app/TalariaKit/Package.resolved')"]
+      .each { |part| assert_includes(checkouts_cache.dig("with", "key"), part) }
+    build_cache = steps.fetch("Restore SwiftPM build products")
+    assert_equal("actions/cache@v6", build_cache["uses"])
+    %w[app/TalariaKit/.build/out app/TalariaKit/.build/arm64-apple-macosx/debug !app/TalariaKit/.build/**/codecov !app/TalariaKit/.build/**/*.profraw]
+      .each { |path| assert_includes(build_cache.dig("with", "path"), path) }
+    ["runner.os", "steps.cache-env.outputs.xcode", "hashFiles('app/TalariaKit/Package.resolved')",
+     "hashFiles('app/TalariaKit/Package.swift', 'app/TalariaKit/Sources/**/*.swift', 'app/TalariaKit/Tests/**/*.swift')"]
+      .each { |part| assert_includes(build_cache.dig("with", "key"), part) }
+    ["runner.os", "steps.cache-env.outputs.xcode", "hashFiles('app/TalariaKit/Package.resolved')"]
+      .each { |part| assert_includes(build_cache.dig("with", "restore-keys"), part) }
+    assert_equal(["Prepare SwiftPM cache", "Restore SwiftPM checkouts", "Restore SwiftPM build products",
+                  "Build the package tests", "Test the package"], names.first(5))
     # Web's recorded responses are a committed fixture, so nothing waits between the build and the tests (TAL-3626).
-    assert_equal(["Build the package tests", "Test the package"], names.first(2))
+    assert_equal(names.index("Build the package tests") + 1, names.index("Test the package"))
     assert_includes(steps.fetch("Build the package tests")["run"], "--only-use-versions-from-resolved-file")
+    assert_includes(steps.fetch("Build the package tests")["run"], "GITHUB_STEP_SUMMARY")
+    assert_includes(steps.fetch("Report coverage")["run"], "codecov")
     # A failed test run still reports its coverage, in either job.
     ["Report coverage", "Upload coverage"].each { |name| assert_equal("${{ !cancelled() }}", steps.fetch(name)["if"]) }
     # "Re-run failed jobs" keeps an earlier build, so a shard awaits the newest attempt at or before its own.
     waiter = File.read(File.expand_path("wait-for-job", __dir__), encoding: "UTF-8")
     ["filter=all", ".run_attempt <= ($ENV.GITHUB_RUN_ATTEMPT | tonumber)", "(.name == $ENV.WAIT_JOB_NAME or"]
       .each { |required| assert_includes(waiter, required) }
-    assert_includes(steps.fetch("Test the package")["run"], "swift test --package-path TalariaKit --skip-build")
+    assert_includes(steps.fetch("Test the package")["run"], "swift test --package-path TalariaKit --skip-build --enable-code-coverage")
+    assert_includes(steps.fetch("Test the package")["run"], "ci/hosted-test-shard check")
+  end
+
+  def test_prepare_swiftpm_cache_reads_xcode_version_and_normalizes_mtimes
+    action = YAML.safe_load_file(File.expand_path("../../.github/actions/app-package-tests/action.yml", __dir__), aliases: true)
+    step = action["runs"]["steps"].find { |candidate| candidate["name"] == "Prepare SwiftPM cache" }
+    refute_nil(step, "Missing Prepare SwiftPM cache step")
+    Dir.mktmpdir("swiftpm-cache-prep") do |root|
+      repo = File.join(root, "repo")
+      Dir.mkdir(repo)
+      git = lambda do |*args, ts: nil|
+        env = ts ? { "GIT_AUTHOR_DATE" => "@#{ts} +0000", "GIT_COMMITTER_DATE" => "@#{ts} +0000" } : {}
+        output, status = Open3.capture2e(
+          env, "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", *args, chdir: repo
+        )
+        assert(status.success?, "git #{args.join(' ')} failed:\n#{output}")
+      end
+      git.call("init", "-b", "main")
+      File.write(File.join(repo, "README.md"), "root\n")
+      Dir.mkdir(File.join(repo, "app"))
+      Dir.mkdir(File.join(repo, "app/TalariaKit"))
+      File.write(File.join(repo, "app/TalariaKit/Base.swift"), "let base = 1\n")
+      File.write(File.join(repo, "app/TalariaKit/Shared.swift"), "let shared = 1\n")
+      git.call("add", ".")
+      git.call("commit", "-m", "initial", ts: 1_700_000_100)
+
+      git.call("checkout", "-b", "feature")
+      File.write(File.join(repo, "app/TalariaKit/Feature.swift"), "let feature = 1\n")
+      File.write(File.join(repo, "app/TalariaKit/Shared.swift"), "let shared = 2\n")
+      git.call("add", ".")
+      git.call("commit", "-m", "feature edit", ts: 1_700_000_200)
+
+      git.call("checkout", "main")
+      File.write(File.join(repo, "app/TalariaKit/MainOnly.swift"), "let mainOnly = 1\n")
+      File.write(File.join(repo, "app/TalariaKit/Shared.swift"), "let shared = 3\n")
+      git.call("add", ".")
+      git.call("commit", "-m", "main edit", ts: 1_700_000_300)
+
+      # Simulate a PR merge commit with an unchanged base file, a clean PR file, and a conflict-resolved file.
+      _, merge_status = Open3.capture2e("git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+                                        "merge", "--no-commit", "--no-ff", "feature", chdir: repo)
+      refute(merge_status.success?, "Expected merge conflict on Shared.swift")
+      File.write(File.join(repo, "app/TalariaKit/Shared.swift"), "let shared = 4\n")
+      git.call("add", "app/TalariaKit/Shared.swift")
+      git.call("commit", "-m", "merge feature", ts: 1_700_000_400)
+
+      # Set every file's mtime to a single fresh checkout timestamp before running the step.
+      %w[Base.swift MainOnly.swift Feature.swift Shared.swift].each do |name|
+        File.utime(1_800_000_000, 1_800_000_000, File.join(repo, "app/TalariaKit", name))
+      end
+
+      dev_dir = File.join(root, "Xcode.app/Contents/Developer")
+      FileUtils.mkdir_p(dev_dir)
+      File.write(File.join(root, "Xcode.app/Contents/version.plist"), <<~XML)
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict>
+          <key>CFBundleShortVersionString</key><string>27.1</string>
+          <key>ProductBuildVersion</key><string>27A9275</string>
+        </dict></plist>
+      XML
+      bin = File.join(root, "bin")
+      Dir.mkdir(bin)
+      File.write(File.join(bin, "xcode-select"), "#!/bin/sh\nprintf '%s\\n' \"$FAKE_DEVELOPER_DIR\"\n")
+      File.chmod(0o755, File.join(bin, "xcode-select"))
+      output_path = File.join(root, "github-output")
+      File.write(output_path, "")
+      output, status = Open3.capture2e(
+        fake_tool_env(bin).merge("DEVELOPER_DIR" => nil, "FAKE_DEVELOPER_DIR" => dev_dir, "GITHUB_OUTPUT" => output_path),
+        "bash", "-c", step.fetch("run"), chdir: repo
+      )
+      assert(status.success?, output)
+      assert_includes(File.read(output_path), "xcode=27.1-27A9275\n")
+      assert_equal(1_700_000_100, File.mtime(File.join(repo, "app/TalariaKit/Base.swift")).to_i)
+      assert_equal(1_700_000_300, File.mtime(File.join(repo, "app/TalariaKit/MainOnly.swift")).to_i)
+      assert_equal(1_700_000_200, File.mtime(File.join(repo, "app/TalariaKit/Feature.swift")).to_i)
+      assert_equal(1_700_000_400, File.mtime(File.join(repo, "app/TalariaKit/Shared.swift")).to_i)
+    end
   end
 
   def test_package_pins_match_the_app
@@ -477,13 +582,18 @@ class TestIOSRunnerTest < Minitest::Test
     assert_equal('ci/build-for-testing "${BUILD_DESTINATION}"', build_steps.fetch("Build for testing")["run"])
     assert_equal(["inputs.mode == 'hosted'"] * 2, build_steps.values_at("Package the test build", "Upload the test build").map { |step| step["if"] })
     assert_includes(build_steps.fetch("Package the test build")["run"], "Products/*.xctestrun Products/Debug-iphonesimulator/Talaria.app")
-    # The artifact is a compressed tar (TAL-1891): every shard unpacks the file the build wrote, and the upload does
-    # not compress it again.
-    archive = "app-build.tar.xz"
-    assert_includes(build_steps.fetch("Package the test build")["run"], archive)
+    # The artifact is a zstd-compressed tar (TAL-3516): every shard unpacks the file the build wrote, and the upload
+    # does not compress it again.
+    archive = "app-build.tar.zst"
+    package_run = build_steps.fetch("Package the test build")["run"]
+    download_run = shard["steps"].find { |step| step["name"] == "Download the test build" }["run"]
+    assert_includes(package_run, archive)
+    assert_includes(package_run, "zstd -9 -T0")
+    assert_includes(package_run, "command -v zstd")
     assert_equal("${{ runner.temp }}/#{archive}", build_steps.fetch("Upload the test build")["with"]["path"])
     assert_equal(0, build_steps.fetch("Upload the test build")["with"]["compression-level"])
-    assert_includes(shard["steps"].find { |step| step["name"] == "Download the test build" }["run"], %(tar -C Build -xf "${RUNNER_TEMP}/#{archive}"))
+    assert_includes(download_run, "command -v zstd")
+    assert_includes(download_run, %(tar -C Build -xf "${RUNNER_TEMP}/#{archive}"))
     # The package checkouts restore from a cache keyed on both pinned graphs; the rest of DerivedData never does, since
     # a fresh checkout's mtimes rebuild everything (TAL-1891).
     packages = jobs.fetch("app-build")["steps"].find { |step| step["uses"].to_s.start_with?("actions/cache@") }

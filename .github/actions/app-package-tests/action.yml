@@ -23,12 +23,193 @@ inputs:
 runs:
   using: composite
   steps:
+    # Read the active Xcode version/build without invoking xcodebuild, and normalize tracked TalariaKit file mtimes
+    # from git commit timestamps so a fresh checkout reuses cached SwiftPM build products instead of recompiling all
+    # files (TAL-3516).
+    - name: Prepare SwiftPM cache
+      id: cache-env
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import os
+        import plistlib
+        import subprocess
+        from pathlib import Path
+
+        developer_dir = os.environ.get("DEVELOPER_DIR") or subprocess.check_output(
+            ["xcode-select", "-p"], text=True
+        ).strip()
+        version_plist = Path(developer_dir).parent / "version.plist"
+        with version_plist.open("rb") as stream:
+            version_data = plistlib.load(stream)
+        xcode_short = str(version_data["CFBundleShortVersionString"]).strip()
+        xcode_build = str(version_data["ProductBuildVersion"]).strip()
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+            output.write(f"xcode={xcode_short}-{xcode_build}\n")
+
+        root = Path.cwd()
+        subpath = "app/TalariaKit"
+        tracked = {
+            path
+            for path in subprocess.check_output(["git", "ls-files", "-z", "--", subpath], cwd=root)
+            .decode("utf-8", "surrogateescape")
+            .split("\0")
+            if path
+        }
+        if not tracked:
+            raise SystemExit(0)
+
+        def latest_commit_mtimes(rev, wanted):
+            if not wanted:
+                return {}
+            found = {}
+            log_out = subprocess.check_output(
+                ["git", "log", "--no-renames", "--format=%x01%ct", "--name-only", "-z", rev, "--", subpath],
+                cwd=root,
+            ).decode("utf-8", "surrogateescape")
+            ts = None
+            for token in log_out.split("\0"):
+                if not token:
+                    continue
+                cleaned = token.lstrip("\n")
+                if cleaned.startswith("\x01"):
+                    ts = int(cleaned[1:])
+                    continue
+                if ts is not None and cleaned in wanted and cleaned not in found:
+                    found[cleaned] = ts
+                    if len(found) == len(wanted):
+                        break
+            return found
+
+        def tree_oids(rev):
+            out = subprocess.check_output(
+                ["git", "ls-tree", "-r", "-z", rev, "--", subpath], cwd=root
+            ).decode("utf-8", "surrogateescape")
+            result = {}
+            for entry in out.split("\0"):
+                if not entry:
+                    continue
+                meta, _, path = entry.partition("\t")
+                parts = meta.split()
+                if len(parts) >= 3:
+                    result[path] = parts[2]
+            return result
+
+        head_parents = subprocess.check_output(
+            ["git", "rev-list", "--parents", "-n", "1", "HEAD"], cwd=root, text=True
+        ).split()[1:]
+        mtimes = {}
+        if len(head_parents) > 1:
+            head_ts = int(
+                subprocess.check_output(["git", "show", "-s", "--format=%ct", "HEAD"], cwd=root, text=True).strip()
+            )
+            head_oids = tree_oids("HEAD")
+            parent_oids = [tree_oids(parent) for parent in head_parents]
+            base_unchanged = set()
+            by_other_parent = {parent: set() for parent in head_parents[1:]}
+            for path in tracked:
+                oid = head_oids.get(path)
+                if oid is None:
+                    continue
+                if oid == parent_oids[0].get(path):
+                    base_unchanged.add(path)
+                    continue
+                matched_parent = next(
+                    (parent for parent, oids in zip(head_parents[1:], parent_oids[1:]) if oids.get(path) == oid),
+                    None,
+                )
+                if matched_parent is not None:
+                    by_other_parent[matched_parent].add(path)
+                else:
+                    # Conflict-resolved or auto-merged in HEAD: neither parent has this exact blob.
+                    mtimes[path] = head_ts
+            mtimes.update(latest_commit_mtimes(head_parents[0], base_unchanged))
+            for parent, paths in by_other_parent.items():
+                if not paths:
+                    continue
+                parent_mtimes = latest_commit_mtimes(parent, paths)
+                base_mtimes = latest_commit_mtimes(head_parents[0], paths)
+                for path in paths:
+                    candidate = parent_mtimes.get(path, head_ts)
+                    mtimes[path] = head_ts if candidate == base_mtimes.get(path) else candidate
+        else:
+            mtimes.update(latest_commit_mtimes("HEAD", tracked))
+
+        updated = 0
+        for rel, commit_ts in mtimes.items():
+            file_path = root / rel
+            if file_path.is_file():
+                os.utime(file_path, (commit_ts, commit_ts))
+                updated += 1
+        print(f"Prepared SwiftPM cache for Xcode {xcode_short} ({xcode_build}); normalized {updated}/{len(tracked)} mtimes")
+        PY
+
+    # Tier 1: pinned SwiftPM package checkouts, mirrors and workspace state, keyed on runner OS, Xcode version and
+    # Package.resolved.
+    - name: Restore SwiftPM checkouts
+      id: spm-checkouts
+      uses: actions/cache@v6
+      with:
+        path: |
+          app/TalariaKit/.build/checkouts
+          app/TalariaKit/.build/repositories
+          app/TalariaKit/.build/workspace-state.json
+        key: swiftpm-checkouts-${{ runner.os }}-${{ steps.cache-env.outputs.xcode }}-${{ hashFiles('app/TalariaKit/Package.resolved') }}
+
+    # Tier 2: incremental SwiftPM build products (Swift Build's .build/out on Xcode 27 and native arm64-apple-macosx/debug),
+    # excluding volatile coverage profiles and logs. Prefix restore-keys reuse compiled dependencies and unchanged files.
+    - name: Restore SwiftPM build products
+      id: spm-build
+      uses: actions/cache@v6
+      with:
+        path: |
+          app/TalariaKit/.build/out
+          app/TalariaKit/.build/debug
+          app/TalariaKit/.build/.buildSystem_debug
+          app/TalariaKit/.build/manifest.pif
+          app/TalariaKit/.build/arm64-apple-macosx/debug
+          app/TalariaKit/.build/build.db
+          app/TalariaKit/.build/debug.yaml
+          app/TalariaKit/.build/manifest.db
+          !app/TalariaKit/.build/**/codecov
+          !app/TalariaKit/.build/**/*.profraw
+          !app/TalariaKit/.build/**/*.profdata
+          !app/TalariaKit/.build/**/*.log
+        key: swiftpm-build-v1-${{ runner.os }}-${{ steps.cache-env.outputs.xcode }}-${{ hashFiles('app/TalariaKit/Package.resolved') }}-${{ hashFiles('app/TalariaKit/Package.swift', 'app/TalariaKit/Sources/**/*.swift', 'app/TalariaKit/Tests/**/*.swift') }}
+        restore-keys: |
+          swiftpm-build-v1-${{ runner.os }}-${{ steps.cache-env.outputs.xcode }}-${{ hashFiles('app/TalariaKit/Package.resolved') }}-
+
     # The committed Package.resolved pins the App's revisions; resolution never drifts from it. Coverage is measured
     # on this run, the one CI Gate counts (TAL-67).
     - name: Build the package tests
       shell: bash
       working-directory: app
-      run: swift build --package-path TalariaKit --build-tests --enable-code-coverage --only-use-versions-from-resolved-file
+      env:
+        CHECKOUTS_HIT: ${{ steps.spm-checkouts.outputs.cache-hit }}
+        BUILD_HIT: ${{ steps.spm-build.outputs.cache-hit }}
+      run: |
+        set -euo pipefail
+        checkouts_status="miss"
+        if [[ "${CHECKOUTS_HIT}" == "true" ]]; then
+          checkouts_status="hit"
+        fi
+        build_status="miss"
+        if [[ "${BUILD_HIT}" == "true" ]]; then
+          build_status="exact-hit"
+        elif [[ -d TalariaKit/.build/out || -d TalariaKit/.build/arm64-apple-macosx/debug ]]; then
+          build_status="partial-hit"
+        fi
+        start_seconds=${SECONDS}
+        swift build --package-path TalariaKit --build-tests --enable-code-coverage --only-use-versions-from-resolved-file
+        build_seconds=$((SECONDS - start_seconds))
+        # Clear any stale coverage profiles before running tests so a restored cache never mixes runs.
+        bin=$(swift build --package-path TalariaKit --show-bin-path)
+        rm -rf "${bin}/codecov"
+        {
+          echo "### Package build"
+          echo "- swift build: ${build_seconds}s (checkouts cache: ${checkouts_status}, build cache: ${build_status})"
+        } >> "${GITHUB_STEP_SUMMARY}"
 
     - name: Test the package
       shell: bash
@@ -75,6 +256,15 @@ runs:
       env:
         PARTIAL: ${{ inputs.plan != '' }}
       run: |
+        set -euo pipefail
+        cleanup_transient() {
+          # Remove volatile coverage profiles and test logs before actions/cache post-job save runs.
+          if [[ -d TalariaKit/.build ]]; then
+            find TalariaKit/.build -name codecov -type d -prune -exec rm -rf {} + 2>/dev/null || true
+            find TalariaKit/.build -type f \( -name '*.profraw' -o -name '*.profdata' -o -name '*.log' \) -delete 2>/dev/null || true
+          fi
+        }
+        trap cleanup_transient EXIT
         [[ "${PARTIAL}" != true ]] || echo "#### Partial coverage: only the selected tests ran" >> "${GITHUB_STEP_SUMMARY}"
         ci/package-coverage coverage >> "${GITHUB_STEP_SUMMARY}"
 
