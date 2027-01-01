@@ -37,7 +37,7 @@ sys.path.insert(0, str(SIDECAR_ROOT / "scripts"))
 pytest.register_assert_rewrite('suite_runner')
 import agent_fork
 from agent_fork import ForkedProcess, ForkHelper
-from suite_runner import PM_STORE, case_layer, harness_process_scan, link_pm_store, needs_agent, process_snapshot
+from suite_runner import PM_STORE, case_layer, harness_process_scan, link_pm_store, needs_agent, process_snapshot, running_case
 
 pytest_plugins = ['suite_runner']
 
@@ -151,6 +151,13 @@ def fork_helper() -> ForkHelper | None:
         return None
 
 
+@pytest.hookimpl(trylast=True)  # after suite_runner names the case, which its launch check needs
+def pytest_runtest_logstart(nodeid):
+    """Load the fork helper before the worker's first Agent case starts its clock. The load is the worker's (TAL-3651)."""
+    if case_layer(nodeid) == "compatibility" and AGENT_DIR and agent_fork.supported():
+        fork_helper()
+
+
 def start_agent(args: list[str], *, real: str = "", **options) -> subprocess.Popen:
     """Start the Agent's interpreter on ``args``; every test starts an Agent process here. ``options`` are ``Popen``'s.
 
@@ -161,7 +168,7 @@ def start_agent(args: list[str], *, real: str = "", **options) -> subprocess.Pop
     """
     command = [str(AGENT_PYTHON), *map(str, args)]
     # A fixture process is no worker: it uses the helper it was forked from, or none.
-    if not real and agent_fork.supported() and AGENT_DIR and (agent_fork.INHERITED or "PYTEST_CURRENT_TEST" in os.environ):
+    if not real and agent_fork.supported() and AGENT_DIR and (agent_fork.INHERITED or running_case()):
         env = dict(options.get("env") or os.environ)
         cwd = str(options.get("cwd") or os.getcwd())
         with _fork_lock:

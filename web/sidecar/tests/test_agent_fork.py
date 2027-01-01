@@ -157,6 +157,20 @@ def test_a_start_outlives_a_dead_helper(helper, tmp_path, monkeypatch):
     assert forked.returncode == ordinary.returncode == 7
 
 
+def test_a_process_a_test_started_loads_no_helper_of_its_own(tmp_path):
+    """It inherits the worker's environment, but only the worker starts enough Agents to be worth a helper."""
+    if not supported():
+        pytest.skip("this system cannot fork Agent processes")
+    code = """
+import sys, conftest
+conftest.AGENT_DIR, conftest.AGENT_PYTHON = sys.argv[1], sys.executable
+conftest.fork_helper = lambda: sys.exit("loaded a helper")
+sys.exit(conftest.start_agent(["-c", ""]).wait())
+"""
+    started = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=pathlib.Path(__file__).parent, capture_output=True, text=True)
+    assert started.returncode == 0, started.stderr
+
+
 def test_the_helper_declines_a_command_that_would_load_something_else(helper, tmp_path):
     stand_in, unrelated = tmp_path / "stand-in", tmp_path / "unrelated"
     for directory, module in ((stand_in, "shared_library.py"), (unrelated, "another.py")):

@@ -13,7 +13,8 @@ import hashlib
 import json
 from pathlib import Path
 
-# Sidecar jobs on a pull request or a main push, which check one Agent release.
+# Sidecar jobs on a pull request or a main push, which check one Agent release. With seven the
+# average job took 14% longer (TAL-3651).
 SHARDS = 8
 # Sidecar jobs per supported release on a full run, which nobody waits for: fewer, to leave job slots free (TAL-3627).
 FULL_SHARDS = 5

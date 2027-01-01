@@ -22,6 +22,12 @@ import traceback
 import xml.etree.ElementTree as ET
 
 WORKERS = "TALARIA_SIDECAR_WORKERS"
+# The split depends on the worker count, so every shard job takes this one whatever its host. A hosted runner has four
+# CPUs, and one worker's Agent processes can keep more than one busy, so five workers slow every case and bring the
+# longest near their 30 s budget. So a shard runs cases recorded at TIGHT_SECONDS or more first, and two at a time.
+SHARD_WORKERS = 5
+TIGHT_SECONDS = 12.0
+TIGHT_WORKERS = 2
 # The longest real case ID is under 500 characters.
 MAX_CASE_ID = 1024
 
@@ -45,9 +51,9 @@ def worker_count(value=None):
 
 
 DURATIONS = Path(__file__).resolve().parents[1] / 'tests/case_durations.json'
-# Shard 1 sets up Node and builds contracts and server for cases marked requires_server; count ~45 s of wall build
-# time as worker-seconds across TALARIA_SIDECAR_WORKERS=2 so shard 1 finishes alongside Node-less shards (TAL-3642).
-SERVER_BUILD_WEIGHT = 90.0
+# Shard 1 sets up Node and builds contracts and server for cases marked requires_server, so each of its workers starts
+# about this much later than a Node-less shard's (TAL-3642).
+SERVER_BUILD_SECONDS = 30.0
 # A case marked pm_store reaches a real PM admission or venv sync. PM keeps its toolchain and uv cache machine-scoped under
 # the default Hermes root, shared by every profile; a disposable root would fill them again in each case.
 # The runner seeds one store before workers start and names it in PM_STORE; conftest.share_pm_store links a case's root
@@ -88,57 +94,105 @@ def warm_pm_store(state):
     return store
 
 
+def warm_agent(state):
+    """Import the Agent once while pytest collects. A job's first import compiles and reads thousands of files, and the
+    workers' longest cases, which run first, would all pay for it within their time budget (TAL-3651)."""
+    home, agent = state / 'agent-warm', os.environ['TALARIA_WEB_AGENT_DIR']
+    home.mkdir()
+    env = {key: os.environ[key] for key in ('PATH', 'LD_LIBRARY_PATH') if key in os.environ}
+    env.update(HOME=str(home), TMPDIR=str(home), HERMES_HOME=str(home / 'hermes'), PYTHONPATH=agent, TIRITH_ENABLED='0',
+               HERMES_DISABLE_LAZY_INSTALLS='1')
+    return subprocess.Popen([os.environ['TALARIA_WEB_PYTHON'], '-c', 'import gateway.run, hermes_cli.web_server, run_agent'], cwd=agent, env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
 def family(nodeid):
     return nodeid.split('[', 1)[0]
 
 
 def case_weights(nodeids, layers, recorded):
-    """Recorded seconds per case, keyed by test function; an unrecorded case weighs its layer's median. A stale
+    """Recorded seconds per case, its own or its test function's; an unrecorded case weighs its layer's median. A stale
     record only skews balance: every case is still dealt to exactly one group."""
-    known = {node: recorded[family(node)] for node in nodeids if family(node) in recorded}
+    known = {node: recorded.get(node, recorded.get(family(node))) for node in nodeids if {node, family(node)} & recorded.keys()}
     medians = {layer: statistics.median([seconds for node, seconds in known.items() if layers[node] == layer] or [1.0])
                for layer in {layers[node] for node in nodeids}}
     return {node: known.get(node, medians[layers[node]]) for node in nodeids}
 
 
-def balance(nodeids, weights, count, *, pinned=(), pinned_overhead=0.0):
-    """Longest-processing-time first: each case, slowest first, joins the group with the least estimated time (then
-    the fewest cases). Returns (estimated seconds, cases) pairs. Cases in ``pinned`` stay in group 0, which also starts
-    with ``pinned_overhead`` seconds when any pinned case is present."""
-    groups = [[0.0, 0, index, []] for index in range(min(count, len(nodeids)))]
-    if not groups:
-        return []
-    pinned_set = set(pinned)
-    pinned_nodes = [node for node in nodeids if node in pinned_set]
-    if pinned_nodes:
-        groups[0][0] += pinned_overhead
-        for node in sorted(pinned_nodes, key=lambda node: -weights[node]):
-            groups[0][0] += weights[node]
-            groups[0][1] += 1
-            groups[0][3].append(node)
-    for node in sorted((node for node in nodeids if node not in pinned_set), key=lambda node: -weights[node]):
-        group = min(groups)
-        group[0] += weights[node]
-        group[1] += 1
-        group[3].append(node)
+def fixture_starts(nodeids, fixtures, recorded):
+    """Each case's shared module fixture and what one start of it costs. An unrecorded fixture costs nothing.
+    ponytail: one fixture per case, its costliest; charge every one when a case uses two slow ones."""
+    costs = {node: max((recorded.get(name, 0), name) for name in fixtures[node]) for node in nodeids if fixtures.get(node)}
+    return {node: (name, seconds) for node, (seconds, name) in costs.items() if seconds}
+
+
+def deal(units, count, pinned=(), first=0):
+    """Longest-processing-time first: each (seconds, cases) unit, slowest first, joins the group with the least
+    estimated time (then the fewest cases). A unit holding a ``pinned`` case joins one of the ``first`` groups, which
+    start later by the server build."""
+    groups = [[SERVER_BUILD_SECONDS if index < first else 0.0, 0, index, []] for index in range(count)]
+    for seconds, cases in sorted(units, key=lambda unit: -unit[0]):
+        group = min(groups[:first] if first and not pinned.isdisjoint(cases) else groups)
+        group[0] += seconds
+        group[1] += len(cases)
+        group[3] += cases
     return [(estimate, cases) for estimate, _, _, cases in groups]
 
 
+def balance(nodeids, weights, count, starts=None, pinned=(), first=0):
+    """Deal cases into ``count`` groups, some of them empty when cases are few, as (estimated seconds, cases) pairs.
+    Cases that share a module fixture (``starts``, from fixture_starts) stay in one group, which pays one start, unless
+    splitting them over more groups, each paying its own, makes the slowest group faster (TAL-3651)."""
+    starts = starts or {}
+    pinned = set(pinned)
+    alone, shared, parts = [], defaultdict(list), {}
+    for node in nodeids:
+        (shared[starts[node]] if node in starts else alone).append((weights[node], [node]))
+
+    def groups(parts):
+        return deal(alone + [(start + seconds, cases) for (name, start), units in shared.items()
+                             for seconds, cases in deal(units, parts.get((name, start), 1))], count, pinned, first)
+
+    for fixture, units in shared.items():
+        # Rounded, so float noise never buys a start.
+        parts[fixture] = min(range(1, min(count, len(units)) + 1), key=lambda split: round(
+            max(estimate for estimate, _ in groups({**parts, fixture: split})), 3))
+    return groups(parts)
+
+
 def record_durations(report, destination=DURATIONS):
-    """Mean seconds per case for each test function in a merged JUnit report, written byte-for-byte reproducibly."""
-    cases = defaultdict(float)
-    for case in ET.parse(report).iter('testcase'):
-        cases[case.find("properties/property[@name='talaria_nodeid']").get('value')] += float(case.get('time', '0'))
-    functions = defaultdict(list)
+    """Mean seconds per case for each test function in a merged JUnit report, each parametrized case of TIGHT_SECONDS or
+    more on its own, and seconds per start of each shared module fixture, written byte-for-byte reproducibly. In each
+    worker, the first case to use a fixture also paid its start: the start is what those cases took beyond their
+    function's other cases."""
+    cases, starting = defaultdict(float), {}
+    for suite in ET.parse(report).iter('testsuite'):
+        started = set()
+        for case in suite.iter('testcase'):
+            node = case.find("properties/property[@name='talaria_nodeid']").get('value')
+            cases[node] += float(case.get('time', '0'))
+            for shared in case.findall("properties/property[@name='talaria_fixture']"):
+                if shared.get('value') not in started:
+                    started.add(shared.get('value'))
+                    starting[node] = shared.get('value')
+    functions, starts = defaultdict(list), defaultdict(list)
     for node, seconds in cases.items():
-        functions[family(node)].append(seconds)
-    means = {name: round(sum(values) / len(values), 3) for name, values in sorted(functions.items())}
-    Path(destination).write_text(json.dumps(means, indent=1) + '\n')
+        if node not in starting:
+            functions[family(node)].append(seconds)
+    slow = {node: seconds for node, seconds in cases.items() if family(node) != node and node not in starting and seconds >= TIGHT_SECONDS}
+    means = {name: sum(rest) / len(rest) for name, values in functions.items()
+             for rest in [[seconds for seconds in values if seconds < TIGHT_SECONDS] or values]}
+    for node, fixture in starting.items():
+        # A function whose every case started the fixture is charged as the start alone.
+        starts[fixture].append(cases[node] - means.setdefault(family(node), 0.0))
+    means.update({fixture: max(0.0, sum(values) / len(values)) for fixture, values in starts.items()})
+    means.update(slow)
+    Path(destination).write_text(json.dumps({name: round(seconds, 3) for name, seconds in sorted(means.items())}, indent=1) + '\n')
 
 
 # Pytest plugin hooks. The collection and execution journal is independent of
 # JUnit, which can contain an extra testcase for a teardown error.
-_collected, _started, _layers, _pm_store, _requires_server = [], [], {}, [], []
+_collected, _started, _layers, _fixtures, _pm_store, _requires_server = [], [], {}, {}, [], []
 _inventory, _active_case, _harness_launch = {}, None, False
 _launches, _violations = [], []
 _active_phase = 'collection'
@@ -212,6 +266,11 @@ def harness_process_scan():
         _harness_launch = previous
 
 
+def running_case():
+    """The case this process runs. None in a process a test started, which inherits PYTEST_CURRENT_TEST."""
+    return _active_case
+
+
 def pytest_runtest_logreport(report):
     global _active_case, _active_phase
     _active_phase = {'setup': 'call', 'call': 'teardown', 'teardown': 'collection'}[report.when]
@@ -226,6 +285,12 @@ def case_layer(nodeid):
 def needs_agent(item):
     return (item.get_closest_marker('requires_agent') is not None
             or not {'sidecar', 'handshaken', 'lock_watched'}.isdisjoint(item.fixturenames))
+
+
+def module_fixtures(item):
+    """The module fixtures a case uses, which every case in the same worker and module shares."""
+    return [item.nodeid.split('::', 1)[0] + '::' + name
+            for name, definitions in item._fixtureinfo.name2fixturedefs.items() if definitions[-1].scope == 'module']
 
 
 def pytest_collection_modifyitems(items, config):
@@ -251,12 +316,15 @@ def pytest_collection_modifyitems(items, config):
     items[:] = selected
     for item in items:
         item.user_properties.append(("talaria_nodeid", item.nodeid))
+        item.user_properties += [("talaria_fixture", name) for name in module_fixtures(item)]
 
 
 def pytest_collection_finish(session):
     _collected.extend(item.nodeid for item in session.items)
     for item in session.items:
         _layers[item.nodeid] = case_layer(item.nodeid)
+        if names := module_fixtures(item):
+            _fixtures[item.nodeid] = names
         if item.get_closest_marker('pm_store'):
             _pm_store.append(item.nodeid)
         if item.get_closest_marker('requires_server'):
@@ -281,8 +349,9 @@ def pytest_sessionfinish(session):
         if session is not None:
             session.exitstatus = 1
     if path := os.environ.get('TALARIA_PYTEST_MANIFEST'):
-        Path(path).write_text(json.dumps({'collected': _collected, 'started': _started, 'layers': _layers, 'pm_store': _pm_store,
-                                           'requires_server': _requires_server, 'launches': _launches, 'violations': _violations}))
+        Path(path).write_text(json.dumps({'collected': _collected, 'started': _started, 'layers': _layers, 'fixtures': _fixtures,
+                                           'pm_store': _pm_store, 'requires_server': _requires_server, 'launches': _launches,
+                                           'violations': _violations}))
 
 
 def layer_arguments(args):
@@ -319,20 +388,41 @@ def shard_argument(args):
     return remaining, shard
 
 
-def shard_cases(nodeids, layers, weights, index, count, *, pinned=(), pinned_overhead=0.0):
-    """Each layer's cases, dealt by recorded duration: every shard computes the same split from the same collection and
-    the same committed record, so each case runs in exactly one. Pinned cases stay in shard 1, whose balance carries
-    ``pinned_overhead`` once when any pinned case is selected."""
-    chosen, pinned_set, overhead = [], set(pinned), pinned_overhead
+def shard_cases(nodeids, layers, weights, starts, index, count, workers, pinned=()):
+    """Each layer's cases, dealt by recorded duration to the workers of every shard at once: every shard computes the
+    same split from the same collection, committed record and worker count, so each case runs in exactly one. The
+    ``pinned`` cases run in shard 1, whose workers wait for the server build. A tight case also costs the slot that
+    worker_plan leaves empty beside it."""
+    chosen = []
+    weights = {node: seconds * max(1, workers / TIGHT_WORKERS) if seconds >= TIGHT_SECONDS else seconds
+               for node, seconds in weights.items()}
     for layer in dict.fromkeys(layers[node] for node in nodeids):
-        layer_nodes = [node for node in nodeids if layers[node] == layer]
-        has_pinned = any(node in pinned_set for node in layer_nodes)
-        groups = balance(layer_nodes, weights, count, pinned=pinned_set, pinned_overhead=overhead if has_pinned else 0.0)
-        if has_pinned:
-            overhead = 0.0
-        if index <= len(groups):
-            chosen += groups[index - 1][1]
+        cases = [node for node in nodeids if layers[node] == layer]
+        first = 0 if set(pinned).isdisjoint(cases) else workers
+        groups = balance(cases, weights, count * workers, starts, pinned, first)
+        shards = [(0.0, sum((group for _, group in groups[:first]), []))] if first else []
+        shards += deal(groups[first:], count - len(shards))
+        chosen += shards[index - 1][1]
     return chosen
+
+
+def worker_plan(nodeids, layers, weights, starts, count, shard):
+    """Every layer's balanced (tight, estimated seconds, layer, cases) groups, longest first. They share one pool of
+    ``count`` workers. In a shard, the tight cases form groups of their own that run before the others."""
+    tight = {node for node in nodeids if shard and weights[node] >= TIGHT_SECONDS}
+    groups = []
+    for layer in dict.fromkeys(layers[node] for node in nodeids):
+        cases = [node for node in nodeids if layers[node] == layer]
+        groups += [(True, estimate, layer, group) for estimate, group in
+                   balance([node for node in cases if node in tight], weights, min(count, TIGHT_WORKERS), starts)]
+        groups += [(False, estimate, layer, group) for estimate, group in
+                   balance([node for node in cases if node not in tight], weights, count, starts)]
+    return sorted((entry for entry in groups if entry[3]), key=lambda entry: (not entry[0], -entry[1]))
+
+
+def has_room(running, count):
+    """Whether another group may start: a tight group never shares the host with more than one other."""
+    return len(running) < (min(count, TIGHT_WORKERS) if any(tight for tight, *_ in running) else count)
 
 
 def report_argument(args):
@@ -523,7 +613,7 @@ def run(args):
     remaining, layers = layer_arguments(remaining)
     if shard and remaining:
         raise ValueError('--shard runs the full suite and takes no other selection')
-    count = worker_count(os.environ.get(WORKERS))
+    count = worker_count(os.environ.get(WORKERS, str(SHARD_WORKERS) if shard else None))
     selected = 1 if remaining else count
     print(f"Sidecar pytest: workers={selected}, host budget={os.environ.get('TALARIA_SIDECAR_TOTAL_WORKERS', count)}", flush=True)
     diagnostics = Path(str(report) + ".workers") if report else Path(__file__).resolve().parents[2] / ".codex-tmp/sidecar-pytest"
@@ -564,6 +654,10 @@ def run(args):
             return job, proc
 
         try:
+            agent = os.environ.get('TALARIA_WEB_PYTHON') and os.environ.get('TALARIA_WEB_AGENT_DIR')
+            warming = warm_agent(state) if shard and agent and 'compatibility' in layers else None
+            if warming:
+                processes.append(warming)
             job, collection = launch("collection", [*remaining, "--collect-only"], complete=not remaining)
             if wait_for(collection, processes):
                 raise ValueError("pytest collection failed")
@@ -584,11 +678,12 @@ def run(args):
                 return 0
             recorded = json.loads(DURATIONS.read_text()) if DURATIONS.exists() else {}
             weights = case_weights(expected, collected['layers'], recorded)
+            starts = fixture_starts(expected, collected['fixtures'], recorded)
             suite = None
             if shard:
                 suite = {'shard': f'{shard[0]}/{shard[1]}', 'suite': expected}
-                expected = shard_cases(expected, collected['layers'], weights, *shard,
-                                       pinned=collected.get('requires_server', ()), pinned_overhead=SERVER_BUILD_WEIGHT)
+                expected = shard_cases(expected, collected['layers'], weights, starts, *shard, selected,
+                                       collected['requires_server'])
                 if not expected:
                     raise ValueError(f'shard {shard[0]}/{shard[1]} selected no cases')
             if set(expected) & set(collected['pm_store']) and os.environ.get('TALARIA_WEB_PYTHON'):
@@ -596,23 +691,22 @@ def run(args):
                 print(f"Seeded the shared PM store: {pm_store}", flush=True)
             print(f"Collected {len(nodeids)} cases; selected {len(expected)} in {layers}"
                   f"{f' for shard {shard[0]}/{shard[1]}' if shard else ''}; diagnostics: {output}", flush=True)
-            # Every layer's balanced groups share one pool of `selected` slots, longest estimate first.
-            pending = sorted(((estimate, layer, group) for layer in layers for estimate, group in balance(
-                [node for node in expected if collected['layers'][node] == layer], weights, selected)),
-                key=lambda entry: -entry[0])
+            pending = worker_plan(expected, collected['layers'], weights, starts, selected, shard)
+            if warming:  # A failed import shows in the cases that need the Agent.
+                wait_for(warming, processes)
             jobs, running, failed = [], [], False
             while pending or running:
-                while pending and len(running) < selected:
-                    estimate, layer, group = pending.pop(0)
+                while pending and has_room(running, selected):
+                    tight, estimate, layer, group = pending.pop(0)
                     name = f'worker-{len(jobs) + 1}'
                     selection = remaining if remaining else list(dict.fromkeys(node.split('::', 1)[0] for node in group))
                     job, proc = launch(name, [f"--junitxml={output / name / 'junit.xml'}",
                                               f'--talaria-layer={layer}', *selection], layer, cases=group)
                     jobs.append((job, group, proc))
-                    running.append((job, proc, layer, group, estimate, time.monotonic()))
-                for entry in [entry for entry in running if entry[1].poll() is not None]:
+                    running.append((tight, job, proc, layer, group, estimate, time.monotonic()))
+                for entry in [entry for entry in running if entry[2].poll() is not None]:
                     running.remove(entry)
-                    job, proc, layer, group, estimate, started = entry
+                    _, job, proc, layer, group, estimate, started = entry
                     print(f'{job.name} ({layer}): exit={proc.returncode}, cases={len(group)}, '
                           f'estimated={estimate:.1f}s, actual={time.monotonic() - started:.1f}s', flush=True)
                     failed |= proc.returncode != 0

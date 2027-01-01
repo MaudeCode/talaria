@@ -89,8 +89,9 @@ def shared_owner(tmp_path_factory):
 
 
 @requires_agent
-@pytest.mark.parametrize("mode", ["shared", "reactions", "reaction-watch", "images", "batch", "approval", "approval-tell", "clarify", "detail",
-                                  "queued-controls", "model", pytest.param("voice-stop", marks=pytest.mark.requires_server), "connections", "work", "complete", "handoff", "transcript", "bridge", "commands",
+# The first mode in a worker also waits for the owner's boot, so the shortest lead (TAL-3651).
+@pytest.mark.parametrize("mode", ["clarify", "images", "approval", "work", "shared", "reactions", "reaction-watch", "batch", "approval-tell", "detail",
+                                  "queued-controls", "model", pytest.param("voice-stop", marks=pytest.mark.requires_server), "connections", "complete", "handoff", "transcript", "bridge", "commands",
                                   "frame-limit"])
 def test_real_native_owner_shared_admission_and_detach(request, shared_owner, mode):
     shared_owner(request, mode)
@@ -143,7 +144,7 @@ def test_owner_boot_failure_stops_the_sibling():
 
 
 @requires_agent
-@pytest.mark.parametrize("scenario", ["controls", "restart-config", "restart-safe", "safe", "safe-sibling", "safe-error"])
+@pytest.mark.parametrize("scenario", ["controls", "ignore-config", "restart-config", "restart-safe", "safe", "safe-sibling", "safe-error"])
 def test_real_owner_diagnostic_execution_modes(request, tmp_path, scenario):
     run_owner_peer(request, tmp_path, "gateway_execution_peer.py", [scenario])
 

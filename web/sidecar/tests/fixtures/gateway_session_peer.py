@@ -5,6 +5,7 @@ mode in OWN_OWNER needs owner state of its own and runs alone. With --serve, one
 of stdin and answers with that mode's MODES line, so tests share its boot and first-turn warmup (TAL-1780, TAL-2493).
 """
 import asyncio
+import functools
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -176,6 +177,10 @@ async def probe(home, peer, desc, *, require_gap=False):
                     if frame.get("method") == "stream" and frame["params"]["event"] == "snapshot" and frame["params"]["data"].get("replay_gap"):
                         assert frame["params"]["data"]["snapshot"]["session_id"] == sid, frame
                         break
+                # The gap is this mode's whole contract. "shared" proves the rest of this probe.
+                peer.release.set()
+                await drained(call)
+                return
             viewer.request("rpc.cancel", {"id": watch_id})
             while True:
                 frame = await asyncio.to_thread(viewer.next_message, 20)
@@ -719,7 +724,9 @@ async def probe_frame_limit(home, peer, desc):
             pass
         sent = await asyncio.to_thread(call, "submit", request_id="frame-limit-send", text="FRAME_LIMIT_SEND")
         assert sent["state"] == "attached" and sent["receipt"]["admission_id"], sent
-        await drained(call)
+        # Each snapshot would carry all nine rows again. The receipt settles the same turn without them.
+        await polled(functools.partial(call, admission_id=sent["receipt"]["admission_id"]), "receipt",
+                     lambda read: read["receipt"] and read["receipt"]["status"] == "terminal")
         from contextlib import closing
         import sqlite3
         with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
@@ -821,11 +828,10 @@ async def reasoning_chat(home, desc, sidecar, request_id):
     return ReasoningChat(home, sidecar, created["result"]["session_id"])
 
 
-async def probe_reasoning(home, peer, desc):
+async def probe_reasoning(home, peer, desc, sidecar):
     """One chat's own level on a real owner: it follows the profile until picked, a pick holds through a profile edit, a
     busy pick waits for the turn, a stale fence changes nothing, a reset follows the profile again, and a model pick
     carries its level."""
-    sidecar = SidecarProcess(home)
     try:
         chat = await reasoning_chat(home, desc, sidecar, "reasoning-create")
         call, current, mutate, level, profile_level, settles_on = chat.call, chat.current, chat.mutate, chat.level, chat.profile_level, chat.settles_on
@@ -865,27 +871,22 @@ async def probe_reasoning(home, peer, desc):
         assert combined["snapshot"]["revision"] == before + 1, combined
     finally:
         peer.release.set()
-        sidecar.close()
 
 
-async def probe_reasoning_restart(home, peer, desc, proc, env):
+async def probe_reasoning_restart(home, desc, proc, sidecar, restart):
     """A picked level outlives an owner restart and still ignores a profile edit; a reset then follows the profile."""
-    sidecar = SidecarProcess(home)
-    try:
-        chat = await reasoning_chat(home, desc, sidecar, "reasoning-restart-create")
-        chat.profile_level("medium")
-        await chat.settles_on("medium")
-        picked = await asyncio.to_thread(chat.mutate, "reasoning-set", "reasoning", {"effort": "high"})
-        assert picked["state"] == "attached" and picked["snapshot"]["info"]["reasoning_effort"] == "high", picked
-        proc.kill()
-        proc.wait(timeout=10)
-        with daemon(agent, home, env, barrier=False):
-            chat.profile_level("low")
-            assert await asyncio.to_thread(chat.level) == "high"
-            await asyncio.to_thread(chat.mutate, "reasoning-reset-after-restart", "reasoning", {"effort": None})
-            await chat.settles_on("low")
-    finally:
-        sidecar.close()
+    chat = await reasoning_chat(home, desc, sidecar, "reasoning-restart-create")
+    chat.profile_level("medium")
+    await chat.settles_on("medium")
+    picked = await asyncio.to_thread(chat.mutate, "reasoning-set", "reasoning", {"effort": "high"})
+    assert picked["state"] == "attached" and picked["snapshot"]["info"]["reasoning_effort"] == "high", picked
+    proc.kill()
+    proc.wait(timeout=10)
+    with restart(proc):
+        chat.profile_level("low")
+        assert await asyncio.to_thread(chat.level) == "high"
+        await asyncio.to_thread(chat.mutate, "reasoning-reset-after-restart", "reasoning", {"effort": None})
+        await chat.settles_on("low")
 
 
 async def probe_voice_stop(home, peer, desc):
@@ -989,7 +990,7 @@ async def probe_control(home, peer, desc, kind, instruction=None):
         sidecar.close()
 
 
-async def probe_session_open(home, peer, desc):
+async def probe_session_open(home, peer, desc, sidecar, viewer):
     """TAL-2054: only a viewer opening the chat is an open. Web's snapshot polls and controls reach the owner as
     reconnects, so a profile's on_session_open consumer sees the watch alone and a slow one never holds a Web turn."""
     log = home / "opens.jsonl"
@@ -1010,66 +1011,61 @@ async def probe_session_open(home, peer, desc):
             await asyncio.sleep(POLL_SECONDS)
         return delivered(since)
 
-    sidecar, viewer = SidecarProcess(home), SidecarProcess(home)
-    try:
-        async with websocket(home, desc) as native:
-            created = await rpc(native, "session.create", request_id="open-create", source="cli", toolsets=["terminal"])
-            sid = created["result"]["session_id"]
-        deadline = time.monotonic() + 30
-        while delivered(0) != ["create"]:
-            assert time.monotonic() < deadline, log.read_text() if log.exists() else "no on_session_open delivery"
-            await asyncio.sleep(POLL_SECONDS)
+    async with websocket(home, desc) as native:
+        created = await rpc(native, "session.create", request_id="open-create", source="cli", toolsets=["terminal"])
+        sid = created["result"]["session_id"]
+    deadline = time.monotonic() + 30
+    while delivered(0) != ["create"]:
+        assert time.monotonic() < deadline, log.read_text() if log.exists() else "no on_session_open delivery"
+        await asyncio.sleep(POLL_SECONDS)
 
-        def call(action, **params):
-            return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": sid, "action": action, **params})
-        # A poll then a submit, while the consumer holds each delivery past the turn's OPEN_TURN_WAIT_S bound.
-        polled = time.time()
-        log.with_suffix(".slow").touch()
-        assert (await asyncio.to_thread(call, "snapshot"))["state"] == "attached"
-        # TAL-2072: a history read is the owner's stored read, never an open.
-        assert (await asyncio.to_thread(call, "transcript", order="latest", limit=50))["state"] == "attached"
-        submitted = time.monotonic()
-        assert (await asyncio.to_thread(call, "submit", request_id="open-turn", text="Run fixture control"))["state"] == "attached"
-        while not any("Run fixture control" in json.dumps(request.get("messages")) for request in peer.requests):
-            assert time.monotonic() - submitted < 25, "the submitted turn did not reach the provider"
-            await asyncio.sleep(.05)
-        reached = time.monotonic() - submitted
-        # The owner logs each turn it released past its OPEN_TURN_WAIT_S hold on a pending open, and the consumer holds
-        # every delivery longer than that. That record says whether the turn waited; its time to reach the provider
-        # does not, because a loaded runner spends seconds building the turn itself (TAL-2281, TAL-2344).
-        errors = home / "logs/errors.log"
-        held = [line for line in (errors.read_text().splitlines() if errors.exists() else [])
-                if f"on_session_open for {sid} still running" in line]
-        assert not held, f"the submitted turn waited on an open ({reached:.1f} s to reach the provider): {held}"
-        while not (parked := await asyncio.to_thread(call, "snapshot"))["snapshot"]["prompts"]:
-            assert time.monotonic() - submitted < 30, parked
-            await asyncio.sleep(POLL_SECONDS)
-        log.with_suffix(".slow").unlink()
-        opened = await barrier(polled)
-        assert opened == ["resume"], f"Web's snapshot, transcript and submit were delivered as opens: {opened} (the last is the barrier); the turn waited {reached:.1f} s"
+    def call(action, **params):
+        return sidecar.result("gateway.session", {"profile_home": str(home), "session_id": sid, "action": action, **params})
+    # A poll then a submit, while the consumer holds each delivery past the turn's OPEN_TURN_WAIT_S bound.
+    polled = time.time()
+    log.with_suffix(".slow").touch()
+    assert (await asyncio.to_thread(call, "snapshot"))["state"] == "attached"
+    # TAL-2072: a history read is the owner's stored read, never an open.
+    assert (await asyncio.to_thread(call, "transcript", order="latest", limit=50))["state"] == "attached"
+    submitted = time.monotonic()
+    assert (await asyncio.to_thread(call, "submit", request_id="open-turn", text="Run fixture control"))["state"] == "attached"
+    while not any("Run fixture control" in json.dumps(request.get("messages")) for request in peer.requests):
+        assert time.monotonic() - submitted < 25, "the submitted turn did not reach the provider"
+        await asyncio.sleep(.05)
+    reached = time.monotonic() - submitted
+    # The owner logs each turn it released past its OPEN_TURN_WAIT_S hold on a pending open, and the consumer holds
+    # every delivery longer than that. That record says whether the turn waited; its time to reach the provider
+    # does not, because a loaded runner spends seconds building the turn itself (TAL-2281, TAL-2344).
+    errors = home / "logs/errors.log"
+    held = [line for line in (errors.read_text().splitlines() if errors.exists() else [])
+            if f"on_session_open for {sid} still running" in line]
+    assert not held, f"the submitted turn waited on an open ({reached:.1f} s to reach the provider): {held}"
+    while not (parked := await asyncio.to_thread(call, "snapshot"))["snapshot"]["prompts"]:
+        assert time.monotonic() - submitted < 30, parked
+        await asyncio.sleep(POLL_SECONDS)
+    log.with_suffix(".slow").unlink()
+    opened = await barrier(polled)
+    assert opened == ["resume"], f"Web's snapshot, transcript and submit were delivered as opens: {opened} (the last is the barrier); the turn waited {reached:.1f} s"
 
-        # The watch is the viewer opening the chat; every control alongside it is not.
-        watched = time.time()
-        watch_id = viewer.request("gateway.session", {"profile_home": str(home), "session_id": sid, "action": "watch"})
-        frame = await asyncio.to_thread(viewer.next_message, 20)
-        assert frame["method"] == "stream" and frame["params"]["event"] == "snapshot", frame
-        prompt = parked["snapshot"]["prompts"][0]
-        told = await asyncio.to_thread(call, "steer", execution_generation=prompt["execution_generation"], text="OPEN_STEER")
-        assert told["state"] == "attached", told
-        answered = await asyncio.to_thread(call, "approval", prompt_id=prompt["prompt_id"],
-                                           execution_generation=prompt["execution_generation"], choice="deny")
-        assert answered["state"] == "attached", answered
-        while (final := await asyncio.to_thread(call, "snapshot"))["snapshot"]["pending"] or final["snapshot"]["running"]:
-            assert time.monotonic() - submitted < 60, final
-            await asyncio.sleep(POLL_SECONDS)
-        viewer.request("rpc.cancel", {"id": watch_id})
-        while (await asyncio.to_thread(viewer.next_message, 20)).get("id") != watch_id:
-            pass
-        opened = await barrier(watched)
-        assert opened == ["resume", "resume"], f"only the watch and the barrier are opens: {opened}"
-    finally:
-        sidecar.close()
-        viewer.close()
+    # The watch is the viewer opening the chat; every control alongside it is not.
+    watched = time.time()
+    watch_id = viewer.request("gateway.session", {"profile_home": str(home), "session_id": sid, "action": "watch"})
+    frame = await asyncio.to_thread(viewer.next_message, 20)
+    assert frame["method"] == "stream" and frame["params"]["event"] == "snapshot", frame
+    prompt = parked["snapshot"]["prompts"][0]
+    told = await asyncio.to_thread(call, "steer", execution_generation=prompt["execution_generation"], text="OPEN_STEER")
+    assert told["state"] == "attached", told
+    answered = await asyncio.to_thread(call, "approval", prompt_id=prompt["prompt_id"],
+                                       execution_generation=prompt["execution_generation"], choice="deny")
+    assert answered["state"] == "attached", answered
+    while (final := await asyncio.to_thread(call, "snapshot"))["snapshot"]["pending"] or final["snapshot"]["running"]:
+        assert time.monotonic() - submitted < 60, final
+        await asyncio.sleep(POLL_SECONDS)
+    viewer.request("rpc.cancel", {"id": watch_id})
+    while (await asyncio.to_thread(viewer.next_message, 20)).get("id") != watch_id:
+        pass
+    opened = await barrier(watched)
+    assert opened == ["resume", "resume"], f"only the watch and the barrier are opens: {opened}"
 
 
 async def probe_batch(home, peer, desc):
@@ -1621,15 +1617,12 @@ def probe_recovery(home, peer, env):
             await asyncio.sleep(POLL_SECONDS)
         assert "RECOVERY_ACK_AFTER_UNKNOWN" in json.dumps(final["snapshot"]["messages"]), final
 
-    with daemon(agent, home, env, barrier=True) as (proc, desc):
-        asyncio.run(first(desc, proc))
-    peer.release.set()
-    sidecar = SidecarProcess(home)
-    try:
-        with daemon(agent, home, env, barrier=False):
+    with closing(SidecarProcess(home)) as sidecar, PHASES.successor(agent, home, env) as restart:
+        with daemon(agent, home, env, barrier=True, warm_sidecars=(sidecar,)) as (proc, desc):
+            asyncio.run(first(desc, proc))
+        peer.release.set()
+        with restart(proc):
             asyncio.run(recovered(sidecar))
-    finally:
-        sidecar.close()
     # Verify durable terminal admission rows directly in state.db rather than booting a third daemon and second sidecar
     # solely to re-check empty pending queues (TAL-3147).
     with closing(sqlite3.connect((home / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
@@ -1817,10 +1810,6 @@ def run_on_owner(mode, home, peer, desc, proc, env):
         return probe_model(home, peer, desc)
     if mode == "voice-stop":
         return probe_voice_stop(home, peer, desc)
-    if mode == "reasoning":
-        return probe_reasoning(home, peer, desc)
-    if mode == "reasoning-restart":
-        return probe_reasoning_restart(home, peer, desc, proc, env)
     if mode in {"approval", "clarify"}:
         return probe_control(home, peer, desc, mode)
     if mode == "approval-tell":
@@ -1841,8 +1830,6 @@ def run_on_owner(mode, home, peer, desc, proc, env):
         return probe_transcript(home, peer, desc)
     if mode == "frame-limit":
         return probe_frame_limit(home, peer, desc)
-    if mode == "session-open":
-        return probe_session_open(home, peer, desc)
     if mode == "bridge":
         return probe_bridge(home, peer, desc)
     return probe(home, peer, desc, require_gap=mode == "replay")
@@ -1868,6 +1855,19 @@ def run_alone(mode, home, peer, env, alpha):
             asyncio.run(probe_secure(home))
         elif mode == "recovery":
             probe_recovery(home, peer, env)
+        elif mode == "reasoning-restart":
+            env = setup_owner_env(env)
+            with closing(SidecarProcess(home)) as sidecar, PHASES.successor(agent, home, env) as restart:
+                with daemon(agent, home, env, barrier=False, warm_sidecars=(sidecar,)) as (proc, desc):
+                    asyncio.run(probe_reasoning_restart(home, desc, proc, sidecar, restart))
+        elif mode == "reasoning":
+            with closing(SidecarProcess(home)) as sidecar:
+                with daemon(agent, home, env, barrier=False, warm_sidecars=(sidecar,)) as (_, desc):
+                    asyncio.run(probe_reasoning(home, peer, desc, sidecar))
+        elif mode == "session-open":
+            with closing(SidecarProcess(home)) as sidecar, closing(SidecarProcess(home)) as viewer:
+                with daemon(agent, home, env, barrier=False, warm_sidecars=(sidecar, viewer)) as (_, desc):
+                    asyncio.run(probe_session_open(home, peer, desc, sidecar, viewer))
         else:
             with daemon(agent, home, env, barrier=mode == "replay", fixture=str(Path(__file__).with_name("gateway_replay_daemon.py"))) as (proc, desc):
                 asyncio.run(run_on_owner(mode, home, peer, desc, proc, env))

@@ -22,6 +22,13 @@
         ""
       ]
     },
+    "tests/test_agent_fork.py::test_a_process_a_test_started_loads_no_helper_of_its_own": {
+      "layer": "process",
+      "reason": "Only a process the worker really started inherits its environment without being the worker.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_agent_fork.py::test_a_start_outlives_a_dead_helper": {
       "layer": "process",
       "reason": "A worker whose real helper was killed must still start its Agent processes, as ordinary ones.",
@@ -1796,9 +1803,10 @@
     },
     "tests/test_gateway_sessions.py::test_real_owner_diagnostic_execution_modes": {
       "layer": "compatibility",
-      "reason": "Real disposable owners with a loopback provider and an audit hook in every managed worker. The two restart cases overlap the replacement's imports, then start it after the first owner exits. [controls] proves normal sessions read the whole profile and ignore_config drops only its config. [restart-config] proves an ignore_config session's frozen policy survives an owner restart; [restart-safe] proves the same for a safe session. [safe] proves a safe turn runs in a fresh private worker that reads, imports and launches nothing from the profile, beside an ordinary session on the same owner, across cancel and interrupt. [safe-sibling] proves a sibling profile's own owner keeps its profile, environment and credential while a safe turn runs. [safe-error] proves the turn after a provider failure is still safe. Only the installed owner's creation policy and managed worker prove this.",
+      "reason": "Real disposable owners with a loopback provider and an audit hook in every managed worker. The two restart cases overlap the replacement's imports, then start it after the first owner exits. [controls] proves normal sessions read the whole profile. [ignore-config] proves ignore_config drops only its config. [restart-config] proves an ignore_config session's frozen policy survives an owner restart; [restart-safe] proves the same for a safe session. [safe] proves a safe turn runs in a fresh private worker that reads, imports and launches nothing from the profile, beside an ordinary session on the same owner, across cancel and interrupt. [safe-sibling] proves a sibling profile's own owner keeps its profile, environment and credential while a safe turn runs. [safe-error] proves the turn after a provider failure is still safe. Only the installed owner's creation policy and managed worker prove this.",
       "cases": [
         "[controls]",
+        "[ignore-config]",
         "[restart-config]",
         "[restart-safe]",
         "[safe]",
@@ -2996,6 +3004,16 @@
     "tests/test_suite_runner.py::test_a_slow_module_splits_across_workers": {
       "layer": "process",
       "reason": "Actual pytest worker processes prove a recorded-slow module splits its cases across concurrent workers and each case runs exactly once.",
+      "cases": [""]
+    },
+    "tests/test_suite_runner.py::test_a_shard_imports_the_agent_before_its_first_case": {
+      "layer": "process",
+      "reason": "An actual runner process proves the Agent import finishes before a worker starts its first case.",
+      "cases": [""]
+    },
+    "tests/test_suite_runner.py::test_a_shared_module_fixture_starts_in_one_shard_and_worker": {
+      "layer": "process",
+      "reason": "Actual pytest collection and worker processes prove the runner learns which cases share a module fixture and starts it in one worker of one shard.",
       "cases": [""]
     },
     "tests/test_suite_runner.py::test_layers_share_one_bounded_worker_pool": {
