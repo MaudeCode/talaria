@@ -3046,9 +3046,10 @@
     },
     "tests/test_suite_runner.py::test_cleanup_fixture_leaves_sibling_child_alive_and_detects_own_leak": {
       "layer": "process",
-      "reason": "Actual pytest subprocess startup, scheduling, isolation, journal/report validation and cleanup are the harness boundary under test.",
+      "reason": "Real child leaks must fail and be reaped whether local cleanup deletes worker homes or a hosted runner retains them.",
       "cases": [
-        ""
+        "[local]",
+        "[hosted]"
       ]
     },
     "tests/test_suite_runner.py::test_exited_orphans_are_reaped_while_worker_runs": {

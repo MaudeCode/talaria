@@ -13,10 +13,12 @@ Provisions the Agent checkout and its venv on the newest Python its lockfile all
 the Agent's PM ``uv`` and ``python`` in ``<checkout>.pm`` beside it (``TALARIA_WEB_PM_TOOLS``), so tests never download them.
 Supported releases, the active pin among them, are cached under ``$XDG_CACHE_HOME/talaria/agents/<tag>`` and
 reused; each run deletes cached releases that left the support record. Candidates and canaries use a
-temporary directory removed at exit. It runs the Agent probe, the sidecar pytest suite on that interpreter,
+temporary directory. GitHub Actions discards temporary state with the runner, local runs remove it at exit.
+It runs the Agent probe, the sidecar pytest suite on that interpreter,
 an optional extra command with ``TALARIA_WEB_AGENT_DIR``/``TALARIA_WEB_PYTHON`` set (``--command``, whose
 exit status the run returns; ``web/sidecar/scripts/test.sh`` re-runs itself this way), and verifies the
-release image (unless ``--skip-docker``) beside the suite. ``--shard N/M`` runs only the suite's Nth of M case sets,
+release image (unless ``--skip-docker``) beside the suite. With ``--shard N/M --skip-docker`` only shard 1
+runs the release probe, beside its suite. ``--shard N/M`` runs only the suite's Nth of M case sets,
 and ``--receipt PATH`` records the result, pass or fail, with the pytest JUnit report beside it and, for a shard, the
 cases it ran and the digest of the whole suite they were dealt from. Each phase prints its start time.
 """
@@ -35,7 +37,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import tomllib
 import urllib.request
@@ -413,7 +414,7 @@ def pm_home(agent):
 def agent_checkout(args, kind, identity, env):
     """Yield a provisioned Agent checkout: a cached supported release, or a temporary candidate or canary."""
     if kind in ("candidate", "canary"):
-        with tempfile.TemporaryDirectory(prefix="talaria-agent-") as directory:
+        with sidecar_script("suite_runner").temporary_directory("talaria-agent-") as directory:
             env["UV_PYTHON_INSTALL_DIR"] = str(Path(directory) / "python")
             agent = Path(directory) / "agent"
             provision(args, kind, identity, env, agent)
@@ -467,7 +468,7 @@ def provision_importer(target):
 
 
 def check(args, kind, identity, receipt, junit):
-    with tempfile.TemporaryDirectory(prefix="talaria-agent-compatibility-") as directory:
+    with sidecar_script("suite_runner").temporary_directory("talaria-agent-compatibility-") as directory:
         state = Path(directory)
         for name in ("home", "tmp"):
             (state / name).mkdir()
@@ -489,20 +490,26 @@ def check(args, kind, identity, receipt, junit):
                 env['TALARIA_WEB_IMPORTER_DIR'] = str(provision_importer(state / 'agent-importers'))
             # The retained formats first shipped in 0.22.1; promotion must not bypass their probe.
             retained_cron = kind in ("candidate", "canary") or tuple(map(int, identity["version"].split("."))) >= (0, 22, 1)
-            phase("Agent probe")
-            observations = probe_agent(agent, identity, {**env, "TALARIA_AGENT_UPGRADE_PROBE": "1" if retained_cron else "0"}, receipt)
+            probe = functools.partial(probe_agent, agent, identity,
+                                      {**env, "TALARIA_AGENT_UPGRADE_PROBE": "1" if retained_cron else "0"}, receipt)
             with ThreadPoolExecutor(max_workers=1) as pool:
-                # The image check needs only the probe's observations, so it runs beside the sidecar suite (TAL-1599).
-                image = None if args.skip_docker or kind == "canary" else pool.submit(
-                    verify_image, identity, identity["sourceRevision"], observations,
-                    receipt["compressionBackoff"]["observations"], retained_cron=retained_cron)
+                # CI's suite-only shards share one probe per release. Image checks consume its observations.
+                pending_probe = image = None
+                if args.shard and args.skip_docker and kind != "canary":
+                    if args.shard.startswith("1/"):
+                        pending_probe = pool.submit(probe)
+                else:
+                    observations = probe()
+                    if not args.skip_docker and kind != "canary":
+                        image = pool.submit(verify_image, identity, identity["sourceRevision"], observations,
+                                            receipt["compressionBackoff"]["observations"], retained_cron=retained_cron)
                 if not args.skip_sidecar_tests:
                     phase("sidecar suite" + (f" shard {args.shard}" if args.shard else ""))
                     # The sidecar suite spawns `python -m talaria_sidecar` on this venv with disposable homes.
                     try:
                         subprocess.run([str(ROOT / "web/sidecar/scripts/test.sh"), f"--agent-release={identity.get('releaseTag', '')}", f"--junitxml={junit}",
                                         *([f"--shard={args.shard}"] if args.shard else []), *args.tests],
-                                       cwd=ROOT / "web", env=env, check=True)
+                                       cwd=ROOT / "web", env={**env, "GITHUB_ACTIONS": os.environ.get("GITHUB_ACTIONS", "")}, check=True)
                     finally:
                         if junit.exists():
                             receipt["tests"] = test_counts(junit)
@@ -514,6 +521,8 @@ def check(args, kind, identity, receipt, junit):
                     command = subprocess.run(args.command, cwd=ROOT, env={**os.environ, **env, "PATH": os.environ["PATH"]})
                     if command.returncode:
                         raise SystemExit(command.returncode)
+                if pending_probe:
+                    pending_probe.result()
                 if image:
                     image.result()
                     receipt["imageVerified"] = True
@@ -521,7 +530,8 @@ def check(args, kind, identity, receipt, junit):
 
 def probe_agent(agent, identity, env, receipt):
     # Separate disposable state for each baseline/candidate, including the real file tools' task cwd.
-    with tempfile.TemporaryDirectory(prefix="talaria-agent-probe-") as directory:
+    phase("Agent probe")
+    with sidecar_script("suite_runner").temporary_directory("talaria-agent-probe-") as directory:
         state = Path(directory)
         report = state / "agent-probe.json"
         probe_env = {**env, "HOME": str(state), "HERMES_HOME": str(state / "hermes"),
@@ -576,7 +586,7 @@ def main():
     web = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True)
     receipt = {"kind": kind, **identity, "webRevision": web.stdout.strip() or None, "python": None, "tests": None,
                "imageVerified": False, "result": "failure"}
-    with tempfile.TemporaryDirectory(prefix="talaria-agent-junit-") as scratch:
+    with sidecar_script("suite_runner").temporary_directory("talaria-agent-junit-") as scratch:
         junit = args.receipt.with_suffix(".junit.xml") if args.receipt else Path(scratch) / "sidecar.junit.xml"
         if args.receipt:
             args.receipt.parent.mkdir(parents=True, exist_ok=True)

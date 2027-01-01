@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -226,7 +227,7 @@ class CheckerTests(unittest.TestCase):
         self.write(RELEASES, active=RELEASES[1])
         self.write_shims([])
         self.cache = self.root / "cache/talaria/agents"
-        patcher = patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.root / "cache")})
+        patcher = patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.root / "cache"), "GITHUB_ACTIONS": "false"})
         patcher.start()
         self.addCleanup(patcher.stop)
         patcher = patch.object(checker, "ROOT", self.root)
@@ -629,6 +630,40 @@ class CheckerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "ran shard 1/3, not 2/3"):
             self.receipt("--release", tag, "--shard", "2/3")
         self.assertEqual(self.last["result"], "failure")
+
+    def test_first_sidecar_shard_joins_a_failed_probe_after_running_the_suite(self):
+        self.tools.probe_failures.add(RELEASES[1]["version"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.receipt("--skip-docker", "--shard", "1/3")
+        self.assertEqual(self.last["result"], "failure")
+        self.assertIn("agentProbe", self.last)
+        self.assertEqual(self.last.get("shard", {}).get("shard"), "1/3")
+
+    def test_other_sidecar_shards_do_not_repeat_the_probe(self):
+        receipt = self.receipt("--skip-docker", "--shard", "2/3")
+        self.assertEqual((receipt["result"], receipt["shard"]["shard"]), ("success", "2/3"))
+        self.assertEqual(self.tools.probe_envs, [])
+        self.assertNotIn("agentProbe", receipt)
+
+    def test_first_sidecar_shard_runs_the_probe_beside_the_suite(self):
+        overlap = threading.Barrier(2, timeout=10)
+
+        def run(command, **kwargs):
+            if kwargs.get("env", {}).get("TALARIA_AGENT_PROBE_REPORT") or str(command[0]).endswith("/test.sh"):
+                overlap.wait()
+            return self.tools.run(command, **kwargs)
+
+        with patch.object(checker.subprocess, "run", side_effect=run):
+            receipt = self.receipt("--skip-docker", "--shard", "1/3")
+        self.assertIn("agentProbe", receipt)
+        self.assertEqual(len(self.tools.probe_envs), 1)
+
+    def test_hosted_checker_leaves_disposable_homes_to_the_runner(self):
+        with patch.object(tempfile, "tempdir", str(self.root)), patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            self.receipt("--skip-docker", "--shard", "1/3")
+        self.assertTrue(Path(self.tools.suite_env["HOME"]).is_dir())
+        self.assertTrue(Path(self.tools.probe_envs[0]["HOME"]).is_dir())
+        self.assertEqual(self.tools.suite_env["GITHUB_ACTIONS"], "true")
 
     def test_a_shard_takes_no_selectors(self):
         for argv in (["--shard", "0/3"], ["--shard", "4/3"], ["--shard", "1/3", "tests/test_x.py"], ["--shard", "1", "--skip-sidecar-tests"]):

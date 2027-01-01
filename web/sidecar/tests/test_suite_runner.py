@@ -589,7 +589,10 @@ def test_cleanup_fixture_runs_after_subprocess_mocks_are_restored(project):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_cleanup_fixture_leaves_sibling_child_alive_and_detects_own_leak(project):
+@pytest.mark.parametrize('hosted', [False, True], ids=['local', 'hosted'])
+def test_cleanup_fixture_leaves_sibling_child_alive_and_detects_own_leak(project, monkeypatch, hosted):
+    monkeypatch.setenv('TMPDIR', str(project))
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true' if hosted else 'false')
     review_process_cases(project, 'Proves real leak detection kills owned children and preserves children belonging to a concurrent worker.',
         'tests/test_a.py::test_own_child', 'tests/test_a.py::test_leak',
         'tests/test_b.py::test_sibling', 'tests/test_b.py::test_after_sibling_cleanup')
@@ -637,6 +640,10 @@ def test_cleanup_fixture_leaves_sibling_child_alive_and_detects_own_leak(project
     assert 'processes outlived the test' in result.stdout
     assert 'sibling fixture killed' not in result.stdout
     assert not process_is_live(int(pidfile.read_text()))
+    homes = list(project.glob('talaria-sidecar-tests.*'))
+    assert bool(homes) == hosted
+    if hosted:
+        assert list(homes[0].glob('talaria-pytest-state-*/worker-*/home'))
 
 
 @pytest.mark.parametrize('proc_entry', ['present', 'missing'])

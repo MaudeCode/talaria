@@ -98,7 +98,8 @@ SCRIPTS = {
     "test-check-relay-local.py": {"tooling"},
     "stamp-release.py": {"tooling"},
     "test-stamp-release.py": {"tooling"},
-    "check-agent-compatibility.py": {"web_server", "web_sidecar", "web_agent_image", "docker", "tooling"},
+    # Only the sidecar shards and Agent image job invoke the checker. Compose smoke builds Web independently.
+    "check-agent-compatibility.py": {"web_sidecar", "web_agent_image", "tooling"},
     "test-check-agent-compatibility.py": {"tooling"},
     "critical-markdown-check.py": {"tooling"},
     "test-critical-markdown-check.py": {"tooling"},

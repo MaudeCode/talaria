@@ -193,7 +193,7 @@ class RoutingTests(unittest.TestCase):
             ([".github/actions/release-node/action.yml"], {"relay", "tooling"}),
             (["scripts/check-docker.py"], {"docker", "tooling"}),
             (["scripts/stamp-release.py", "scripts/test-stamp-release.py"], {"tooling"}),
-            (["scripts/check-agent-compatibility.py"], {"web_server", "web_sidecar", "docker", "tooling", "web_agent_image"}),
+            (["scripts/check-agent-compatibility.py"], {"web_sidecar", "tooling", "web_agent_image"}),
             (["releases/agent_probe.py"], {"web_server", "web_sidecar", "docker", "tooling"}),
             (["scripts/check-release-agent.py"], {"web_sidecar", "tooling"}),
             (["scripts/test-check-agent-compatibility.py"], {"tooling"}),
