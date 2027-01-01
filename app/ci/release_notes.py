@@ -6,6 +6,7 @@ import difflib
 from datetime import datetime, timezone
 import functools
 import html
+import io
 import json
 import os
 from pathlib import Path
@@ -44,11 +45,21 @@ def subject_tickets(subject):
     return set((match[1] or match[2]).split(", ")) if match else set()
 
 
-def git(*args, strip=True):
-    result = subprocess.run(["git", *args], encoding="utf-8", capture_output=True)
+def git_bytes(*args, stdin=b""):
+    result = subprocess.run(["git", *args], input=stdin, capture_output=True)
     if result.returncode:
-        raise ValueError(f"git {' '.join(args)}: {result.stderr.strip()}")
-    return result.stdout.rstrip("\n") if strip else result.stdout
+        raise ValueError(f"git {' '.join(args)}: {decoded(result.stderr).strip()}")
+    return result.stdout
+
+
+def decoded(data):
+    """Git output as UTF-8 text with the line endings `read_text` gives a working-tree file."""
+    return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def git(*args, strip=True):
+    output = decoded(git_bytes(*args))
+    return output.rstrip("\n") if strip else output
 
 
 def commit(ref):
@@ -127,13 +138,24 @@ def fragment(path, source):
 
 
 def snapshot_sources(ref):
-    paths = git("ls-tree", "-r", "--name-only", "-z", ref, "--", DIRECTORY, "app/" + DIRECTORY).split("\0")
-    result = {}
-    for path in filter(None, paths):
+    """Every fragment's text at `ref`, read through one `git cat-file` because a process per fragment took over a minute."""
+    objects = {}
+    for entry in filter(None, git("ls-tree", "-r", "-z", ref, "--", DIRECTORY, "app/" + DIRECTORY).split("\0")):
+        details, path = entry.split("\t", 1)
         key = path.removeprefix("app/")
-        if key in result:
+        if key in objects:
             raise ValueError(f"duplicate release fragment across layouts: {key}")
-        result[key] = git("show", f"{ref}:{path}", strip=False)
+        objects[key] = (path, details.split()[2])
+    names = "".join(f"{name}\n" for _, name in objects.values())
+    replies = io.BytesIO(git_bytes("cat-file", "--batch", stdin=names.encode()))
+    result = {}
+    for key, (path, name) in objects.items():
+        # A reply is "<object> blob <size>", the content and a newline, or one line saying why there is no content.
+        header = replies.readline().decode().strip()
+        if not header.startswith(f"{name} blob "):
+            raise ValueError(f"cannot read {ref}:{path}: {header}")
+        result[key] = decoded(replies.read(int(header.split()[2])))
+        replies.readline()
     return result
 
 
