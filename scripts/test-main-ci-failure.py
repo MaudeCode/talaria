@@ -170,16 +170,19 @@ class ReportTests(unittest.TestCase):
                     image = "agent_image_base" in definition.get("if", "")
                     if image != ("agent_image_base" in inputs):
                         continue
-                variants = definition.get("strategy", {}).get("matrix", {}).get("variants", [None])
+                matrix = definition.get("strategy", {}).get("matrix", {})
+                variants = matrix.get("variants", [None])
+                layouts = matrix.get("layout", [None])
                 for group in variants:
-                    for hosted, package, duo in (("full", "explicit", False), ("explicit", "full", False),
-                                                  ("explicit", "full", True)):
-                        context = {"inputs": {"mode": "hosted", "hosted_lane": hosted, "package_lane": package},
-                                   "matrix": {"duo": duo, "storage": "json", "variants": group, "batch": "1/2",
-                                              "release": "v1.2.3",
-                                              "shard": {"server": "1/4", "frontend-unit": "1/3"}.get(key, 1)},
-                                   "needs": {"agent-releases": {"outputs": {"shard-count": 8}}}}
-                        yield prefix + actions["render"](label, context)
+                    for layout in layouts:
+                        for hosted, package, duo in (("full", "explicit", False), ("explicit", "full", False),
+                                                      ("explicit", "full", True)):
+                            context = {"inputs": {"mode": "hosted", "hosted_lane": hosted, "package_lane": package},
+                                       "matrix": {"duo": duo, "storage": "json", "variants": group, "layout": layout,
+                                                  "batch": "1/2", "release": "v1.2.3",
+                                                  "shard": {"server": "1/4", "frontend-unit": "1/3"}.get(key, 1)},
+                                       "needs": {"agent-releases": {"outputs": {"shard-count": 8}}}}
+                            yield prefix + actions["render"](label, context)
 
         for path in (handoff.WORKFLOW, handoff.RELEASE_WORKFLOW):
             for name in sorted(set(names(path))):
@@ -205,8 +208,14 @@ class ReportTests(unittest.TestCase):
              "scripts/test-ios-simulator-doctor"),
             ("web-docker / Smoke Compose variants single auto-uid explicit-uid and container identity",
              "python3 scripts/check-docker.py single auto-uid explicit-uid"),
+            ("web-docker / Smoke Agent upgrades (two-container)",
+             "python3 scripts/check-docker.py agent-upgrade --layout two-container"),
+            ("web-docker / Smoke Agent upgrades (three-container)",
+             "python3 scripts/check-docker.py agent-upgrade --layout three-container"),
+            ("web-docker / Smoke Agent upgrades", "python3 scripts/check-docker.py agent-upgrade"),
         ):
             with self.subTest(job=name):
+                self.assertEqual(handoff.cross("name", name), name)
                 report = self.report(jobs=[job(4, name, "failure")])
                 self.assertIn(f"Focused command: `{command}`.", report["message"])
 

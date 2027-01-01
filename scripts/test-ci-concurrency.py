@@ -182,7 +182,7 @@ class FailFastTests(unittest.TestCase):
     def test_a_pull_request_stops_only_matrices_no_receipt_join_reads(self):
         """A failed shard ends its siblings on a pull request. Main and full runs report every failure, and the Sidecar
         and App hosted joins need each shard's receipt (TAL-3522)."""
-        for event, expected in (("pull_request", {"smoke", "server", "frontend-unit", "frontend-e2e-specs"}),
+        for event, expected in (("pull_request", {"smoke", "agent-upgrade", "server", "frontend-unit", "frontend-e2e-specs"}),
                                 ("push", set()), ("workflow_dispatch", set())):
             with self.subTest(event=event):
                 stopping = {name for path in ("web-verify", "web-docker-smoke", "app-tests")
@@ -214,6 +214,8 @@ class DockerSmokeConcurrencyTests(unittest.TestCase):
         self.assertCountEqual(" ".join(smoke["strategy"]["matrix"]["variants"]).split(),
                               ["single", "two-container", "three-container", "auto-uid", "explicit-uid"])
         self.assertFalse(jobs["agent-upgrade"].get("needs"))
+        self.assertCountEqual(jobs["agent-upgrade"]["strategy"]["matrix"]["layout"],
+                              ["two-container", "three-container"])
 
 
 class ConcurrencyTests(unittest.TestCase):
