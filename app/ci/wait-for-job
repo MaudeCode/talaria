@@ -16,9 +16,10 @@ step=${3:-}
 while :; do
   call_start=${SECONDS}
   # A unique query and no-cache keep a shared cache from replaying an earlier answer.
+  # Small pages avoid timeouts on reruns with many job records. Search every page before picking the newest attempt.
   # shellcheck disable=SC2016 # jq, not the shell, expands $ENV.
   records=$(WAIT_JOB_NAME="${name}" WAIT_STEP_NAME="${step}" "$(dirname "$0")/gh-api-poll" --paginate -H "Cache-Control: no-cache" \
-    "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=all&per_page=100&poll=${SECONDS}" \
+    "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs?filter=all&per_page=30&poll=${SECONDS}" \
     --jq '.jobs[] | select((.name == $ENV.WAIT_JOB_NAME or (.name | endswith(" / " + $ENV.WAIT_JOB_NAME)))
         and .run_attempt <= ($ENV.GITHUB_RUN_ATTEMPT | tonumber))
       | "\(.run_attempt) \(.status) \(.conclusion) \([.steps[]? | select(.name == $ENV.WAIT_STEP_NAME) | .conclusion][0])"' \
