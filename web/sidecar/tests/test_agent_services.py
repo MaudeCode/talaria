@@ -675,7 +675,9 @@ def native_pid(label):
   return pid if alive(pid) else None
  return service_pid(label)
 def start_supervisor(label):
- subprocess.Popen([sys.executable,str(ROOT/'supervisor.py'),label],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)
+ # Like a launchd or systemd job, it never changes parent once it has published its pid: it outlives this launcher first.
+ launch='import os,subprocess,sys; subprocess.Popen([*sys.argv[1:],str(os.getpid())],start_new_session=True)'
+ subprocess.run([sys.executable,'-c',launch,sys.executable,str(ROOT/'supervisor.py'),label],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True)
 def start(label):
  cfg=json.loads((HOME/'services'/label/'config.json').read_text())
  if cfg['depth']==0 and cfg['purpose']!='gateway':
@@ -687,7 +689,7 @@ def start(label):
  if service_pid(label): return
  (HOME/'services'/label/'disarm').unlink(missing_ok=True)
  if cfg['purpose']=='gateway':
-  (Path(cfg['home'])/'pause').unlink(missing_ok=True)
+  for request in ('pause','stop'): (Path(cfg['home'])/request).unlink(missing_ok=True)
  with (HOME/'services'/label/'starts').open('a') as f: f.write('start\\n')
  start_supervisor(label)
  if not reached(lambda: service_pid(label)): raise RuntimeError('supervisor was not ready')
@@ -711,8 +713,9 @@ def ledger():
     (root / 'inert.py').write_text("import watch_owner\nimport sys,time\nfrom pathlib import Path\nwhile not (Path(sys.argv[1])/'stop').exists(): time.sleep(.01)\n")
     (root / 'supervisor.py').write_text('''import watch_owner\nimport json, os, signal, subprocess, sys, threading, time
 from pathlib import Path
-from synthetic_services import HOME, ROOT, publish_pid, start_supervisor
+from synthetic_services import HOME, ROOT, publish_pid, reached, start_supervisor
 label=sys.argv[1]; folder=HOME/'services'/label
+if not reached(lambda: sys.argv[2:]!=[str(os.getppid())]): raise RuntimeError('launcher did not exit')
 cfg=json.loads((folder/'config.json').read_text())
 helper=None
 if cfg.get('transient'):
@@ -745,8 +748,10 @@ try:
     (folder/'backend-respawn-once').unlink(missing_ok=True)
     (Path(cfg['home'])/'pause').unlink(missing_ok=True)
     if (folder/'hold-successor').exists(): (Path(cfg['home'])/'hold-successor-drain').touch()
-    start_supervisor(label)
-    while int((folder/'service.pid').read_text())==os.getpid(): time.sleep(.01)
+    # Its replacement is no child of it, so this one shows an update that a respawn is under way until the pid changes.
+    with subprocess.Popen(['cat'],stdin=subprocess.PIPE):
+     start_supervisor(label)
+     while int((folder/'service.pid').read_text())==os.getpid(): time.sleep(.01)
     break
    elif (folder/'respawn-once').exists():
     (folder/'respawn-once').unlink(); child=spawn()
