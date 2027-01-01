@@ -211,8 +211,14 @@ empty, with the reasons:
   the package manifest and shared CI both. Comments and whitespace run nothing.
 
 `--dry-run` prints the plan and the hosted shard layout CI would use without
-running anything. Locally the hosted lane runs on one simulator lease. For full
-proof, run `scripts/test-ios` and `scripts/test-package`. On CI, open the pull request
+running anything. Locally the hosted lane runs on one simulator lease. For
+normal PR validation, follow the root
+[local validation rules](../AGENTS.md#local-validation): run focused tests and
+any explicit `TalariaKitTests` plan locally, and let CI prove the suites it
+runs rather than running `scripts/test-ios --changed` or the full targets
+before commit or merge. `scripts/test-ios --changed`, `scripts/test-ios`, and
+`scripts/test-package` remain available for diagnosis or an explicit owner
+request. On CI, open the pull request
 with `--label full-ci`, or add the label before a push: its one run then tests the suites
 its diff reaches in full (TAL-3522), so both App targets when the diff reaches the App.
 Never dispatch a manual run beside a pull request's own. A branch without one gets the same

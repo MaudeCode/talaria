@@ -23,17 +23,36 @@ use the contract skill.
 
 ## XCTest
 
+Follow the root [local validation rules](../../../AGENTS.md#local-validation)
+for what to run before pushing and merging.
+
 App logic that needs no app host lives in the `TalariaKit` package; its tests
 run on macOS without a simulator: `swift test --package-path TalariaKit
-[--filter <Class>]`. Run them for any `TalariaKit/` change; they take seconds.
+[--filter <Class>]`. Run focused tests for the change, plus the router's
+explicit `TalariaKitTests` selection with `scripts/test-package` before the
+first push when the plan has one (`scripts/test-ios --changed --dry-run` prints
+the plan).
 
 Run simulator-hosted XCTest only through `scripts/test-ios [test-identifier ...]`.
 Prefix `TALARIA_TEST_SCREENSHOTS=1` when the run's screenshots are the evidence; other runs render only a failing test's
 window.
 
-1. Run the smallest focused test identifier that covers the change.
+1. Run the smallest focused test identifier that covers the change (the tests
+   the diff adds or changes, and for hosted UI changes the classes covering the
+   changed screens; name them in the PR).
 2. Wait for it to finish.
-3. For App changes, run `scripts/test-ios --changed` before review or commit: the tests the change reaches in both targets, the plan PR CI makes (`--dry-run` prints it). Run `scripts/test-package` and `scripts/test-ios TalariaTests` for full proof. HTTP/SSE changes also require the contract checks. For UI changes, also run the flows they touch from [phone checks](../../../app/docs/phone-checks.md) on a signed physical-device build.
+3. Do not run a whole target locally before review, commit or merge; CI proves
+   the router's `TalariaKit` and PR-selected suites on the exact head. When
+   `scripts/test-ios --changed --dry-run` answers `full` for hosted tests only
+   because a production file has no ownership rule, run the affected screen
+   classes locally instead (add the `hosted-tests` PR label for changes to shared
+   navigation, the app shell, the design system or test fixtures). For diagnosis
+   or an explicit owner request, `scripts/test-ios --changed`,
+   `scripts/test-package` and `scripts/test-ios TalariaTests` still run the
+   broader or full targets. HTTP/SSE changes also require the contract checks.
+   For UI changes, also run the flows they touch from
+   [phone checks](../../../app/docs/phone-checks.md) on a signed physical-device
+   build.
 
 To investigate a failing or flaky test, copy its `Target/Class/testMethod` from the failure and repeat it alone: `scripts/test-ios --repeat N <identifier>` locally, or `scripts/test-ios --remote --sha <pushed SHA> --repeat N <identifier>` on a hosted runner while CI runs. It stops at the first failing attempt and reports it; never repeat until green. See [Repeat one test](../../../app/DEVELOPMENT.md#repeat-one-test).
 

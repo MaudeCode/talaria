@@ -56,9 +56,14 @@ Follow that checklist's safety rules:
   `npm run i18n:fix -w packages/frontend` sorts them, including after a catalog conflict.
 - Read `docs/CONTRACTS.md` and the linked contract/RFC for the touched
   subsystem before editing.
-- Run checks with the npm workspace commands in `TESTING.md` (`npm test -w packages/server`,
-  `npm run e2e -w packages/frontend`, `sidecar/scripts/test.sh`). The sidecar suite
-  uses the active pinned Agent release from a shared cache; `TALARIA_WEB_AGENT_DIR` points it at a checkout.
+- Follow the root [local validation rules](../AGENTS.md#local-validation):
+  run only the tests your change adds or changes and the test files covering the
+  changed code locally, and let PR CI prove the whole suite on the exact head.
+  Full-suite commands in `TESTING.md` (`npm test -w packages/server`,
+  `npm run e2e -w packages/frontend`, `sidecar/scripts/test.sh`) remain for
+  diagnosis or an explicit owner request. The sidecar suite uses the active
+  pinned Agent release from a shared cache; `TALARIA_WEB_AGENT_DIR` points it at
+  a checkout.
 - The server is TypeScript on Node 24 and never imports Hermes Agent code; everything
   that needs Agent Python goes through the stdlib-only sidecar (`sidecar/talaria_sidecar`)
   and its versioned RPC in `packages/contracts`. Do not fork, patch, or vendor the Agent.
@@ -131,10 +136,14 @@ runs the recorder. The Agent runs in its own venv in the shared cache, `~/.cache
 root, after `sidecar/scripts/test.sh` has run once:
 `python3 scripts/check-agent-compatibility.py --skip-docker --skip-sidecar-tests --command web/sidecar/.venv/bin/python web/sidecar/tests/fixtures/record_gateway_owner_events.py`.
 
-Use `sidecar/scripts/test.sh` for local sidecar validation and the shared
-compatibility/release entry points for their full gates. Collection, layer routing,
-launch policy and exact execution accounting belong in `suite_runner.py`, not
-workflow-specific selectors. See `TESTING.md`; attach the before/after coverage map and measured evidence to the PR.
+Use `sidecar/scripts/test.sh` with focused selectors (for example
+`--layer=fast tests/test_<module>.py`) for local sidecar validation per the root
+[local validation rules](../AGENTS.md#local-validation), keeping the full
+`sidecar/scripts/test.sh` run for diagnosis or an explicit owner request, and
+the shared compatibility/release entry points for their full gates. Collection,
+layer routing, launch policy and exact execution accounting belong in
+`suite_runner.py`, not workflow-specific selectors. See `TESTING.md`; attach the
+before/after coverage map and measured evidence to the PR.
 
 ## Before you open a PR — the change guidelines
 
