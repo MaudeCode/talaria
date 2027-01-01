@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'v
 import { FakeSidecar } from '../sidecar/fake.js'
 import { deferred } from '../test/deferred.js'
 import { bootTestServer, chatResult, json, post, type TestServer, openStateDb } from '../test/harness.js'
+import { useJsonStorage } from '../test/storage.js'
 import { messageText, pendingUserRow, stripWorkspacePrefix } from './merge.js'
 import type { Message } from './session.js'
 
@@ -96,17 +97,25 @@ describe('stale-stream cleanup with a run journal', () => {
     expect(await s.deps.sessions.agentWaitResult(sid, 'ended')).toMatchObject({ is_streaming: false })
   })
 
-  it('a run of more rows than one call takes as arguments is recovered (TAL-3601)', async () => {
-    const sid = await deadRun('deadrun3601rows', [])
-    const rows = 150_000
-    const read = vi.spyOn(s.deps.journal, 'iterRunEvents').mockImplementation((function* () {
-      for (let seq = 1; seq <= rows; seq += 1) {
-        yield { seq, event: 'token', type: 'token', created_at: 1, payload: { text: 'Next.' } }
-        yield { seq, event: 'tool', type: 'tool', created_at: 1, payload: { name: 'terminal', args: {}, id: `call-${seq}` } }
-      }
-    }) as never)
-    onTestFinished(() => { read.mockRestore() })
-    expect((await recovered(sid)).messages).toHaveLength(rows + 2)
+  describe('on JSON storage', () => {
+    // The row count is what matters here, and the SQL backends take longer to index that many rows than a test may run.
+    useJsonStorage()
+    let selected: TestServer
+    beforeAll(async () => { const own = await bootTestServer({ sidecar: new FakeSidecar() }); selected = s; s = own })
+    afterAll(async () => { await s.close(); s = selected })
+
+    it('a run of more rows than one call takes as arguments is recovered (TAL-3601)', async () => {
+      const sid = await deadRun('deadrun3601rows', [])
+      const rows = 150_000
+      const read = vi.spyOn(s.deps.journal, 'iterRunEvents').mockImplementation((function* () {
+        for (let seq = 1; seq <= rows; seq += 1) {
+          yield { seq, event: 'token', type: 'token', created_at: 1, payload: { text: 'Next.' } }
+          yield { seq, event: 'tool', type: 'tool', created_at: 1, payload: { name: 'terminal', args: {}, id: `call-${seq}` } }
+        }
+      }) as never)
+      onTestFinished(() => { read.mockRestore() })
+      expect((await recovered(sid)).messages).toHaveLength(rows + 2)
+    })
   })
 
   it('prose that never streamed and a steer keep their place among the calls', async () => {
