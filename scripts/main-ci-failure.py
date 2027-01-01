@@ -164,7 +164,7 @@ GATES = {GATE, APP_GATE, "release / build-gate"}
 # lists it and its value has that shape. Free text never crosses: `message`, `reason` and `title` are this script's
 # own templates, filled only with values that passed cross(). A field SHAPES does not list never leaves.
 TEST_ID = r"(?:TalariaTests|TalariaKitTests)/[A-Za-z_]\w*/test\w*|e2e/(?!.*\.\.)[\w./-]+\.spec\.ts(?::[1-9][0-9]{0,5})?"
-KNOWN_JOBS = {*COMPONENTS, *GATES, "tooling / Repository Tooling", "App / App build", "App / App package tests",
+KNOWN_JOBS = {*COMPONENTS, *GATES, "tooling / Repository Tooling", "App / App build", "App / App project drift", "App / App package tests",
               "relay / check", "Experimental Web / Publish Experimental Web", "Experimental Web / Advance experimental"}
 RELEASE_JOBS = {"preflight", "freeze", "thaw"} | {f"release / {name}" for name in (
     "prepare", "candidate", "tag", "publish-set", "web-build", "web-publish", "relay-build", "relay-publish",

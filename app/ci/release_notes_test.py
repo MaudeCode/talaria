@@ -316,43 +316,27 @@ class ReleaseNotesTests(unittest.TestCase):
         self.write("changelog.d/TAL-3.json", "malformed")
         self.cli("validate", "--base", baseline, "--target", pr_head, error="TAL-3.json")
 
-    def project(self, tests=True, extra_test=False, setting="5.0"):
-        objects = ["\t\tAAAAAAAAAAAAAAAAAAAAAAA1 /* App.swift in Sources */ = {isa = PBXBuildFile; };"]
-        if extra_test:
-            objects.append("\t\tBBBBBBBBBBBBBBBBBBBBBBB3 /* MoreTests.swift in Sources */ = {isa = PBXBuildFile; };")
+    def project(self, tests=True, test_setting="1", setting="5.0", outside=()):
+        """A project whose App and hosted tests build their whole folders, less the App's `outside` files."""
+        def target(name, product, configuration):
+            return f"""
+        {name} = {{isa = PBXNativeTarget; name = {name}; productType = "com.apple.product-type.{product}";
+            buildConfigurationList = {name}List; buildPhases = (); fileSystemSynchronizedGroups = ({name}Folder); }};
+        {name}List = {{isa = XCConfigurationList; buildConfigurations = ({name}Release); }};
+        {name}Release = {{isa = XCBuildConfiguration; name = Release; buildSettings = {{{configuration}}}; }};
+        {name}Folder = {{isa = PBXFileSystemSynchronizedRootGroup; path = {name}; sourceTree = "<group>";
+            exceptions = ({name}Outside); }};
+        {name}Outside = {{isa = PBXFileSystemSynchronizedBuildFileExceptionSet; target = {name};
+            membershipExceptions = ({", ".join(outside if name == "Talaria" else ())}); }};"""
+        objects = target("Talaria", "application", f"SWIFT_VERSION = {setting};")
         if tests:
-            objects += [
-                "\t\tBBBBBBBBBBBBBBBBBBBBBBB1 /* AppTests.swift in Sources */ = {isa = PBXBuildFile; };",
-                "\t\tBBBBBBBBBBBBBBBBBBBBBBB2 /* TalariaTests */ = {",
-                "\t\t\tisa = PBXNativeTarget;",
-                "\t\t\tbuildPhases = (",
-                "\t\t\t\tCCCCCCCCCCCCCCCCCCCCCCC1 /* Sources */,",
-                "\t\t\t);",
-                "\t\t};",
-                "\t\tCCCCCCCCCCCCCCCCCCCCCCC1 /* Sources */ = {",
-                "\t\t\tfiles = (",
-                "\t\t\t\tBBBBBBBBBBBBBBBBBBBBBBB1 /* AppTests.swift in Sources */,",
-                *(["\t\t\t\tBBBBBBBBBBBBBBBBBBBBBBB3 /* MoreTests.swift in Sources */,"] if extra_test else []),
-                "\t\t\t);",
-                "\t\t};",
-            ]
-        objects += [
-            "\t\tDDDDDDDDDDDDDDDDDDDDDDD1 /* Project object */ = {",
-            "\t\t\tTargetAttributes = {",
-            *(["\t\t\t\tBBBBBBBBBBBBBBBBBBBBBBB2 = {", "\t\t\t\t\tCreatedOnToolsVersion = 27.0;", "\t\t\t\t};"] if tests else []),
-            "\t\t\t};",
-            "\t\t\ttargets = (",
-            *(["\t\t\t\tBBBBBBBBBBBBBBBBBBBBBBB2 /* TalariaTests */,"] if tests else []),
-            "\t\t\t);",
-            f"\t\t\tSWIFT_VERSION = {setting};",
-            "\t\t};",
-        ]
-        self.write("Talaria.xcodeproj/project.pbxproj", "// !$*UTF8*$!\n{\n\tobjects = {\n" + "\n".join(objects) + "\n\t};\n}\n")
+            objects += target("TalariaTests", "bundle.unit-test", f"RANDOM_SEED = {test_setting};")
+        self.write("Talaria.xcodeproj/project.pbxproj", "// !$*UTF8*$!\n{objects = {" + objects + "\n}; }\n")
 
-    def scheme(self, tests=True, launch="Debug"):
+    def scheme(self, tests=True, launch="Debug", labels=""):
         testable = '      <TestableReference>\n         <BuildableReference BlueprintName = "TalariaTests"/>\n      </TestableReference>\n'
         self.write("Talaria.xcodeproj/xcshareddata/xcschemes/Talaria.xcscheme",
-                   f'<Scheme>\n   <TestAction>\n{testable if tests else ""}   </TestAction>\n   <LaunchAction buildConfiguration = "{launch}"/>\n</Scheme>\n')
+                   f'<Scheme {labels}>\n   <TestAction>\n{testable if tests else ""}   </TestAction>\n   <LaunchAction buildConfiguration = "{launch}"/>\n</Scheme>\n')
 
     def test_project_and_scheme_edits_to_tests_alone_can_skip(self):
         self.project()
@@ -362,7 +346,7 @@ class ReleaseNotesTests(unittest.TestCase):
         self.add_fragment(2)
         self.commit("TAL-2: app with tests")
         base = self.git("rev-parse", "HEAD")
-        self.project(extra_test=True)
+        self.project(test_setting="2")
         self.write("TalariaTests/MoreTests.swift", "// test\n")
         self.write("changelog.d/TAL-3.json", '{"skip":"Tests only"}')
         self.commit("TAL-3: add a test")
@@ -379,19 +363,21 @@ class ReleaseNotesTests(unittest.TestCase):
         self.scheme(tests=False, launch="Release")
         self.commit("TAL-3: change how the App launches")
         self.cli("validate", "--base", base, error="require user-facing entries")
+        self.scheme(tests=False, labels='LastUpgradeVersion = "2640"')
+        self.commit("TAL-3: regenerate the scheme")
+        self.cli("validate", "--base", base)
+        self.write("Talaria.xcodeproj/project.pbxproj", "<<<<<<< ours\n")
+        self.commit("TAL-3: an unreadable project")
+        self.cli("validate", "--base", base, error="require user-facing entries")
 
     def test_a_project_edit_to_an_app_file_named_like_a_test_needs_entries(self):
-        project = "Talaria.xcodeproj/project.pbxproj"
-        def write(app_member):
-            line = "\t\tAAAAAAAAAAAAAAAAAAAAAAA1 /* Shared.swift in Sources */ = {isa = PBXBuildFile; };\n" if app_member else ""
-            self.write(project, "{\n\tobjects = {\n" + line + "\t};\n}\n")
-        write(True)
+        self.project()
         self.write("Talaria/Shared.swift", "// app\n")
         self.write("TalariaTests/Shared.swift", "// test\n")
         self.add_fragment(2)
         self.commit("TAL-2: shared names")
         base = self.git("rev-parse", "HEAD")
-        write(False)
+        self.project(outside=["Shared.swift"])
         self.write("changelog.d/TAL-3.json", '{"skip":"Tests only"}')
         self.commit("TAL-3: drop the App's Shared.swift from its sources")
         self.cli("validate", "--base", base, error="require user-facing entries")

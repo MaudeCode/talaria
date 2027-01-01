@@ -33,6 +33,8 @@ import os
 import re
 import subprocess
 
+import xcode_project
+
 PACKAGE, HOSTED = "TalariaKitTests", "TalariaTests"
 TARGETS = (PACKAGE, HOSTED)
 PACKAGE_TESTS = "app/TalariaKit/Tests/"
@@ -710,48 +712,15 @@ class Tree:
         return [path for path in self.paths if path.endswith(".swift") and path.startswith(prefixes)]
 
 
-def hosted_sources(project):
-    """Repository paths of the TalariaTests target's compiled sources, from the project file."""
-    objects = {match.group(1): match.group(2) for match in re.finditer(
-        r"^\t\t([0-9A-Za-z]+)(?: /\*[^\n]*?\*/)? = (\{[^\n]*\}|\{\n.*?\n\t\t\});$", project, re.M | re.S)}
-    if not objects:
-        raise Uncertain("the project file lists no objects")
-
-    def value(body, key):
-        found = re.search(rf"(?<![\w.]){key} = (\"(?:[^\"\\\\]|\\\\.)*\"|[^;]+);", body)
-        return found.group(1).strip('"').split(" /*")[0] if found else None
-
-    def listed(body, key):
-        block = body.split(f"{key} = (", 1)
-        entries = [line.strip() for line in block[1].split(");", 1)[0].split("\n") if line.strip()] if len(block) == 2 else []
-        keys = [re.match(r"([0-9A-Za-z]+)(?: /\*.*\*/)?,$", entry) for entry in entries]
-        if not all(keys):
-            raise Uncertain(f"unreadable {key} entry in the project file")
-        return [match.group(1) for match in keys]
-
-    targets = [body for body in objects.values() if "isa = PBXNativeTarget" in body and value(body, "name") == HOSTED]
-    phases = [key for key in listed(targets[0], "buildPhases") if "isa = PBXSourcesBuildPhase" in objects.get(key, "")] \
-        if len(targets) == 1 else []
-    if len(phases) != 1:
-        raise Uncertain("the project has no single TalariaTests Sources phase")
-    parents = {child: key for key, body in objects.items() if "isa = PBXGroup" in body for child in listed(body, "children")}
-    paths = set()
-    for build in listed(objects[phases[0]], "files"):
-        key, parts = value(objects.get(build, ""), "fileRef"), []
-        if key not in objects:
-            raise Uncertain(f"build file {build} has no file reference")
-        while key is not None:
-            body = objects.get(key, "")
-            tree = value(body, "sourceTree")
-            if value(body, "path"):
-                parts.append(value(body, "path"))
-            if tree == "SOURCE_ROOT" or key not in parents:
-                break
-            if tree != "<group>":
-                raise Uncertain(f"unsupported source tree {tree}")
-            key = parents[key]
-        paths.add(os.path.normpath(os.path.join("app", *reversed(parts))))
-    return paths
+def hosted_sources(project, paths):
+    """Repository paths of the TalariaTests target's compiled sources, from the project file and the tree's paths."""
+    try:
+        members = xcode_project.load(project)[1][HOSTED].members(paths)
+    except KeyError:
+        raise Uncertain(f"the project has no {HOSTED} target") from None
+    except ValueError as error:
+        raise Uncertain(str(error)) from error
+    return {path for path in members if path.endswith(".swift")}
 
 
 # ----------------------------------------------------------------------------------------------------------------- Diff
@@ -872,7 +841,7 @@ def duo_selection(universe, identifiers, *, focused=False):
 def widened(path):
     """The targets an unbounded change can reach."""
     if path.startswith(("app/Talaria/", "app/TalariaLiveActivityWidget/", "app/TalariaShareExtension/",
-                        "app/Talaria.xcodeproj/", "app/Config/", HOSTED_DIR)):
+                        "app/Talaria.xcodeproj/", "app/project.yml", "app/Config/", HOSTED_DIR)):
         return (HOSTED,)  # TalariaKit's package tests never compile the App, its extensions or its project.
     return TARGETS
 
@@ -891,7 +860,7 @@ class Planner:
         self.universes = {}
         project = tree.read([PROJECT])[PROJECT]
         try:
-            self.hosted_members = hosted_sources(project or "")
+            self.hosted_members = hosted_sources(project or "", tree.paths)
         except Uncertain as error:
             self.hosted_members = error
         self.members = {PACKAGE: tree.swift((PACKAGE_DIR,))}

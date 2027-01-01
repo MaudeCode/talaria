@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
-   LastUpgradeVersion = "1640"
+   LastUpgradeVersion = "2640"
    version = "1.7">
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
-      buildArchitectures = "Automatic">
+      runPostActionsOnFailure = "NO">
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"
@@ -15,7 +15,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "1A2B3C4D5E6F700000000040"
+               BlueprintIdentifier = "1E8262A30297B30A6BC1DDAA"
                BuildableName = "Talaria.app"
                BlueprintName = "Talaria"
                ReferencedContainer = "container:Talaria.xcodeproj">
@@ -27,23 +27,34 @@
       buildConfiguration = "Debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
-      shouldUseLaunchSchemeArgsEnv = "YES"
       language = "en"
+      shouldUseLaunchSchemeArgsEnv = "YES"
       region = "en_US"
-      shouldAutocreateTestPlan = "YES">
+      onlyGenerateCoverageForSpecifiedTargets = "NO">
+      <MacroExpansion>
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "1E8262A30297B30A6BC1DDAA"
+            BuildableName = "Talaria.app"
+            BlueprintName = "Talaria"
+            ReferencedContainer = "container:Talaria.xcodeproj">
+         </BuildableReference>
+      </MacroExpansion>
       <Testables>
          <TestableReference
             skipped = "NO"
             parallelizable = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "1A2B3C4D5E6F700000000044"
+               BlueprintIdentifier = "F0FA28CB15B9B08CBC809F0D"
                BuildableName = "TalariaTests.xctest"
                BlueprintName = "TalariaTests"
                ReferencedContainer = "container:Talaria.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
+      <CommandLineArguments>
+      </CommandLineArguments>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -59,12 +70,14 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "1A2B3C4D5E6F700000000040"
+            BlueprintIdentifier = "1E8262A30297B30A6BC1DDAA"
             BuildableName = "Talaria.app"
             BlueprintName = "Talaria"
             ReferencedContainer = "container:Talaria.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
+      <CommandLineArguments>
+      </CommandLineArguments>
    </LaunchAction>
    <ProfileAction
       buildConfiguration = "Release"
@@ -76,12 +89,14 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "1A2B3C4D5E6F700000000040"
+            BlueprintIdentifier = "1E8262A30297B30A6BC1DDAA"
             BuildableName = "Talaria.app"
             BlueprintName = "Talaria"
             ReferencedContainer = "container:Talaria.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
+      <CommandLineArguments>
+      </CommandLineArguments>
    </ProfileAction>
    <AnalyzeAction
       buildConfiguration = "Debug">

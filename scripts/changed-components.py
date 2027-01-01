@@ -101,6 +101,7 @@ SCRIPTS = {
     "changed-components.py": {"tooling"},
     "ci_passes.py": {"tooling"},
     "app_test_plan.py": {"tooling"},
+    "xcode_project.py": {"tooling"},
     # The browser plan also selects check-web-browser's filters and receipts (TAL-2391).
     "web_browser_plan.py": {"web_e2e", "tooling"},
     "check-ui-rules.mjs": {"app_checks", "web_frontend", "tooling"},
@@ -254,6 +255,8 @@ def path_suites(path):
             return {"tooling"}
         if local in ("scripts/validate-upstream-contract", "scripts/upstream-contract-probe"):
             return {"contracts", "tooling"}
+        if local in ("scripts/generate-project", "scripts/xcodegen"):
+            return {"app", "tooling"}  # They write the Xcode project, which the App CI's drift job regenerates.
         if local in ("scripts/prepare-ui-simulator", "scripts/ready-simulator-documents",
                      "scripts/ready-simulator-notifications", "scripts/seed-simulator-photo"):
             return {"app", "tooling"}  # Hosted preparation needs proof on real CI simulators.
@@ -364,19 +367,19 @@ PROJECT = "app/Talaria.xcodeproj/project.pbxproj"
 
 def package_test_overrides(paths, classify, revision):
     """Package tests the Xcode project does not compile need no App build, so they select the package tests through
-    contract_decode instead of app (TAL-3644). Any other App change, a project that names one of the files or a folder
-    around it, and a project that cannot be read keep the build. A revision of None reads the working tree."""
+    contract_decode instead of app (TAL-3644). Any other App change, a project target that builds one of the files or a
+    folder around it, and a project that cannot be read keep the build. A revision of None reads the working tree."""
     tests = [path for path in paths if path.startswith(PACKAGE_TESTS)]
     if not tests or any("app" in classify(path) for path in paths if not path.startswith(PACKAGE_TESTS)):
         return {}
+    import xcode_project  # Only here, so that the router still runs on its own.
     try:
         project = git("show", f"{revision}:{PROJECT}").decode() if revision else Path(PROJECT).read_text()
+        _, targets = xcode_project.load(project)
     except (OSError, ValueError, subprocess.CalledProcessError):
         return {}
-    # Groups nest, so an entry may hold only a file's or folder's own name.
-    named = {entry.strip('"').rstrip("/").rsplit("/", 1)[-1]
-             for entry in re.findall(r'\bpath = ("(?:[^"\\]|\\.)*"|[^;"]+);', project)}
-    if not named or any(named.intersection(path.split("/")[2:]) for path in tests):
+    built = set().union(*(target.members(tests) for target in targets.values()))
+    if not built or any(path == item or path.startswith(item + "/") for path in tests for item in built):
         return {}
     return {path: classify(path) - {"app"} | {"contract_decode"} for path in tests}
 
@@ -539,6 +542,7 @@ WORKFLOW_PARTS = {
     },
     ".github/workflows/app-tests.yml": {
         ("job", "app-build"): {"app"},
+        ("job", "project-drift"): {"app"},
         # Contracts mode exercises the standalone package job without building the hosted App.
         ("job", "package-test"): {"contract_decode"},
         ("job", "app-test"): {"app", "tooling"},

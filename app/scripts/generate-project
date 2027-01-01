@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Write Talaria.xcodeproj from project.yml. With --check, also fail when that changes the committed project (TAL-2244).
+set -euo pipefail
+
+if (( $# > 1 )) || [[ "${1:---check}" != --check ]]; then
+    echo "Usage: scripts/generate-project [--check]" >&2
+    exit 64
+fi
+cd "$(dirname "$(realpath "$0")")/.."
+
+scripts/xcodegen generate --quiet --spec project.yml
+
+[[ "${1:-}" == --check ]] || exit 0
+changed=$(git status --short -- Talaria.xcodeproj)
+if [[ -n "$changed" ]]; then
+    git --no-pager diff HEAD -- Talaria.xcodeproj
+    echo "$changed"
+    echo "Talaria.xcodeproj differs from project.yml. Edit project.yml, run app/scripts/generate-project and commit both." >&2
+    exit 1
+fi

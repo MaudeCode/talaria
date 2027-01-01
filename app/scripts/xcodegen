@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Run the pinned XcodeGen release, downloading it once per machine and checking its digest (TAL-2244).
+set -euo pipefail
+
+version=2.46.0
+sha256=4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+cache="$HOME/.cache/talaria/xcodegen"
+
+if [[ ! -x "$cache/$version/bin/xcodegen" ]]; then
+    mkdir -p "$cache"
+    # Unpacked beside its final place and moved there whole, so a stopped or parallel run leaves no half install.
+    staging=$(mktemp -d "$cache/.install.XXXXXX")
+    trap 'rm -rf -- "$staging"' EXIT
+    curl -fsSL --retry 3 -o "$staging/xcodegen.zip" \
+        "https://github.com/yonaskolb/XcodeGen/releases/download/$version/xcodegen.zip"
+    echo "$sha256  $staging/xcodegen.zip" | shasum -a 256 --check --status || {
+        echo "xcodegen: the $version download does not match its recorded SHA-256" >&2
+        exit 1
+    }
+    unzip -q "$staging/xcodegen.zip" -d "$staging"
+    [[ -e "$cache/$version" ]] || mv "$staging/xcodegen" "$cache/$version"
+    rm -rf -- "$staging"
+    trap - EXIT
+fi
+exec "$cache/$version/bin/xcodegen" "$@"

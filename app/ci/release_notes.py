@@ -12,6 +12,8 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
+from xml.etree import ElementTree
 
 
 DIRECTORY = "changelog.d"
@@ -231,6 +233,9 @@ def repository_only(path):
             "Talaria/Config/UITestFixture",
         ))
         or TEST_DIRECTORY.match(path) is not None
+        # Inputs of the committed project, which is what builds the App and is judged itself (TAL-2244). The workspace
+        # inside it only points back at it.
+        or path in {"project.yml", "Talaria.xcodeproj/project.xcworkspace/contents.xcworkspacedata"}
         or path in {".gitignore", ".gitattributes", ".gitleaksignore", ".coderabbit.yaml", "CLAUDE.md"}
         # Archive export options configure signing and upload, never the App bundle's contents.
         or re.fullmatch(r"Config/\w*ExportOptions\.plist", path) is not None
@@ -241,7 +246,6 @@ PROJECT = "Talaria.xcodeproj/project.pbxproj"
 SCHEMES = "Talaria.xcodeproj/xcshareddata/xcschemes/"
 # The App's test bundles: TalariaTests, and test targets since removed whose files historical ranges still delete.
 TEST_DIRECTORY = re.compile(r"(Talaria\w*Tests)/")
-OBJECT = re.compile(r"^(\t+)([0-9A-Z]{24})(?: /\* (.*?) \*/)? = \{$|^\t\t([0-9A-Z]{24}) /\* (.*?) \*/ = \{.*\};$")
 
 
 def source_at(ref, path):
@@ -267,72 +271,28 @@ def changed_lines(base, target, path):
     return (before, removed), (after, added)
 
 
-def project_test_only(base, target, path, names):
-    # A project edit that touches only test targets and what only they use leaves the App building as before. An
-    # object is a test's when its name is a test file or target, or when only test objects mention it; every other
-    # object, less its lines naming test objects, must stay the same.
-    def parse(source):
-        objects, outside, current = {}, [], None
-        for line in source.split("\n"):
-            if current is None and (match := OBJECT.match(line)) and len(match[1] or "\t\t") == 2:
-                identifier, comment = (match[4], match[5]) if match[4] else (match[2], match[3])
-                objects[identifier] = (comment, [line])
-                current = None if match[4] else identifier
-            elif current is not None:
-                objects[current][1].append(line)
-                current = None if line == "\t\t};" else current
-            else:
-                outside.append(line)
-        tests = {identifier for identifier, (comment, _) in objects.items()
-                 if comment and re.sub(r' in \w+$|^Build configuration list for PBXNativeTarget "|"$', "", comment) in names}
-        while grown := {identifier for identifier in objects if identifier not in tests
-                        and (users := {other for other, (_, lines) in objects.items() if other != identifier
-                                       and any(identifier in line for line in lines)})
-                        and users <= tests}:
-            tests |= grown
-        return objects, outside, tests
-
-    def without_tests(lines, tests):
-        kept, skip = [], None
-        for line in lines:
-            if skip is not None:
-                skip = None if line == skip else skip
-            elif (match := OBJECT.match(line)) and match[2] in tests:
-                skip = match[1] + "};"
-            elif not any(identifier in line for identifier in tests):
-                kept.append(line)
-        return kept
-
-    before, before_outside, before_tests = parse(source_at(base, path))
-    after, after_outside, after_tests = parse(source_at(target, path))
-    if before_outside != after_outside:
-        return False
-    for identifier in before.keys() | after.keys():
-        if identifier not in after:
-            if identifier not in before_tests:
-                return False
-        elif identifier not in before:
-            if identifier not in after_tests:
-                return False
-        elif not (identifier in before_tests and identifier in after_tests) and \
-                without_tests(before[identifier][1], before_tests) != without_tests(after[identifier][1], after_tests):
-            return False
-    return True
+def shipped_project(source, files, tests):
+    """What the project builds outside its test targets, less the `tests` files they share with it."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    import xcode_project  # Only here: releases run this script from a snapshot without it.
+    project, targets = xcode_project.load(source, directory="")
+    return project, {name: (target.kind, target.settings, target.other, target.members(files) - tests)
+                     for name, target in targets.items() if not target.tests}
 
 
-def scheme_test_only(base, target, path):
-    # A scheme edit inside its test references only changes which tests run.
-    def check(lines, indices):
-        inside, testable = False, set()
-        for number, line in enumerate(lines):
-            if "<TestableReference" in line:
-                inside = True
-            if inside:
-                testable.add(number)
-            if "</TestableReference>" in line:
-                inside = False
-        return set(indices) <= testable
-    return all(check(*side) for side in changed_lines(base, target, path))
+# At these values a scheme attribute changes nothing in the archive, so it counts as absent. Labels only name things.
+SCHEME_DEFAULTS = {"buildArchitectures": "Automatic", "runPostActionsOnFailure": "NO"}
+SCHEME_LABELS = {"LastUpgradeVersion", "BlueprintIdentifier"}
+
+
+def shipped_scheme(source):
+    """The scheme without its test action, which only chooses the tests that run."""
+    def shape(element):
+        attributes = {name: value for name, value in element.attrib.items()
+                      if name not in SCHEME_LABELS and SCHEME_DEFAULTS.get(name) != value}
+        children = [shape(child) for child in element if child.tag != "TestAction" and (child.attrib or len(child))]
+        return element.tag, attributes, children
+    return shape(ElementTree.fromstring(source))
 
 
 def debug_whole(text):
@@ -382,16 +342,19 @@ def non_shipping_change(base, target, path):
     tests = {file for file in files if TEST_DIRECTORY.match(file) or file.startswith("Talaria/Config/UITestFixture")}
     prefix = "app/" if git("ls-tree", "--full-tree", "--name-only", base, "app/" + PROJECT) else ""
     if path == PROJECT:
-        # A Swift file that is DEBUG-only from end to end never ships, so neither does its project membership.
+        # A Swift file that is DEBUG-only from end to end never ships, so neither does its place in a target.
         tests |= {other for other in changes(base, target) if other.endswith(".swift")
                   and all(debug_whole(text) for ref in (base, target) if (text := source_at(ref, prefix + other)))}
-        # The project names files by basename, so a name a shipping file also has counts as the App's.
-        names = {Path(file).name for file in tests} - {Path(file).name for file in files - tests}
-        targets = {match[1] for file in files if (match := TEST_DIRECTORY.match(file))}
-        names |= {name + suffix for name in targets | {"TalariaTests"} for suffix in ("", ".xctest")}
-        return project_test_only(base, target, prefix + path, names)
+        try:
+            before, after = (shipped_project(source_at(ref, prefix + path), files, tests) for ref in (base, target))
+        except ValueError:
+            return False
+        return before == after
     if path.startswith(SCHEMES):
-        return scheme_test_only(base, target, prefix + path)
+        try:
+            return shipped_scheme(source_at(base, prefix + path)) == shipped_scheme(source_at(target, prefix + path))
+        except ElementTree.ParseError:
+            return False
     if path.endswith(".swift"):
         return debug_only(base, target, prefix + path)
     if path.endswith(".xcconfig"):

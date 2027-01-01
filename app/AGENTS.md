@@ -21,6 +21,10 @@ Talaria is a native SwiftUI iPhone client for a self-hosted Talaria Web server
 - Follow [release-note authoring](docs/release-notes.md) for the
   `../changelog.d/TAL-<number>.json` schema and validation command.
 - Triage automated review feedback before accepting it.
+- Change the Xcode project in `project.yml`, then run `scripts/generate-project`
+  and commit both. Never edit `project.pbxproj` by hand. A file added to a
+  target's own folder needs neither. Resolve a merge conflict in the project by
+  rerunning the script. See [The Xcode project](DEVELOPMENT.md#the-xcode-project).
 - Before any view change, read `../docs/design-system.md`: plain lists on the
   system background, no cards or grouped inset backgrounds, the Insights rows as
   the reference, shared components (`SidebarList`, `ProgressRailView`,

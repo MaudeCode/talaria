@@ -131,37 +131,12 @@ final class BundleConfigurationContractTests: XCTestCase {
         XCTAssertEqual(shareManifest["NSPrivacyAccessedAPITypes"] as? [AnyHashable], [], "Share extension declares accessed APIs")
 
         let project = try projectFile()
-        let privacyResources = [
-            ("app", "1A2B3C4D5E6F700000000060", "1A2B3C4D5E6F70000000300", "1A2B3C4D5E6F70000000301"),
-            ("share extension", "B5A100000000000000000022", "B5A100000000000000000004", "B5A100000000000000000014"),
-            ("Live Activity widget", "A04500000000000000000060", "A0610000000000000000000B", "1A2B3C4D5E6F70000000301")
-        ]
-        for (name, phaseID, buildFileID, fileReferenceID) in privacyResources {
-            let buildFileMapping = """
-            \(buildFileID) /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = \(fileReferenceID) /* PrivacyInfo.xcprivacy */; };
-            """
-            XCTAssertTrue(
-                project.contains(buildFileMapping),
-                "\(name) privacy manifest build-file mapping is missing or mismatched"
-            )
-            let phaseStart = try XCTUnwrap(
-                project.range(of: "\(phaseID) /* Resources */ = {"),
-                "\(name) resource phase is missing"
-            )
-            let phaseRemainder = project[phaseStart.lowerBound...]
-            let phaseEnd = try XCTUnwrap(
-                phaseRemainder.range(of: "\n\t\t};"),
-                "\(name) resource phase is malformed"
-            )
-            XCTAssertTrue(
-                phaseRemainder[..<phaseEnd.upperBound].contains(
-                    "\(buildFileID) /* PrivacyInfo.xcprivacy in Resources */"
-                ),
-                "\(name) does not embed its required privacy manifest"
-            )
+        for target in ["Talaria", "TalariaShareExtension", "TalariaLiveActivityWidget"] {
+            let builds = try targetBuilds("PrivacyInfo.xcprivacy", target: target)
+            XCTAssertTrue(builds, "\(target) does not embed its required privacy manifest")
         }
-        assertOccurrences(of: "TalariaShareExtension.appex in Embed App Extensions", count: 2, in: project)
-        assertOccurrences(of: "TalariaLiveActivityWidget.appex in Embed App Extensions", count: 2, in: project)
+        assertOccurrences(of: "TalariaShareExtension.appex in Embed Foundation Extensions", count: 2, in: project)
+        assertOccurrences(of: "TalariaLiveActivityWidget.appex in Embed Foundation Extensions", count: 2, in: project)
 
         let settings = [
             "INFOPLIST_FILE = Talaria/Resources/Info.plist;",
@@ -222,7 +197,8 @@ final class BundleConfigurationContractTests: XCTestCase {
             assertOccurrences(of: setting, count: 1, in: dev)
         }
         for icon in ["Talaria", "TalariaDev"] {
-            assertOccurrences(of: "/* \(icon).icon in Resources */,", count: 1, in: project)
+            let builds = try targetBuilds("\(icon).icon", target: "Talaria")
+            XCTAssertTrue(builds, "Talaria does not build \(icon).icon")
             let document = repositoryRoot.appendingPathComponent("Talaria/Resources/\(icon).icon/icon.json")
             XCTAssertTrue(FileManager.default.fileExists(atPath: document.path), "\(icon).icon is missing")
         }
@@ -235,6 +211,30 @@ final class BundleConfigurationContractTests: XCTestCase {
             PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
             "Could not parse property list at \(relativePath)"
         )
+    }
+
+    /// Whether the target lists the file by name, or syncs its own folder without excluding `Resources/<name>` from it.
+    private func targetBuilds(_ name: String, target: String) throws -> Bool {
+        let project = try propertyList("Talaria.xcodeproj/project.pbxproj")
+        let objects = try XCTUnwrap(project["objects"] as? [String: [String: Any]])
+        func referenced(_ key: String, by object: [String: Any]) -> [[String: Any]] {
+            (object[key] as? [String] ?? []).compactMap { objects[$0] }
+        }
+        let (identifier, native) = try XCTUnwrap(objects.first {
+            $0.value["isa"] as? String == "PBXNativeTarget" && $0.value["name"] as? String == target
+        })
+        let listed = referenced("buildPhases", by: native)
+            .filter { $0["isa"] as? String == "PBXResourcesBuildPhase" }
+            .flatMap { referenced("files", by: $0) }
+            .compactMap { objects[$0["fileRef"] as? String ?? ""]?["path"] as? String }
+        let synced = referenced("fileSystemSynchronizedGroups", by: native).contains { folder in
+            folder["path"] as? String == target && !referenced("exceptions", by: folder).contains {
+                $0["target"] as? String == identifier
+                    && ($0["membershipExceptions"] as? [String] ?? []).contains("Resources/\(name)")
+            }
+        }
+        let path = repositoryRoot.appendingPathComponent("\(target)/Resources/\(name)").path
+        return listed.contains(name) || synced && FileManager.default.fileExists(atPath: path)
     }
 
     private func projectFile() throws -> String {
