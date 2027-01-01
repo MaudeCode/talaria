@@ -44,7 +44,7 @@ test('diagram cost for 15 test-owned diagrams', async ({ page }, testInfo) => {
   }
   const mainThreadMs = ((await taskDuration()) - before) * 1000
   const files = [...requested].filter((file) => !initialFiles.has(file)).sort()
-  const gzipBytes = files.reduce((sum, file) => sum + gzipSync(readFileSync(join(import.meta.dirname, '../dist/client', file))).byteLength, 0)
+  const gzipBytes = files.reduce((sum, file) => sum + gzipSync(readFileSync(join(import.meta.dirname, '../../../static/dist', file))).byteLength, 0)
   const costPath = testInfo.outputPath('diagram-cost.json')
   writeFileSync(costPath, JSON.stringify({ diagrams: 15, mainThreadMs, gzipBytes, files }, null, 2))
   await testInfo.attach('diagram-cost.json', { path: costPath, contentType: 'application/json' })

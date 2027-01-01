@@ -80,10 +80,17 @@ that call `useJsonStorage()` at the top level, including the latency project. A 
 hook affects only its suite, and `useSelectedStorage()` restores the selected backend inside
 a JSON file. Both kinds of mixed file still run on every backend.
 
-The `state-db-latency` project runs `state-db-worker.test.ts` before the `server` project,
-so its event-loop and health-response budgets are measured without competing test files.
-The remaining files keep the configured worker limit. All server test commands use this
-ordering; no tests, fixture delays, latency limits, or timeouts are reduced.
+The `state-db-latency` project runs `state-db-worker.test.ts` before the `server-shared` and
+`server-isolated` projects, so its event-loop and health-response budgets are measured without
+competing test files. The remaining files keep the configured worker limit. All server test commands
+use this ordering; no tests, fixture delays, latency limits, or timeouts are reduced.
+
+Each worker in `server-shared` reuses its module cache across files. At startup, `scripts/vitest-projects.ts`
+assigns files using `vi.mock`, `vi.doMock` or `vi.resetModules` to `server-isolated` automatically, as it does for the
+frontend. Restart watch mode after adding a file or changing its mock usage. After each file, `src/test/setup.ts`
+restores spies, stubbed globals and environment variables, and real timers; a file resets any other process state it
+changes. Full CI runs shuffle the files. Check an order from `packages/server` with
+`npx vitest run --project 'server-*' --sequence.shuffle.files --sequence.seed=3648`.
 
 - `bootTestServer({ sidecar, env, deps, ... })` (`src/test/harness.ts`) starts a real HTTP server on an
   ephemeral port with an isolated `HERMES_HOME` / `TALARIA_WEB_STATE_DIR`. `s.get`, `s.sse(path, until)`,
@@ -229,14 +236,14 @@ tests hold those assets to exercise the closeable loading chrome, then verify
 terminal input, resize requests, and closing on desktop and mobile.
 
 Frontend Vitest runs in jsdom. Each worker in the `shared` project reuses its module cache across files.
-At startup, `packages/frontend/vitest.config.ts` assigns files using `vi.mock`, `vi.doMock` or `vi.resetModules`
+At startup, `scripts/vitest-projects.ts` assigns files using `vi.mock`, `vi.doMock` or `vi.resetModules`
 to `isolated` automatically. Restart watch mode after adding a file or changing its mock usage.
 Answer `api/endpoints` calls with `replaceEndpoints` (`src/test/endpoints.ts`), not a module mock, so the file can stay
 shared: setup makes every endpoint fail by name until a test replaces it and ends the replacement after the test.
 `callRealEndpoints` lets a test that answers at the transport send real requests. Setup also records calls to
 `showToast` and `showErrorToast`.
 Reset page state in `src/test/setup.ts` after unmount. When a file needs a fresh page, list it with a reason
-in the config. Check file order with `npm test -- --project shared --sequence.shuffle.files --sequence.seed=3633`
+in `packages/frontend/vitest.config.ts`. Check file order with `npm test -- --project shared --sequence.shuffle.files --sequence.seed=3633`
 from `packages/frontend`.
 
 CI deals the files to shards by their recorded seconds in `packages/frontend/src/test/file-times.json`; an unrecorded file

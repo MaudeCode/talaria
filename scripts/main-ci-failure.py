@@ -591,7 +591,7 @@ REPRODUCE = [
     (r"web / frontend / checks", None,
      "cd web/packages/frontend && npm run i18n:gate && npm run lint && npm run typecheck && npm test", None),
     (r"web / server \((\w+) storage, (\d/\d)\)", None,
-     "cd web && TALARIA_STORAGE={0} npm test -w packages/server -- --project server --shard={1}", None),
+     "cd web && TALARIA_STORAGE={0} npm test -w packages/server -- --project 'server-*' --shard={1}", None),
     (r"web / server \((\w+) storage, latency\)", None,
      "cd web && TALARIA_STORAGE={0} npm test -w packages/server -- --project state-db-latency", None),
     (r"web / web-build", None, "cd web && npm run build:fast", None),

@@ -67,6 +67,9 @@ jobs:
             web/packages/contracts/dist
             web/packages/server/dist
             web/static/dist
+            web/packages/frontend/dist/client/.vite/manifest.json
+          # The Playwright specs look up chunk names in Vite's manifest, whose directory is hidden.
+          include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
           overwrite: true
@@ -177,15 +180,19 @@ jobs:
           SHARD: ${{ matrix.shard }}
           # Contracts and server were just built above; skip pretest so it does not build the frontend (TAL-3642).
           TALARIA_PREBUILT_WEB: "1"
+          FULL: ${{ inputs.full }}
         run: |
           if [ "$SHARD" = latency ]; then
             set -- --project state-db-latency
           else
             export TALARIA_TEST_BLOB_ENDPOINT=http://127.0.0.1:9000
             export AWS_ACCESS_KEY_ID=talaria-ci AWS_SECRET_ACCESS_KEY=talaria-ci-synthetic AWS_REGION=us-east-1
-            set -- --project server --shard="$SHARD"
+            set -- --project 'server-*' --shard="$SHARD"
+            # Files share their worker's environment, so a full run shuffles them to catch one that leaves state behind
+            # (TAL-3648). Vitest prints the seed.
+            if [ "$FULL" = true ]; then set -- "$@" --sequence.shuffle.files --sequence.seed="$GITHUB_RUN_ID$GITHUB_RUN_ATTEMPT"; fi
           fi
-          npm test -w packages/server -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/test-report.xml" "$@"
+          npm test -w packages/server -- --maxWorkers=4 --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/test-report.xml" "$@"
 
       - name: Hold each test inside the run-time budget (TAL-2403)
         run: python3 ../scripts/check-test-durations.py "$RUNNER_TEMP/test-report.xml"
