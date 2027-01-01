@@ -14,8 +14,14 @@ class TimedShards extends BaseSequencer {
     const { root, shard } = this.ctx.config
     if (!shard) return super.shard(specs)
     const file = (spec: TestSpecification) => relative(root, spec.moduleId)
-    const mine = new Set(dealShards(specs.map(file), fileTimes, shard.count)[shard.index - 1])
-    return Promise.resolve(specs.filter((spec) => mine.has(file(spec))))
+    const mine = dealShards(specs.map(file), fileTimes, shard.count)[shard.index - 1] ?? []
+    return Promise.resolve(mine.flatMap((path) => specs.filter((spec) => file(spec) === path)))
+  }
+
+  // Keeps each shard's slowest-first order, shared files before isolated ones. Vitest's default runs shared files last,
+  // where one long file keeps the shard waiting while its other workers have nothing left to run.
+  override sort(specs: TestSpecification[]): Promise<TestSpecification[]> {
+    return Promise.resolve([...specs].sort((a, b) => Number(a.project.config.isolate) - Number(b.project.config.isolate)))
   }
 }
 

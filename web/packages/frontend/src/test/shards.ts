@@ -5,7 +5,7 @@ import type { Reporter, TestModule } from 'vitest/node'
 /**
  * Deals files to `count` shards by their recorded seconds (file-times.json), slowest first, each to the shard with the
  * least time so far. An unrecorded file weighs the median. A stale record only skews the balance: every file still goes
- * to exactly one shard, and each shard's job deals the same way whatever order its files arrive in.
+ * to exactly one shard, slowest first, and each shard's job deals the same way whatever order its files arrive in.
  */
 export function dealShards(files: readonly string[], recorded: Readonly<Record<string, number>>, count: number): string[][] {
   const known = files.flatMap((file) => recorded[file] ?? []).sort((a, b) => a - b)
