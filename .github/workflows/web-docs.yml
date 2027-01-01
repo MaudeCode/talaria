@@ -25,6 +25,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.run_attempt == 1 && (github.event_name == 'pull_request' && format('web-docs-pr-{0}', github.event.pull_request.number) || format('web-docs-{0}', github.ref)) || format('web-docs-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   docs-ci:
     runs-on: ubuntu-latest
@@ -44,23 +48,28 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
         run: |
           set -uo pipefail
-          # Compute the changed markdown/doc files and write them to a file, ONE PER
+          # Compute the changed markdown/doc files under web/ and write them to a file, ONE PER
           # LINE. We never echo untrusted names into another shell; downstream steps
-          # read this file. Fall back to all tracked docs if the diff can't compute.
+          # read this file. Fall back to tracked web/ docs only when the diff cannot be computed.
+          : > doc_files.txt
+          diff_ok=0
+          range=""
           if [ -n "${BASE_SHA:-}" ] && [ -n "${HEAD_SHA:-}" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || git fetch --no-tags origin main || true
-            RANGE="$BASE_SHA...$HEAD_SHA"
-          else
-            RANGE="${{ github.event.before }}...${{ github.sha }}"
+            range="$BASE_SHA...$HEAD_SHA"
+          elif [ -n "${BEFORE_SHA:-}" ] && [[ ! "$BEFORE_SHA" =~ ^0+$ ]]; then
+            range="$BEFORE_SHA...$CURRENT_SHA"
           fi
-          : > doc_files.txt
-          if CHANGED="$(git diff --name-only --no-renames --diff-filter=ACMR "$RANGE" 2>/dev/null)"; then
+          if [ -n "$range" ] && CHANGED="$(git diff --name-only --no-renames --diff-filter=ACMR "$range" -- web 2>/dev/null)"; then
+            diff_ok=1
             printf '%s\n' "$CHANGED" | grep -Ei '\.(md|markdown|rst)$' > doc_files.txt || true
           fi
-          if [ ! -s doc_files.txt ]; then
-            git ls-files '*.md' '*.markdown' '*.rst' > doc_files.txt 2>/dev/null || true
+          if [ "$diff_ok" -eq 0 ]; then
+            git ls-files -- web | grep -Ei '\.(md|markdown|rst)$' > doc_files.txt || true
           fi
           # Keep only files that still exist (skip deletions), preserving exact names.
           : > doc_files_existing.txt

@@ -306,6 +306,25 @@ class ConcurrencyTests(unittest.TestCase):
     def test_a_retry_keeps_its_own_runs_group(self):
         self.assertEqual(run("push", 103, "a" * 40, attempt=2)[0], run("push", 103, "a" * 40, attempt=3)[0])
 
+    def test_web_docs_cancels_superseded_prs_queues_pushes_and_isolates_retries(self):
+        concurrency = hosted.load(ROOT / ".github/workflows/web-docs.yml").get("concurrency")
+        self.assertIsNotNone(concurrency, "web-docs.yml must define a concurrency group")
+        older_pr = run("pull_request", 100, "a" * 40, attempt=1, pr=42, concurrency=concurrency)
+        newer_pr = run("pull_request", 200, "b" * 40, attempt=1, pr=42, concurrency=concurrency)
+        other_pr = run("pull_request", 201, "b" * 40, attempt=1, pr=43, concurrency=concurrency)
+        self.assertEqual(newer_pr[0], older_pr[0])
+        self.assertTrue(cancels(newer_pr, older_pr))
+        self.assertNotEqual(other_pr[0], older_pr[0])
+
+        older_push = run("push", 300, "a" * 40, attempt=1, concurrency=concurrency)
+        newer_push = run("push", 301, "b" * 40, attempt=1, concurrency=concurrency)
+        self.assertEqual(newer_push[0], older_push[0])
+        self.assertFalse(cancels(newer_push, older_push))
+
+        retry_pr = run("pull_request", 100, "a" * 40, attempt=2, pr=42, concurrency=concurrency)
+        self.assertNotEqual(retry_pr[0], newer_pr[0])
+        self.assertFalse(cancels(retry_pr, newer_pr))
+
     def test_app_main_ci_queues_without_cancelling_running_work_and_isolates_retries(self):
         # Initial main push runs share one group with cancel-in-progress: false so GitHub keeps one running and one
         # pending run, replacing only the pending one on newer merges (TAL-3640).
