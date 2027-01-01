@@ -540,37 +540,15 @@ else
     # owner-write so the build dir is genuinely writable.
     #
     # Agents since v0.21.6 keep their runtime store (browsers, toolchains and a root-only install lock) inside
-    # tools/, beside the Python package; tools/facts.json names every store entry. Like `.playwright/` before it,
-    # the store is not source and is never staged. Since v0.21.7 it also records the venv's extras selection, a
-    # package with no store entry.
-    _store=()
-    if [ -f "$_agent_src/tools/facts.json" ]; then
-      _entries="$(python3 -c 'import json, sys; print("\n".join(p["entry"] for p in json.load(open(sys.argv[1]))["packages"].values() if "entry" in p))' \
-        "$_agent_src/tools/facts.json")" || error_exit "Failed to read the Agent runtime store index"
-      while IFS= read -r _entry; do if [ -n "$_entry" ]; then _store+=("tools/$_entry"); fi; done <<< "$_entries"
-      _store+=("tools/facts.json" "tools/.install.lock")
-    fi
+    # tools/, beside the Python package; tools/facts.json names every store entry. Like `.playwright/` and
+    # `uv-cache/`, the store is not source and is never staged. Both this script and docker_agent_entrypoint.bash
+    # read the exclusions and copy logic from /apptoo/docker_agent_entrypoint.bash so they cannot drift apart.
+    source /apptoo/docker_agent_entrypoint.bash \
+      || error_exit "Failed to load the Agent source copy helper"
     rm -rf "$_stage_src"
     mkdir -p "$_stage_src"
-    if command -v rsync >/dev/null 2>&1; then
-      rsync -a \
-        --exclude='*.egg-info' --exclude='build' --exclude='dist' \
-        --exclude='__pycache__' --exclude='.git' \
-        --exclude='.playwright' --exclude='venv' --exclude='.venv' \
-        "${_store[@]/#/--exclude=/}" \
-        "$_agent_src"/ "$_stage_src"/ \
-        || error_exit "Failed to stage hermes-agent source to writable build dir"
-    else
-      # Same exclusions applied while copying: an unreadable excluded tree (`.playwright/`, `.venv/`, `.git/`)
-      # must never be traversed, so a post-copy cleanup is not enough.
-      ( cd "$_agent_src" && tar -cf - \
-          --exclude='*.egg-info' --exclude='./build' --exclude='./dist' \
-          --exclude='__pycache__' --exclude='./.git' \
-          --exclude='./.playwright' --exclude='./venv' --exclude='./.venv' \
-          "${_store[@]/#/--exclude=./}" \
-          . ) | ( cd "$_stage_src" && tar -xpf - ) \
-        || error_exit "Failed to copy hermes-agent source to writable build dir"
-    fi
+    copy_agent_source "$_agent_src" "$_stage_src" --exclude-facts \
+      || error_exit "Failed to stage hermes-agent source to writable build dir"
     chmod -R u+w "$_stage_src" \
       || error_exit "Failed to make staged hermes-agent source writable (rsync/cp preserved :ro mount perms)"
     _agent_python="$(python3 /apptoo/scripts/lib/agent_python.py "$_stage_src")" \

@@ -3,6 +3,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -41,6 +42,16 @@ def load_image(archive):
 UPGRADE_LAYOUTS = ("two-container", "three-container")
 
 
+def hosted_runner():
+    return os.environ.get("GITHUB_ACTIONS") == "true"
+
+
+def temporary_directory(prefix, *, keep=False):
+    if keep:
+        return contextlib.nullcontext(tempfile.mkdtemp(prefix=prefix))
+    return tempfile.TemporaryDirectory(prefix=prefix)
+
+
 def main():
     variants = ("single", "two-container", "three-container", "auto-uid", "explicit-uid", "agent-upgrade")
     parser = argparse.ArgumentParser(description=__doc__)
@@ -55,9 +66,11 @@ def main():
     selected = args.variants or variants
     if args.layout and "agent-upgrade" not in selected:
         parser.error("--layout applies only to agent-upgrade")
+    hosted = hosted_runner()
     if "agent-upgrade" in selected:
-        upgrade_smoke(releases, layout=args.layout)
-        selected = [variant for variant in selected if variant != "agent-upgrade"]
+        remaining = [variant for variant in selected if variant != "agent-upgrade"]
+        upgrade_smoke(releases, layout=args.layout, keep_last=hosted and not remaining)
+        selected = remaining
         if not selected:
             return
     agent_image = next((release["image"] for release in releases if release["releaseTag"] == args.agent_release), None)
@@ -69,13 +82,14 @@ def main():
                         "test ! -e /apptoo/.venv && test ! -e /apptoo/.codex-tmp && test ! -e /apptoo/packages/frontend/node_modules && test -f /apptoo/packages/server/dist/bin/talaria-web.js"], check=True)
         # Variants own their project, container names, state and ephemeral ports, so they run concurrently.
         with ThreadPoolExecutor(max_workers=len(selected)) as pool:
-            for future in [pool.submit(smoke, variant, image, agent_image) for variant in selected]:
+            for future in [pool.submit(smoke, variant, image, agent_image, keep=hosted) for variant in selected]:
                 future.result()
     finally:
-        subprocess.run(["docker", "image", "rm", image], check=False)
+        if not hosted:
+            subprocess.run(["docker", "image", "rm", image], check=False)
 
 
-def upgrade_smoke(releases, layout=None):
+def upgrade_smoke(releases, layout=None, *, keep_last=False):
     """Upgrade legacy source volumes through the shipped Agent service's entrypoint."""
     pin = json.loads((ROOT / "web/sidecar/agent_dependency.json").read_text())
     current_image = pin["services"]["hermes-agent"]["image"]
@@ -89,8 +103,9 @@ def upgrade_smoke(releases, layout=None):
         targets = [(layout, by_layout[layout])]
     else:
         targets = list(by_layout.items())
-    for variant, old in targets:
-        with tempfile.TemporaryDirectory(prefix="talaria-agent-upgrade-") as temporary:
+    for index, (variant, old) in enumerate(targets):
+        keep = keep_last and index == len(targets) - 1
+        with temporary_directory("talaria-agent-upgrade-", keep=keep) as temporary:
             project = "talaria-upgrade-" + uuid.uuid4().hex[:12]
             env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()),
                    "HERMES_WORKSPACE": temporary, "UID": "1000", "GID": "1000"}
@@ -160,7 +175,8 @@ def upgrade_smoke(releases, layout=None):
                 assert source("cat /fixture/.talaria-source-revision") == old["sourceRevision"]
                 print(f"PASS Docker {variant} upgrade {old['releaseTag']} -> {current['releaseTag']}, restart, interrupted copy, rollback and home preservation", flush=True)
             finally:
-                subprocess.run([*compose, "down", "--volumes", "--remove-orphans"], env=env, check=True)
+                if not keep:
+                    subprocess.run([*compose, "down", "--volumes", "--remove-orphans"], env=env, check=True)
 
 
 def check_dashboard(compose, env):
@@ -251,8 +267,8 @@ assert os.environ.get("HERMES_WRITE_SAFE_ROOT") == str(home)
     print(f"PASS Docker {variant} {service_name} guarded home write and protected paths", flush=True)
 
 
-def smoke(variant, image, agent_image=None):
-    with tempfile.TemporaryDirectory(prefix="talaria-docker-") as temporary:
+def smoke(variant, image, agent_image=None, *, keep=False):
+    with temporary_directory("talaria-docker-", keep=keep) as temporary:
         state = Path(temporary)
         (state / "home").mkdir()
         (state / "workspace").mkdir()
@@ -319,6 +335,30 @@ def smoke(variant, image, agent_image=None):
             with urllib.request.urlopen(f"http://{address}/health", timeout=10) as response:
                 assert json.load(response)["status"] == "ok"
             if variant in ("two-container", "three-container"):
+                # The shared Agent source volume omits the runtime tool store, venvs, uv-cache, git and playwright
+                # while keeping tools/facts.json; the staged copy drops tools/facts.json as well (TAL-3649).
+                subprocess.run([*compose, "exec", "-T", "--user", "hermeswebui", "hermes-webui",
+                                "python3", "-"], input="""\
+import json
+from pathlib import Path
+
+volume = Path("/home/hermeswebui/.hermes/hermes-agent")
+staged = Path("/app/hermes-agent-src")
+facts = volume / "tools/facts.json"
+assert facts.is_file(), "shared volume must keep tools/facts.json"
+assert not (staged / "tools/facts.json").exists(), "staged copy must omit tools/facts.json"
+store_entries = [
+    f"tools/{pkg['entry']}"
+    for pkg in json.loads(facts.read_text())["packages"].values()
+    if "entry" in pkg
+]
+shared_forbidden = [".venv", "venv", "uv-cache", ".git", ".playwright", "tools/.install.lock", *store_entries]
+# /app/hermes-agent-src/venv is the sidecar venv that docker_init.bash creates after staging.
+staged_forbidden = [".venv", "uv-cache", ".git", ".playwright", "tools/.install.lock", "tools/facts.json", *store_entries]
+for root, forbidden in ((volume, shared_forbidden), (staged, staged_forbidden)):
+    present = [rel for rel in forbidden if (root / rel).exists()]
+    assert not present, f"{root} unexpectedly holds excluded entries: {present}"
+""", text=True, env=env, check=True, timeout=60)
                 # The pinned Agent's venv carries every non-opt-in extra; lazy installs are off, so one missing
                 # here could never load (TAL-3267). An Agent older than v1.0.7 keeps the [all] install.
                 extras = "" if agent_image else "; import anthropic, firecrawl, edge_tts, fal_client"
@@ -342,15 +382,16 @@ def smoke(variant, image, agent_image=None):
             print(f"PASS Docker {variant} health, identity and restart", flush=True)
         finally:
             subprocess.run([*compose, "logs", "--no-color", "--tail=60"], env=env, check=False)
-            try:
-                subprocess.run([*compose, "down", "--volumes", "--remove-orphans"], env=env, check=True)
-            finally:
-                # The containers write bind-mounted state as their own UIDs (1000, 1001, 1024), which the
-                # invoking user cannot delete unless it happens to share one; hand the tree back through the
-                # image so the temporary directory's own cleanup, which stays strict, can remove it.
-                subprocess.run(["docker", "run", "--rm", "--entrypoint", "/bin/sh", "-v", f"{state}:/state", image,
-                                "-c", f"chown -R {os.getuid()}:{os.getgid()} /state && chmod -R u+rwX /state"],
-                               env=env, check=False)
+            if not keep:
+                try:
+                    subprocess.run([*compose, "down", "--volumes", "--remove-orphans"], env=env, check=True)
+                finally:
+                    # The containers write bind-mounted state as their own UIDs (1000, 1001, 1024), which the
+                    # invoking user cannot delete unless it happens to share one; hand the tree back through the
+                    # image so the temporary directory's own cleanup, which stays strict, can remove it.
+                    subprocess.run(["docker", "run", "--rm", "--entrypoint", "/bin/sh", "-v", f"{state}:/state", image,
+                                    "-c", f"chown -R {os.getuid()}:{os.getgid()} /state && chmod -R u+rwX /state"],
+                                   env=env, check=False)
 
 
 if __name__ == "__main__":

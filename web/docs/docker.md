@@ -456,6 +456,8 @@ both values to that path.
 
 The WebUI container doesn't ship with the agent — at startup it stages the source from the shared volume into `/app/hermes-agent-src`, builds the venv its Python sidecar runs on, and reuses it on later restarts. The WebUI mount is read-only; the agent container is the only writer.
 
+The shared `hermes-agent-src` volume holds only the Agent source Talaria Web needs, plus `tools/facts.json` (which WebUI reads to skip runtime store entries on older volumes). It excludes the Agent's runtime tool store entries under `tools/`, `tools/.install.lock`, `.venv`, `venv`, `uv-cache`, `.git`, `.playwright`, `build`, `dist`, `*.egg-info`, and `__pycache__`, keeping the volume a fraction of the full `/opt/hermes` tree. Both `docker_agent_entrypoint.bash` and `docker_init.bash` read that exclusion list from `docker_agent_entrypoint.bash`.
+
 The sidecar never installs an Agent extra on first use, so that venv carries every
 extra the Agent ships. With every supported Agent it holds the same set as the
 official Agent image: every extra in the Agent's `pyproject.toml` except its
@@ -556,12 +558,23 @@ else needs undoing; `docker volume rm` the `talaria-session` and
 ## Upgrading the agent container
 
 The Agent runs from the image's `/opt/hermes`. Its shared startup wrapper copies
-that tree into `hermes-agent-src` when the image revision differs from the volume's
-completion marker, including upgrades from volumes created by older Compose files.
-It reads `install-stamp.json`, or the embedded OCI revision in `.hermes_build_sha`
-on older supported images. The marker is written only after the copy succeeds;
-an interrupted copy is retried, and an unchanged revision reuses the existing copy.
-WebUI waits for source readiness and mounts the result read-only.
+the Agent source Talaria Web uses (omitting the runtime tool store, `.venv`,
+`uv-cache`, `.git`, `.playwright`, and build caches, while keeping
+`tools/facts.json`) into `hermes-agent-src` when the image revision differs from
+the volume's completion marker, including upgrades from volumes created by older
+Compose files. It reads `install-stamp.json`, or the embedded OCI revision in
+`.hermes_build_sha` on older supported images. The marker is written only after
+the copy succeeds; an interrupted copy is retried, and an unchanged revision
+reuses the existing copy (a volume filled by an older entrypoint continues
+working without a refill and shrinks on the next Agent revision update). WebUI
+waits for source readiness and mounts the result read-only.
+
+> **Rolling back to pre-TAL-813 Compose files**: older multi-container Compose
+> files mounted `hermes-agent-src` directly over the Agent container's own
+> `/opt/hermes`. Because the shared volume now omits `.venv` and the Agent's
+> runtime tool store, going back to a Compose file from before TAL-813 requires
+> deleting the `hermes-agent-src` volume first (`docker volume rm`) so Docker
+> seeds a fresh full copy from the image.
 
 Stop the stack before upgrading so an existing WebUI cannot read the cache during
 replacement. Pull and recreate it with the updated Compose files and Agent pin:
