@@ -12,7 +12,8 @@ it. Narrowing is structural for test code and reviewed for production code:
 - Production code narrows only through a rule in app/ci/test-ownership.json: its files, every first-order consumer a
   reviewer checked, and the tests that cover them. A rule whose files gained an unlisted reference or a foreign extension,
   or whose tests are gone, is stale and widens.
-- Shared contract fixtures select their reader classes in each routed target. An unresolved reader widens that target.
+- A shared contract fixture selects the tests that read it in each routed target: a test method directly, a private helper
+  through its file. Any other reader in a test class selects that class, and an unresolved reader widens the target.
 - An unlabelled PR that would select the full hosted target runs its changed hosted methods once.
 - Anything else, and anything the scanner cannot read, runs the affected target in full: the hosted target for the App,
   its extensions, resources and project; both targets for TalariaKit sources, the package manifest and shared CI.
@@ -257,6 +258,11 @@ def implicit(decl):
     return not plain(decl) or "override" in decl.modifiers or (parent is not None and bool(parent.inherits))
 
 
+def runs_as(decl):
+    """The names whose users run this declaration."""
+    return ({decl.name} if plain(decl) else set()) | ({(decl.parent or decl).name} if implicit(decl) else set())
+
+
 def locate(decls, number):
     """The chain of declarations containing a line, outermost first."""
     for decl in decls:
@@ -345,7 +351,7 @@ class Universe:
                 if self.is_test(unit) or not (unit.refs & names):
                     continue
                 cls = self.test_class_of(unit)
-                reached = ({unit.name} if plain(unit) else set()) | ({(unit.parent or unit).name} if implicit(unit) else set())
+                reached = runs_as(unit)
                 if cls and unit.parent is not None:
                     reached = ({unit.name} if plain(unit) and not implicit(unit) else set()) | {cls}
                 if not reached <= names:
@@ -370,7 +376,12 @@ class Universe:
         self.trail |= added
         return found
 
-    def private_reach(self, decls, chain):
+    def declares(self, decls):
+        """Every test that a file's declarations hold or reach."""
+        names = {decl.name for decl in decls}
+        return self.reached(names) | self.whole(names)
+
+    def private_reach(self, decls, lines, chain):
         """The tests a changed private or fileprivate declaration reaches. Only its own file can name it, so follow the
         file's references to it until they leave through a declaration other files can name: matched by bare name
         across the target, a private member called `type` or `line` reached every test (TAL-2610)."""
@@ -387,17 +398,30 @@ class Universe:
                 unit = unit.parent
             return False
 
-        names, exits, pending = {decl.name for decl in chain}, set(), True
+        names, exits = {decl.name for decl in chain if plain(decl)}, set()
+        pending = [decl for decl in chain if hidden(decl)]
+        followed = set(pending)
         while pending:
-            pending = False
+            for unit in pending:
+                if plain(unit):
+                    names.add(unit.name)
+                if implicit(unit) and unit.parent is not None:
+                    if hidden(unit.parent):
+                        names.add(unit.parent.name)
+                    elif not plain(unit):  # A private init runs through its visible type.
+                        exits.add(unit.parent)
+            pending = []
             for unit in units:
-                if unit.name in names or not unit.refs & names:
+                if unit in exits or unit in followed or not unit.refs & names:
                     continue
                 if hidden(unit):
-                    names.add(unit.name)
-                    pending = True
-                else:
+                    followed.add(unit)
+                    pending.append(unit)
+                else:  # A visible type too: its own lines hold its stored properties.
                     exits.add(unit)
+        inside = {number for decl in decls for number in range(decl.start, decl.end + 1)}
+        if any(names & set(IDENT.findall(line)) for number, line in enumerate(lines, 1) if number not in inside):
+            return self.declares(decls)  # A file-scope value uses it, and the scanner keeps no declaration for one.
         result = set()
         for unit in exits:
             cls = self.test_class_of(unit)
@@ -406,7 +430,7 @@ class Universe:
             elif cls:
                 result |= self.whole({cls})
             else:
-                result |= self.reached({unit.name})
+                result |= self.reached({unit.name} if unit.is_type else runs_as(unit))
         return result
 
     def changed(self, decls, lines, numbers):
@@ -424,11 +448,11 @@ class Universe:
                 if value and not lines[number - 1].lstrip().startswith("import "):
                     result |= self.reached({value.group(1)})
                 else:  # An import or an unreadable top-level statement: everything the file declares.
-                    result |= self.reached({decl.name for decl in decls}) | self.whole({decl.name for decl in decls})
+                    result |= self.declares(decls)
                 continue
             top, deepest = chain[0], chain[-1]
             if any(PRIVATE & decl.modifiers for decl in chain):
-                result |= self.private_reach(decls, chain)
+                result |= self.private_reach(decls, lines, chain)
                 continue
             cls = top.name if top.is_type and top.name in self.test_classes else None
             if cls is None and top.kind in ("class", "extension") and top.name.endswith(("Tests", "TestCase")) and \
@@ -765,7 +789,8 @@ class Planner:
             lane.written |= universe.written
 
     def fixtures(self, target, names):
-        """A fixture can reach multiple classes, including through extensions and inherited tests."""
+        """Select the tests that read these fixtures. Following a helper other files can name would match its bare name
+        across the target, so its whole test class runs, as it does for setUp and a line no declaration holds."""
         lane = self.lanes[target]
         if not names or lane.full:
             return
@@ -785,16 +810,19 @@ class Planner:
                 if name not in names:
                     continue
                 chain = locate(universe.files[path], number)
-                found = universe.whole({universe.test_class_of(chain[0])}) if chain else set()
+                narrow = chain and (universe.is_test(chain[-1]) or any(PRIVATE & decl.modifiers for decl in chain))
+                found = universe.changed(universe.files[path], universe.lines[path], {number}) if narrow else set()
+                if not found and chain:  # The reader's whole class, also for a private helper nothing was seen to use.
+                    found = universe.whole({universe.test_class_of(chain[0])})
                 if not found:
-                    lane.widen(f"{name}: cannot identify the test class at {path}:{number}.")
+                    lane.widen(f"{name}: cannot identify the tests at {path}:{number}.")
                     return
                 resolved.add(name)
                 readers.update(found)
         if names - resolved:
-            lane.widen(f"No test class found for {', '.join(sorted(names - resolved))}.")
+            lane.widen(f"No test found for {', '.join(sorted(names - resolved))}.")
         else:
-            lane.add(readers, f"Test classes reading {', '.join(sorted(names))}.")
+            lane.add(readers, f"Tests reading {', '.join(sorted(names))}.")
 
     def other_file(self, path, deleted):
         readers = (self.ownership or {}).get("readers", {})

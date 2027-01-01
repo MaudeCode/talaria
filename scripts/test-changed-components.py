@@ -1381,17 +1381,66 @@ final class DeltaHostedTests: XCTestCase {
             "TalariaKitTests": ("explicit", ["TalariaKitTests/ContractFixtureDecodeTests"]),
             "TalariaTests": ("empty", [])})
 
-    def test_changed_contract_fixture_selects_its_readers(self):
-        self.write("app/TalariaKit/Tests/TalariaKitTests/APIClientConfigurationTests.swift", """
-final class APIClientConfigurationTests: XCTestCase {
-    func testReasoning() throws { _ = try sharedContractFixture("reasoning-scope") }
+    def test_changed_contract_fixture_selects_the_tests_that_read_it(self):
+        reader, other = "app/TalariaTests/ReaderHostedTests.swift", "app/TalariaTests/OtherHostedTests.swift"
+        self.write("app/Talaria.xcodeproj/project.pbxproj",
+                   self.project([*HOSTED_SOURCES, "ReaderHostedTests.swift", "OtherHostedTests.swift"]))
+        self.write(other, """import XCTest
+
+final class OtherHostedTests: XCTestCase {
+    func testOther() { _ = Visible.shared }
 }
 """)
-        self.base = self.commit("configuration reader")
-        self.write("contracts/fixtures/reasoning-scope.json", "{}\n")
-        self.assertEqual(self.lanes(self.committed()), {
-            "TalariaKitTests": ("explicit", ["TalariaKitTests/APIClientConfigurationTests", *CONTRACT_PROOF]),
-            "TalariaTests": ("empty", [])})
+        read = 'sharedContractFixture("web-session")'
+        plain = "    func testPlain() {}\n"
+        cases = [
+            ("a test method", f"    func testReads() throws {{ _ = try {read} }}\n{plain}", "", ["ReaderHostedTests/testReads"]),
+            ("a private helper two tests use",
+             f"    private func load() throws {{ _ = try {read} }}\n    func testOne() throws {{ try load() }}\n"
+             f"    func testTwo() throws {{ try load() }}\n{plain}", "", ["ReaderHostedTests/testOne", "ReaderHostedTests/testTwo"]),
+            ("a private stored property with a closure",
+             f"    private lazy var session = {{ try? {read} }}()\n    func testUses() {{ _ = session }}\n{plain}", "", ["ReaderHostedTests/testUses"]),
+            # A private type's init runs where the type is named, here behind another private type's init.
+            ("a private type behind another", f"    func testServes() throws {{ _ = try Server() }}\n{plain}",
+             f"private struct Server {{\n    init() throws {{ _ = try Recorded() }}\n}}\n\n"
+             f"private struct Recorded {{\n    init() throws {{ _ = try {read} }}\n}}\n", ["ReaderHostedTests/testServes"]),
+            # The class's own line uses the helper, so any of its tests can read the property.
+            ("a private helper behind a stored property",
+             f"    private static func load() -> Data? {{ try? {read} }}\n    private let session = load()\n"
+             f"    func testUses() {{ _ = session }}\n    func testLoads() {{ _ = Self.load() }}\n{plain}", "", ["ReaderHostedTests"]),
+            ("a private helper behind a file-scope value",
+             f"    func testUses() {{ _ = recorded }}\n    func testLoads() {{ _ = load() }}\n{plain}",
+             f"private let recorded = load()\n\nprivate func load() -> Data? {{ try? {read} }}\n", ["ReaderHostedTests"]),
+            ("a visible type's private init", plain,
+             f"struct Visible {{\n    static let shared = try? Visible()\n    private init() throws {{ _ = try {read} }}\n}}\n",
+             ["OtherHostedTests/testOther"]),
+            ("setUp", f"    override func setUpWithError() throws {{ _ = try {read} }}\n{plain}", "", ["ReaderHostedTests"]),
+            ("a helper other files can name",
+             f"    func load() throws {{ _ = try {read} }}\n    func testUses() throws {{ try load() }}\n{plain}", "", ["ReaderHostedTests"]),
+            ("a private helper nothing uses", f"    private func load() throws {{ _ = try {read} }}\n{plain}", "", ["ReaderHostedTests"]),
+        ]
+        base = self.commit("hosted reader")
+        for name, members, helpers, tests in cases:
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", base)
+                self.write(reader, f"import XCTest\n\nfinal class ReaderHostedTests: XCTestCase {{\n{members}}}\n\n{helpers}")
+                self.base = self.commit(name)
+                self.write("contracts/fixtures/web-session.json", "{}\n")
+                self.assertEqual(self.lanes(self.committed())["TalariaTests"], ("explicit", [f"TalariaTests/{test}" for test in tests]))
+        with self.subTest("a type other files can name, outside every test class"):
+            self.git("reset", "-q", "--hard", base)
+            self.write(reader, f"struct Visible {{\n    init() throws {{ _ = try {read} }}\n}}\n")
+            self.base = self.commit("visible type")
+            self.write("contracts/fixtures/web-session.json", "{}\n")
+            self.assertEqual(self.lanes(self.committed())["TalariaTests"], ("full", ["TalariaTests"]))
+
+    def test_changed_contract_fixture_selects_an_inherited_reader_in_every_subclass(self):
+        self.edit("app/TalariaKit/Tests/TalariaKitTests/BaseCase.swift", "class BaseCase: XCTestCase {\n",
+                  'class BaseCase: XCTestCase {\n    func testReads() throws { _ = try sharedContractFixture("web-session") }\n\n')
+        self.base = self.commit("inherited reader")
+        self.write("contracts/fixtures/web-session.json", "{}\n")
+        self.assertEqual(self.lanes(self.committed())["TalariaKitTests"], (
+            "explicit", sorted([*CONTRACT_PROOF, "TalariaKitTests/BaseCase/testReads", "TalariaKitTests/DerivedTests/testReads"])))
 
     def test_shared_fixture_selects_readers_in_both_targets(self):
         self.edit("app/TalariaKit/Tests/TalariaKitTests/UsesFixtureTests.swift",
@@ -1402,8 +1451,9 @@ final class APIClientConfigurationTests: XCTestCase {
         self.base = self.commit("package and hosted readers")
         self.write("contracts/fixtures/web-session.json", "{}\n")
         self.assertEqual(self.lanes(self.committed()), {
-            "TalariaKitTests": ("explicit", [*CONTRACT_PROOF, "TalariaKitTests/UsesFixtureTests"]),
-            "TalariaTests": ("explicit", ["TalariaTests/AlphaHostedTests", "TalariaTests/BetaHostedTests"])})
+            "TalariaKitTests": ("explicit", [*CONTRACT_PROOF, "TalariaKitTests/UsesFixtureTests/testMakes"]),
+            "TalariaTests": ("explicit", ["TalariaTests/AlphaHostedTests/testFixture",
+                                          "TalariaTests/BetaHostedTests/testThroughHelper"])})
 
     def test_unresolved_contract_fixture_widens_the_package_lane(self):
         self.write("contracts/fixtures/unknown.json", "{}\n")
@@ -1422,7 +1472,7 @@ final class APIClientSessionListTests: XCTestCase {
         self.assertEqual(self.lanes(self.committed()), {"TalariaKitTests": ("empty", []), "TalariaTests": ("empty", [])})
         self.write("contracts/fixtures/live-responses.json", "{}\n")
         self.assertEqual(self.lanes(self.committed()), {
-            "TalariaKitTests": ("explicit", ["TalariaKitTests/APIClientSessionListTests", *CONTRACT_PROOF[1:]]),
+            "TalariaKitTests": ("explicit", ["TalariaKitTests/APIClientSessionListTests/testLive", *CONTRACT_PROOF]),
             "TalariaTests": ("empty", [])})
 
     def ci_outputs(self, head, *options, base=None):
