@@ -160,6 +160,18 @@ class ServerMatrixTests(unittest.TestCase):
             self.assertEqual(latency, ["json"] if full else [])
 
 
+class WebBuildTests(unittest.TestCase):
+    def test_any_selected_web_suite_runs_the_shared_build(self):
+        """Outside a full run Playwright may have no spec to run. Without the build, selecting it alone would skip the
+        whole Web workflow, which fails the gate (TAL-3623)."""
+        build = hosted.load(ROOT / ".github/workflows/web-verify.yml")["jobs"]["web-build"]
+        suites = ("server", "sidecar", "frontend", "e2e")
+        for selected in (None, *suites):
+            with self.subTest(selected=selected):
+                inputs = {suite: suite == selected for suite in suites}
+                self.assertEqual(bool(evaluate(build["if"], {"inputs": inputs})), selected is not None)
+
+
 class DockerSmokeConcurrencyTests(unittest.TestCase):
     def test_parallel_variants_share_one_image_producer(self):
         jobs = hosted.load(ROOT / ".github/workflows/web-docker-smoke.yml")["jobs"]

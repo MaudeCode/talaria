@@ -78,7 +78,7 @@ if selected web_server || selected web_frontend; then
   # Server and frontend resolve the contracts package from its build output.
   run_check web npm run build -w packages/contracts
 fi
-if selected web_frontend; then
+if selected web_frontend || selected web_e2e; then
   # The frontend's e2e specs import the server's build output. Both builds precede every Web check, so each check's
   # fingerprint already holds the build outputs it reads.
   run_check web npm run build -w packages/server
@@ -92,6 +92,8 @@ fi
 if selected web_frontend; then
   run_web_check npm run lint -w packages/frontend
   run_web_check npm run typecheck -w packages/frontend
+elif selected web_e2e; then
+  run_web_check npm run typecheck:e2e -w packages/frontend
 fi
 if selected relay; then
   run_check relay pnpm typecheck

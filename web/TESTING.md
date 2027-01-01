@@ -36,6 +36,9 @@ contracts, the workspace build files, the Agent compatibility tooling, the CI wo
 server files the sidecar suite loads (`src/sidecar/`, `src/app.ts`, `src/runtime.ts`,
 `src/tools/updates.ts`, the `local-reset.json` fixture, and the server's package and TypeScript
 configuration). Other server changes skip them.
+Server and Sidecar changes select the Playwright suite (`web_e2e`) without the frontend's own checks
+(`web_frontend`: lint, typecheck, Vitest and build). The specs import the built server, so the
+`server-checks` job typechecks them with `npm run typecheck:e2e -w packages/frontend` (TAL-3623).
 Sidecar test changes skip the server job, except `sidecar/tests/fixtures/`, which server tests read.
 The five shards per release restore the provisioned Agent by source revision and reuse the uv cache
 and Sidecar test venv. Only main writes these caches. The checker honors an explicit absolute
@@ -60,7 +63,7 @@ each in its own `frontend / changed e2e specs (N/M)` job (TAL-3053), which fails
 batch reported test cases on both projects and no other file did. This also holds when other browser inputs
 (application code, e2e helpers, fixtures, global setup, configuration, lockfiles, contracts, or server code) change in
 the same pull request; a pull request or `main` push with no changed spec files starts no Playwright job, and the daily
-full run and a manual run of CI whose branch reaches the frontend run all six shards (TAL-2828, TAL-3364). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
+full run and a manual run of CI whose branch reaches Playwright (`web_e2e`) run all six shards (TAL-2828, TAL-3364). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
 `../scripts/check-web-browser --spec=e2e/NAME.spec.ts` runs the same selection locally.
 
 ## Server tests

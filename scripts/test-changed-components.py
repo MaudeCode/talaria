@@ -30,12 +30,12 @@ sys.path.insert(0, str(SCRIPT.parent))
 import app_test_plan as app_plan  # noqa: E402
 import ci_passes  # noqa: E402
 MAX_SPECS = browser.MAX_SPECS
-ALL = {"app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
-       "contracts", "contract_decode", "tooling"}
+ALL = {"app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_e2e", "web_sidecar", "web_agent_image", "docker",
+       "relay", "contracts", "contract_decode", "tooling"}
 # The Linux probe of Web's responses and the Mac decode of their fixture. A Web path selects only the probe (TAL-3626).
 CONTRACT_SUITES = {"contracts", "contract_decode"}
-CONSUMERS = {"app", "web_server", "web_frontend", "web_sidecar", "relay"} | CONTRACT_SUITES
-FIXTURE_SUITES = {"web_server", "web_frontend"} | CONTRACT_SUITES
+CONSUMERS = {"app", "web_server", "web_frontend", "web_e2e", "web_sidecar", "relay"} | CONTRACT_SUITES
+FIXTURE_SUITES = {"web_server", "web_frontend", "web_e2e"} | CONTRACT_SUITES
 
 
 class RoutingTests(unittest.TestCase):
@@ -44,7 +44,7 @@ class RoutingTests(unittest.TestCase):
             (["changelog.d/TAL-123.json"], set()),
             # A documentation image selects nothing; a shipped icon reaches every Web build.
             (["web/docs/pr-media/tal-346/after-desktop.png"], set()),
-            (["web/icon.png"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
+            (["web/icon.png"], {"web_server", "web_frontend", "web_e2e", "web_sidecar", "docker", "contracts"}),
             # The test that decodes Web's recorded responses always runs when it changes.
             (["app/TalariaTests/APIClientSessionListTests.swift"], {"app"} | CONTRACT_SUITES),
             (["app/TalariaKit/Tests/TalariaKitTests/APIClientSessionListTests.swift"], {"app"} | CONTRACT_SUITES),
@@ -62,39 +62,39 @@ class RoutingTests(unittest.TestCase):
             (["app/ci/ui-rules.json"], {"app_checks", "tooling"}),
             (["app/ci/ui-rules.test.mjs"], {"app_checks", "tooling"}),
             (["app/ci/ui-rules-baseline.json"], {"app_checks", "tooling"}),
-            (["web/packages/frontend/scripts/ui-rules.json"], {"web_frontend"}),
+            (["web/packages/frontend/scripts/ui-rules.json"], {"web_frontend", "web_e2e"}),
             ([".githooks/pre-push", "scripts/install-git-hooks", "scripts/test-pre-push-hook.py"], {"tooling"}),
             # The phone test server and its test run in the tooling job (TAL-2621).
             (["scripts/phone-test-server", "scripts/test-phone-test-server.py"], {"tooling"}),
             # Its scenarios too (TAL-2622).
             (["scripts/phone-test-scenarios/example.json"], {"tooling"}),
-            (["scripts/generate-brand-icons.py"], {"web_frontend", "tooling"}),
+            (["scripts/generate-brand-icons.py"], {"web_frontend", "web_e2e", "tooling"}),
             (["app/changelog.d/TAL-123.json"], set()),
             (["README.md", "docs/guide.md", "app/DEVELOPMENT.md", "web/docs/guide.md", "relay/README.md"], set()),
-            (["web/packages/frontend/src/main.tsx", "web/static/dist/app.js", "changelog.d/TAL-123.json"], {"web_frontend"}),
-            (["web/packages/contracts/src/routes/settings.ts"], {"web_server", "web_frontend", "contracts"}),
-            (["web/packages/contracts/src/router.ts"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
-            (["web/packages/contracts/src/x.ts"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
+            (["web/packages/frontend/src/main.tsx", "web/static/dist/app.js", "changelog.d/TAL-123.json"], {"web_frontend", "web_e2e"}),
+            (["web/packages/contracts/src/routes/settings.ts"], {"web_server", "web_frontend", "web_e2e", "contracts"}),
+            (["web/packages/contracts/src/router.ts"], {"web_server", "web_frontend", "web_e2e", "web_sidecar", "contracts"}),
+            (["web/packages/contracts/src/x.ts"], {"web_server", "web_frontend", "web_e2e", "web_sidecar", "contracts"}),
             (["web/packages/contracts/src/openapi.test.ts"], {"web_server"}),
             (["web/packages/contracts/src/sidecar/fixtures.test.ts"], {"web_server"}),
             (["web/packages/server/src/index.ts", "web/sidecar/talaria_sidecar/__main__.py"],
-             {"web_server", "web_frontend", "web_sidecar", "contracts"}),
+             {"web_server", "web_e2e", "web_sidecar", "contracts"}),
             # Server-only changes skip the sidecar matrix (TAL-1161); only the server files the suite loads select it.
-            (["web/packages/server/src/sessions/service.ts"], {"web_server", "web_frontend", "contracts"}),
-            (["web/packages/server/src/sidecar/client.ts"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
-            (["web/packages/server/src/runtime.ts"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
-            (["web/packages/server/src/app.ts"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
-            (["web/packages/server/src/tools/updates.ts"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
+            (["web/packages/server/src/sessions/service.ts"], {"web_server", "web_e2e", "contracts"}),
+            (["web/packages/server/src/sidecar/client.ts"], {"web_server", "web_e2e", "web_sidecar", "contracts"}),
+            (["web/packages/server/src/runtime.ts"], {"web_server", "web_e2e", "web_sidecar", "contracts"}),
+            (["web/packages/server/src/app.ts"], {"web_server", "web_e2e", "web_sidecar", "contracts"}),
+            (["web/packages/server/src/tools/updates.ts"], {"web_server", "web_e2e", "web_sidecar", "contracts"}),
             (["web/packages/server/src/test/fixtures/local-reset.json"],
-             {"web_server", "web_frontend", "web_sidecar", "contracts"}),
+             {"web_server", "web_e2e", "web_sidecar", "contracts"}),
             # Only the server's unit tests read most server fixtures; the Playwright suite reads the ones it names.
             (["web/packages/server/src/test/fixtures/gateway-owner-events.json"], {"web_server"}),
-            (["web/packages/server/src/test/fixtures/compaction-carrier.json"], {"web_server", "web_frontend"}),
+            (["web/packages/server/src/test/fixtures/compaction-carrier.json"], {"web_server", "web_e2e"}),
             # The test harness is test support: the contracts probe runs a binary that never imports it (TAL-2601).
-            (["web/packages/server/src/test/harness.ts"], {"web_server", "web_frontend"}),
-            (["web/packages/server/package.json"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
-            (["web/packages/server/tsconfig.build.json"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
-            (["web/sidecar/talaria_sidecar/x.py"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
+            (["web/packages/server/src/test/harness.ts"], {"web_server", "web_e2e"}),
+            (["web/packages/server/package.json"], {"web_server", "web_e2e", "web_sidecar", "docker", "contracts"}),
+            (["web/packages/server/tsconfig.build.json"], {"web_server", "web_e2e", "web_sidecar", "docker", "contracts"}),
+            (["web/sidecar/talaria_sidecar/x.py"], {"web_server", "web_e2e", "web_sidecar", "contracts"}),
             (["web/sidecar/talaria_sidecar/agent_services.py"], {"web_sidecar"}),
             (["web/sidecar/talaria_sidecar/methods/oauth.py"], {"web_sidecar"}),
             (["web/sidecar/talaria_sidecar/methods/plugin_catalog.py"], {"web_sidecar"}),
@@ -108,29 +108,29 @@ class RoutingTests(unittest.TestCase):
             (["web/sidecar/tests/fixtures/usage_account_available.json"], {"web_server", "web_sidecar"}),
             # Only sidecar tests run the peer scripts beside those fixtures.
             (["web/sidecar/tests/fixtures/gateway_session_peer.py"], {"web_sidecar"}),
-            (["web/packages/frontend/package.json"], {"web_frontend"}),
-            (["web/.oxlintrc.json"], {"web_server", "web_frontend"}),
-            (["web/static/brand/favicon.ico"], {"web_frontend", "web_server"}),
+            (["web/packages/frontend/package.json"], {"web_frontend", "web_e2e"}),
+            (["web/.oxlintrc.json"], {"web_server", "web_frontend", "web_e2e"}),
+            (["web/static/brand/favicon.ico"], {"web_frontend", "web_e2e", "web_server"}),
             (["web/sidecar/scripts/suite_runner.py", "web/sidecar/scripts/test.sh",
               "web/sidecar/scripts/agent_importer_contract.py"], {"web_sidecar", "tooling"}),
             (["web/scripts/lib/agent_python.py"], {"docker", "web_server", "web_sidecar", "tooling"}),
             (["web/sidecar/tests/test_runtime.py", "web/sidecar/scripts/replay_sidecar.py"],
-             {"web_server", "web_frontend", "web_sidecar", "contracts"}),
+             {"web_server", "web_e2e", "web_sidecar", "contracts"}),
             (["web/sidecar/agent_dependency.json"], {"web_server", "web_sidecar", "docker", "web_agent_image"}),
-            (["web/sidecar/talaria_sidecar/rpc.py"], {"web_server", "web_frontend", "web_sidecar", "contracts"}),
-            (["web/packages/server/src/api/auth.ts"], {"web_server", "web_frontend", "contracts"}),
-            # Server unit tests are excluded from the built server the frontend and contracts jobs drive.
+            (["web/sidecar/talaria_sidecar/rpc.py"], {"web_server", "web_e2e", "web_sidecar", "contracts"}),
+            (["web/packages/server/src/api/auth.ts"], {"web_server", "web_e2e", "contracts"}),
+            # Server unit tests are excluded from the built server the Playwright and contracts jobs drive.
             (["web/packages/server/vitest.config.ts"], {"web_server"}),
             (["web/packages/server/src/port/auth.port.test.ts"], {"web_server"}),
             (["web/packages/server/src/sessions/workers.test.ts", "changelog.d/TAL-975.json"], {"web_server"}),
             # A server unit test under src/sidecar/ is still only a server test (TAL-2453).
             (["web/packages/server/src/sidecar/client.test.ts"], {"web_server"}),
-            (["web/package-lock.json"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
+            (["web/package-lock.json"], {"web_server", "web_frontend", "web_e2e", "web_sidecar", "docker", "contracts"}),
             # The image compiles the contracts and server workspaces for both release platforms (TAL-2345).
-            (["web/packages/contracts/package.json"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
-            (["web/packages/contracts/tsconfig.build.json"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
-            (["web/skills/runtime/SKILL.md"], {"web_server", "web_frontend", "web_sidecar", "docker", "contracts"}),
-            (["web/packages/frontend/src/guide.md"], {"web_frontend"}),
+            (["web/packages/contracts/package.json"], {"web_server", "web_frontend", "web_e2e", "web_sidecar", "docker", "contracts"}),
+            (["web/packages/contracts/tsconfig.build.json"], {"web_server", "web_frontend", "web_e2e", "web_sidecar", "docker", "contracts"}),
+            (["web/skills/runtime/SKILL.md"], {"web_server", "web_frontend", "web_e2e", "web_sidecar", "docker", "contracts"}),
+            (["web/packages/frontend/src/guide.md"], {"web_frontend", "web_e2e"}),
             (["web/docker-compose.yml"], {"docker"}),
             (["web/docker-compose.agent-home.yml"], {"docker"}),
             (["web/scripts/lib/health_probe.sh"], {"docker", "web_server"}),
@@ -188,13 +188,13 @@ class RoutingTests(unittest.TestCase):
             # Relay and the App's hosted tests never read the What's New fixture (TAL-1981).
             (["contracts/fixtures/whats-new.json"], FIXTURE_SUITES | {"tooling"}),
             (["web/contract_versions.json"], CONSUMERS),
-            (["web/packages/frontend/src/main.tsx", "relay/tests/crypto.test.ts"], {"web_frontend", "relay"}),
+            (["web/packages/frontend/src/main.tsx", "relay/tests/crypto.test.ts"], {"web_frontend", "web_e2e", "relay"}),
             (["scripts/check-web-server"], {"web_server", "tooling"}),
-            (["scripts/check-web-browser"], {"web_frontend", "tooling"}),
+            (["scripts/check-web-browser"], {"web_e2e", "tooling"}),
             # The browser plan and the Playwright job's steps change what the e2e jobs run (TAL-2391).
-            (["scripts/web_browser_plan.py"], {"web_frontend", "tooling"}),
-            ([".github/actions/web-browser/action.yml"], {"web_frontend", "tooling"}),
-            ([".github/actions/web-toolchain/action.yml"], {"web_server", "web_frontend", "web_sidecar", "tooling"}),
+            (["scripts/web_browser_plan.py"], {"web_e2e", "tooling"}),
+            ([".github/actions/web-browser/action.yml"], {"web_e2e", "tooling"}),
+            ([".github/actions/web-toolchain/action.yml"], {"web_server", "web_frontend", "web_e2e", "web_sidecar", "tooling"}),
             ([".github/actions/release-node/action.yml"], {"relay", "tooling"}),
             (["scripts/check-docker.py"], {"docker", "tooling"}),
             (["scripts/stamp-release.py", "scripts/test-stamp-release.py"], {"tooling"}),
@@ -212,7 +212,7 @@ class RoutingTests(unittest.TestCase):
             ([".github/workflows/web-experimental.yml"], {"tooling"}),
             ([".agy/config.json", ".codex/environments/environment.toml",
               ".xcodebuildmcp/config.yaml", ".gitleaksignore"], {"tooling"}),
-            ([".github/workflows/web-verify.yml"], {"web_server", "web_frontend", "web_sidecar", "tooling"}),
+            ([".github/workflows/web-verify.yml"], {"web_server", "web_frontend", "web_e2e", "web_sidecar", "tooling"}),
             ([".github/workflows/relay-verify.yml"], {"relay", "tooling"}),
             ([".github/workflows/ci.yml"], {"app", "app_checks", "app_macos_tooling", "web_sidecar", "tooling"} | CONTRACT_SUITES),
             ([".github/workflows/app-tests.yml"], {"app", "contract_decode", "tooling"}),
@@ -231,7 +231,7 @@ class RoutingTests(unittest.TestCase):
             ([], ALL),
             (["../web/packages/frontend/main.tsx"], ALL),
             ([None], ALL),
-            (["web/packages/frontend/file\napp=false\n.tsx"], {"web_frontend"}),
+            (["web/packages/frontend/file\napp=false\n.tsx"], {"web_frontend", "web_e2e"}),
         ]
         for paths, expected in cases:
             with self.subTest(paths=paths):
@@ -347,7 +347,7 @@ class RoutingTests(unittest.TestCase):
                     self.assertEqual(publishes(before, after), expected)
                     paths = list(files)
                     if not any(path.startswith(("web/", "contracts/")) for path in paths):
-                        self.assertFalse(routing.affected(paths) & {"web_server", "web_frontend", "web_sidecar"})
+                        self.assertFalse(routing.affected(paths) & {"web_server", "web_frontend", "web_e2e", "web_sidecar"})
             # The range since the published revision carries an earlier Web change that a red CI run never shipped.
             self.assertTrue(publishes(base, after))
             self.assertFalse(publishes(after, after))
@@ -357,7 +357,7 @@ class RoutingTests(unittest.TestCase):
     def test_gate_rejects_missing_or_skipped_required_checks(self):
         job_suites = {"app": {"app", "contract_decode"}, "app-checks": {"app_checks"},
                       "app-macos-tooling": {"app_macos_tooling"},
-                      "web": {"web_server", "web_frontend", "web_sidecar"}, "web-docker": {"docker"},
+                      "web": {"web_server", "web_frontend", "web_e2e", "web_sidecar"}, "web-docker": {"docker"},
                       "web-agent-image": {"web_agent_image"},
                       "relay": {"relay"}, "contracts": {"contracts"}}
         for mask in range(1 << len(ALL)):
@@ -751,19 +751,19 @@ class RealDiffTests(unittest.TestCase):
         (self.root / "web/packages/frontend").mkdir(parents=True)
         self.git("mv", "web/sidecar/tests/test_synthetic.py", "web/packages/frontend/moved.py")
         moved = self.commit("move backend file into frontend")
-        self.assertEqual(self.classify(base, moved), {"web_sidecar", "web_frontend"})
+        self.assertEqual(self.classify(base, moved), {"web_sidecar", "web_frontend", "web_e2e"})
         self.write("web/packages/frontend/name\napp=false\n.tsx", "synthetic")
         head = self.commit("frontend change")
-        self.assertEqual(self.classify(moved, head), {"web_frontend"})
-        self.assertEqual(self.classify(base, head), {"web_sidecar", "web_frontend"})
+        self.assertEqual(self.classify(moved, head), {"web_frontend", "web_e2e"})
+        self.assertEqual(self.classify(base, head), {"web_sidecar", "web_frontend", "web_e2e"})
         self.git("update-ref", "refs/remotes/origin/main", moved)
         # A parent change merged since the event's base SHA must not make
         # the child PR rerun the parent's component checks.
-        self.assertEqual(self.classify("refs/remotes/origin/main", head, "--merge-base"), {"web_frontend"})
+        self.assertEqual(self.classify("refs/remotes/origin/main", head, "--merge-base"), {"web_frontend", "web_e2e"})
         self.git("checkout", "-b", "diverged", base)
         self.write("app/README.md", "docs")
         other = self.commit("base branch advanced")
-        self.assertEqual(self.classify(other, head, "--merge-base"), {"web_sidecar", "web_frontend"})
+        self.assertEqual(self.classify(other, head, "--merge-base"), {"web_sidecar", "web_frontend", "web_e2e"})
         self.assertEqual(self.classify(head, head), ALL)
         self.assertEqual(self.classify("0" * 40, head), ALL)
         # A base the checkout lacks selects every suite, so CI's classifier checks out the full history.
@@ -931,10 +931,12 @@ else:
             ("the Agent image outputs", ("      app: x", "      app: x\n      web_agent_image: y\n"
                                           "      web_agent_image_base: z"), {"web_agent_image", "tooling"}),
             ("the contract decode output", ("      app: x", "      app: x\n      contract_decode: y"), {"contract_decode", "tooling"}),
+            ("the Playwright suite's output", ("      app: x", "      app: x\n      web_e2e: y"),
+             {"web_e2e", "tooling"}),
             ("the browser spec batch output", ("      app: x", "      app: x\n      web_browser_spec_batches: y"),
-             {"web_frontend", "tooling"}),
+             {"web_e2e", "tooling"}),
             ("the browser spec batch input", ("browser_specs: '[]'", "browser_specs: '[]'\n      browser_spec_batches: '[]'"),
-             {"web_frontend", "tooling"}),
+             {"web_e2e", "tooling"}),
             ("the Agent image call", ("  gate:", "  web-agent-image:\n    uses: ./.github/workflows/web-verify.yml\n"
                                       "  gate:"), {"web_agent_image", "tooling"}),
             ("the Experimental Web call", ("  gate:", "  experimental:\n    uses: ./.github/workflows/web-experimental.yml\n"
@@ -975,7 +977,7 @@ else:
         self.write(path, original.replace("run: package", "run: package-new"))
         self.assertEqual(self.classify(base, self.commit("package runner")), {"contract_decode", "tooling"})
 
-    def test_a_web_workflow_part_change_selects_only_its_suite_and_tooling(self):
+    def test_a_web_workflow_part_change_selects_only_its_suites_and_tooling(self):
         workflow = ".github/workflows/web-verify.yml"
         original = ("on:\n  workflow_call:\n    inputs:\n      server:\n        type: boolean\n"
                     "jobs:\n  server:\n    runs-on: ubuntu-latest\n"
@@ -984,22 +986,22 @@ else:
         self.write(workflow, original)
         base = self.commit("fixture Web workflow")
         cases = [
-            ("server runner", original.replace("ubuntu-latest", "ubuntu-24.04", 1), "web_server"),
-            ("server checks", original + "  server-checks:\n    runs-on: ubuntu-latest\n", "web_server"),
-            ("frontend checks", original + "  frontend-checks:\n    runs-on: ubuntu-latest\n", "web_frontend"),
-            ("sidecar join", original + "  sidecar-shards:\n    runs-on: ubuntu-latest\n", "web_sidecar"),
-            ("cap sidecar workers", original.replace("'4'", "'2'"), "web_sidecar"),
+            ("server runner", original.replace("ubuntu-latest", "ubuntu-24.04", 1), {"web_server"}),
+            ("server checks", original + "  server-checks:\n    runs-on: ubuntu-latest\n", {"web_server"}),
+            ("frontend checks", original + "  frontend-checks:\n    runs-on: ubuntu-latest\n", {"web_frontend"}),
+            ("sidecar join", original + "  sidecar-shards:\n    runs-on: ubuntu-latest\n", {"web_sidecar"}),
+            ("cap sidecar workers", original.replace("'4'", "'2'"), {"web_sidecar"}),
             ("rename the selected browser job", original.replace("name: Changed specs", "name: Selected e2e"),
-             "web_frontend"),
+             {"web_e2e"}),
             ("add browser spec batching", original.replace("jobs:", "      browser_spec_batches:\n        type: string\njobs:") +
-             "  frontend-e2e-spec-batches:\n    runs-on: ubuntu-latest\n    outputs:\n      batches: x\n", "web_frontend"),
+             "  frontend-e2e-spec-batches:\n    runs-on: ubuntu-latest\n    outputs:\n      batches: x\n", {"web_e2e"}),
             ("add image check", original.replace("jobs:", "      agent_image_base:\n        type: string\njobs:") +
-             "  agent-image:\n    runs-on: ubuntu-latest\n", "web_agent_image"),
+             "  agent-image:\n    runs-on: ubuntu-latest\n", {"web_agent_image"}),
         ]
-        for name, contents, suite in cases:
+        for name, contents, suites in cases:
             with self.subTest(name=name):
                 self.write(workflow, contents)
-                self.assertEqual(self.classify(base, self.commit(name)), {suite, "tooling"})
+                self.assertEqual(self.classify(base, self.commit(name)), suites | {"tooling"})
 
     def test_web_workflow_fallback_keeps_agent_image_verification(self):
         workflow = ".github/workflows/web-verify.yml"
@@ -1011,7 +1013,7 @@ else:
         mixed = original.replace("ubuntu-latest", "ubuntu-24.04", 1).replace("report: old", "report: new")
         self.write(workflow, mixed)
         self.assertEqual(self.classify(base, self.commit("change image runner and frontend output")),
-                         {"tooling", "web_agent_image", "web_server", "web_frontend", "web_sidecar"})
+                         {"tooling", "web_agent_image", "web_server", "web_frontend", "web_e2e", "web_sidecar"})
 
     def test_check_diff_rejects_whitespace_errors_in_the_checked_range(self):
         self.write("README.md", "base\n")
@@ -1472,7 +1474,7 @@ class BrowserPlanTests(unittest.TestCase):
 
     def plan(self, *options):
         outputs, stderr = self.plan_outputs(*options)
-        return outputs["web_frontend"], outputs["web_browser"], json.loads(outputs["web_browser_specs"]), stderr
+        return outputs["web_e2e"], outputs["web_browser"], json.loads(outputs["web_browser_specs"]), stderr
 
     def test_changes_choose_no_browser_job_their_specs_or_every_shard(self):
         imported = "is imported by " + FRONTEND
@@ -1508,8 +1510,8 @@ class BrowserPlanTests(unittest.TestCase):
                 self.git("clean", "-qfd")
                 for path, text in edits.items():
                     self.write(FRONTEND + path, text)
-                frontend, mode, specs, log = self.plan()
-                self.assertEqual((frontend, mode, specs), ("true", *expected))
+                e2e, mode, specs, log = self.plan()
+                self.assertEqual((e2e, mode, specs), ("true", *expected))
                 if reason:
                     self.assertIn(reason, log)
 
@@ -1550,7 +1552,7 @@ class BrowserPlanTests(unittest.TestCase):
         self.write(FRONTEND + "e2e/fixtures.ts", "export const load = (name) => import(name)\n")
         self.base = self.commit("computed")
         self.write(FRONTEND + "e2e/approval-card.spec.ts", "// edited\n")
-        frontend, mode, specs, log = self.plan()
+        _, mode, specs, log = self.plan()
         self.assertEqual((mode, specs), ("full", ["e2e/approval-card.spec.ts"]))
         self.assertIn("loads a module by a computed name", log)
         # A base that cannot be read, and a run with no diff, plan every shard too.

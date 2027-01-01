@@ -25,6 +25,8 @@ FRONTEND = [
     "web: npm run lint -w packages/frontend",
     "web: npm run typecheck -w packages/frontend",
 ]
+# A server change skips the frontend's own checks but can break the types of the Playwright specs that import it (TAL-3623).
+E2E = ["web: npm run typecheck:e2e -w packages/frontend"]
 RELAY = ["relay: pnpm typecheck"]
 TOOLING = ["self-test"]
 WEB_CHECKS = [*SERVER, *FRONTEND]
@@ -45,7 +47,7 @@ if [ "$entry" = "web: npm run build -w packages/server" ]; then
   echo "$STUB_BUILD_OUTPUT" >packages/server/dist/index.d.ts
 fi
 if [ "$entry" = "$STUB_EDIT" ]; then
-  echo "edited while the check ran" >>packages/server/src/x.ts
+  echo "edited while the check ran" >>packages/contracts/src/x.ts
 fi
 if [ "$entry" = "$STUB_FAIL" ]; then
   echo "stub check output"
@@ -125,8 +127,8 @@ class PrePushHookTests(unittest.TestCase):
     def test_a_diff_runs_only_the_checks_its_components_select(self):
         cases = [
             ("web/packages/frontend/src/x.ts", [CONTRACTS_BUILD, SERVER_BUILD, *FRONTEND]),
-            # The router sends server and contracts changes to the frontend job too: the frontend typechecks their source.
-            ("web/packages/server/src/x.ts", WEB),
+            ("web/packages/server/src/x.ts", [CONTRACTS_BUILD, SERVER_BUILD, *SERVER, *E2E]),
+            # The frontend typechecks the contracts' source.
             ("web/packages/contracts/src/x.ts", WEB),
             ("relay/convex/x.ts", RELAY),
             ("scripts/check", TOOLING),
@@ -173,7 +175,7 @@ class PrePushHookTests(unittest.TestCase):
         return self.push(branch)
 
     def test_an_app_only_follow_up_reuses_the_web_checks_that_passed_on_the_same_inputs(self):
-        self.commit_on_new_branch("feature", "web/packages/server/src/x.ts")
+        self.commit_on_new_branch("feature", "web/packages/contracts/src/x.ts")
         first = self.push("feature")
         self.assertEqual(first.returncode, 0, first.stderr)
         self.assertEqual(self.checks(), WEB)
@@ -190,7 +192,7 @@ class PrePushHookTests(unittest.TestCase):
     def test_any_change_to_what_the_web_checks_read_runs_them_again(self):
         generated = "web/packages/frontend/src/theme/fonts/generated/font.woff2"
         self.write(generated)
-        self.commit_on_new_branch("feature", "web/packages/server/src/x.ts")
+        self.commit_on_new_branch("feature", "web/packages/contracts/src/x.ts")
         self.assertEqual(self.push("feature").returncode, 0)
         receipts = self.work / ".git/pre-push-receipts"
         every_check = [*APP, *WEB]
@@ -218,7 +220,7 @@ class PrePushHookTests(unittest.TestCase):
         self.assertEqual(self.checks(), [*APP, CONTRACTS_BUILD, SERVER_BUILD])
 
     def test_a_failed_check_never_authorizes_a_later_push(self):
-        self.commit_on_new_branch("feature", "web/packages/server/src/x.ts")
+        self.commit_on_new_branch("feature", "web/packages/contracts/src/x.ts")
         self.assertEqual(self.push("feature").returncode, 0)
         failing = "web: npm run lint -w packages/frontend"
         self.env["STUB_FAIL"] = failing
@@ -234,7 +236,7 @@ class PrePushHookTests(unittest.TestCase):
     def test_a_check_whose_inputs_changed_while_it_ran_runs_again(self):
         edited = "web: npm run lint -w packages/frontend"
         self.env["STUB_EDIT"] = edited
-        self.commit_on_new_branch("feature", "web/packages/server/src/x.ts")
+        self.commit_on_new_branch("feature", "web/packages/contracts/src/x.ts")
         self.assertEqual(self.push("feature").returncode, 0)
         self.env["STUB_EDIT"] = ""
         self.push_app_fix("feature")

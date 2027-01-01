@@ -9,7 +9,7 @@ imports them:
 - A Playwright spec under e2e/ runs alone; a deleted one runs nothing.
 - A Vitest test file (vitest.config.ts `include`) needs no browser job: Playwright and the bundle never load it.
 
-Any other path that selects web_frontend (application code, e2e helpers, fixtures, global setup, Playwright and Vite
+Any other path that selects web_e2e (application code, e2e helpers, fixtures, global setup, Playwright and Vite
 config, lockfiles, contracts, server code, the browser workflow and its scripts), a computed import() or require() in
 e2e/ or the Playwright config, an unreadable source file, a path with a control character, or more than `MAX_SPECS`
 changed specs makes the plan `full`. Every shard runs only on a full run (TAL-2828), so every plan keeps all changed
@@ -105,7 +105,7 @@ def plan(paths, tree, path_suites):
 
     candidates = []
     for path in sorted(paths):
-        if "web_frontend" not in path_suites(path):
+        if "web_e2e" not in path_suites(path):
             continue
         local = path.removeprefix(FRONTEND) if path.startswith(FRONTEND) else ""
         if not (SPEC.fullmatch(local) or UNIT.fullmatch(local)):

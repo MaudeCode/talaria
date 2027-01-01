@@ -756,7 +756,7 @@ class SupersededRunTests(unittest.TestCase):
 
     ROUTER = SCRIPT.with_name("changed-components.py")
     # The Web artifact's jobs in ci.yml (TAL-2848) and the router suites each one runs.
-    WEB_JOBS = {"web": {"web_server", "web_frontend", "web_sidecar"}, "web-agent-image": {"web_agent_image"},
+    WEB_JOBS = {"web": {"web_server", "web_frontend", "web_e2e", "web_sidecar"}, "web-agent-image": {"web_agent_image"},
                 "web-docker": {"docker"}, "contracts": {"contracts"}}
 
     def setUp(self):
@@ -788,7 +788,8 @@ class SupersededRunTests(unittest.TestCase):
         unless `results` names its outcome; App jobs and Relay are not among the jobs the publication waits for.
         The Agent image job verified the releases since `image_base`."""
         outputs = {suite: str(suite in selected).lower() for suite in (
-            "app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_sidecar", "web_agent_image", "docker", "relay",
+            "app", "app_checks", "app_macos_tooling", "web_server", "web_frontend", "web_e2e", "web_sidecar", "web_agent_image", "docker",
+            "relay",
             "contracts", "tooling")} | {"web_agent_image_base": image_base}
         needs = {"changes": {"result": "success", "outputs": outputs}, "tooling": {"result": "success"}}
         needs.update({job: {"result": results.get(job.replace("-", "_"), "success" if suites & selected else "skipped")}
@@ -820,7 +821,7 @@ class SupersededRunTests(unittest.TestCase):
                 {"id": 2, "run_number": 11, "head_sha": tested, "conclusion": "success"}]
         base = self.base(runs, 13)
         self.assertEqual(base, tested)
-        self.assertLessEqual({"web_server", "web_frontend", "app"}, self.selected(base, app))
+        self.assertLessEqual({"web_server", "web_e2e", "app"}, self.selected(base, app))
 
     def test_a_failed_run_completed_and_no_completed_run_means_every_suite(self):
         cancelled = {"id": 3, "run_number": 12, "head_sha": NEWER, "conclusion": "cancelled"}
@@ -830,7 +831,7 @@ class SupersededRunTests(unittest.TestCase):
 
     def test_a_failed_web_change_publishes_only_with_a_run_that_passes_its_web_checks(self):
         published = self.commit("README.md")
-        web = self.commit("web/packages/server/src/runtime.ts")  # Reaches every suite of the Web job.
+        web = self.commit("web/packages/contracts/src/router.ts")  # Reaches every suite of the Web job.
         runs = [{"id": 2, "run_number": 11, "head_sha": published, "conclusion": "success"}]
         self.assertEqual(self.base(runs, 12), published)
         self.assertFalse(self.publishes(published, web, self.selected(published, web), web="failure"))
@@ -838,7 +839,7 @@ class SupersededRunTests(unittest.TestCase):
         docs = self.commit("docs/guide.md")
         runs.insert(0, {"id": 3, "run_number": 12, "head_sha": web, "conclusion": "failure"})
         base = self.base(runs, 13)
-        self.assertEqual((base, self.selected(base, docs) & {"web_server", "web_frontend", "contracts"}), (web, set()))
+        self.assertEqual((base, self.selected(base, docs) & {"web_server", "web_e2e", "contracts"}), (web, set()))
         self.assertFalse(self.publishes(published, docs, self.selected(base, docs)))
         # A frontend change runs only part of the Web job's suites, which leaves the sidecar's unchecked.
         frontend = self.commit("web/packages/frontend/src/main.tsx")
@@ -847,7 +848,7 @@ class SupersededRunTests(unittest.TestCase):
         self.assertEqual(self.selected(base, frontend) & {"web_server", "web_sidecar"}, set())
         self.assertFalse(self.publishes(published, frontend, self.selected(base, frontend)))
         # The repair reaches every outstanding suite: it publishes once they pass, never while one fails or is cancelled.
-        repair = self.commit("web/packages/server/src/runtime.ts", "repaired")
+        repair = self.commit("web/packages/contracts/src/router.ts", "repaired")
         runs.insert(0, {"id": 5, "run_number": 14, "head_sha": frontend, "conclusion": "success"})
         selected = self.selected(self.base(runs, 15), repair)
         for result in ("failure", "cancelled"):

@@ -233,9 +233,9 @@ advance failed) and requires the run to have selected every Web artifact suite t
 for an unknown base, with the Agent image job verifying every release added since that build: a docs-only push after a
 failed Web change publishes nothing until a run passes those checks (TAL-3161). The daily full run selects every suite,
 so it publishes whatever the pushes before it could not (TAL-3594).
-`changed-components.py --web-artifact` decides: any Web suite (`web_server`, `web_frontend`, or `web_sidecar`, which
-shared contract changes also select), a release fragment with a `web` entry, or a What's New stamp input. Only
-`advance` is serialized.
+`changed-components.py --web-artifact` decides: any Web suite (`web_server`, `web_frontend`, `web_e2e`, or
+`web_sidecar`, which shared contract changes also select), a release fragment with a `web` entry,
+or a What's New stamp input. Only `advance` is serialized.
 
 The Nightly channel sits between Experimental and Stable. `nightly.yml` has no GitHub cron: the external Pipeline
 service (`MaudeCode/pipeline`) dispatches it daily on `main`, and that service holds the schedule. A
