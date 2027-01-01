@@ -600,24 +600,22 @@ def check_diff(base, head, merge_base=False):
 
 
 WEB_CHECKS = {"web_server", "web_frontend"}
-# Ignored files the Web lint and typecheck read: the workspace builds the hook runs first and generated assets. Their
-# pre-scripts regenerate these from tracked sources on every run, so they are outputs, not inputs.
-WEB_CHECK_OUTPUTS = ("web/packages/frontend/src/paraglide/", "web/packages/frontend/src/routeTree.gen.ts",
-                     "web/packages/frontend/.tanstack/")
+WEB_BUILD_PACKAGES = ("contracts", "server")
+# Ignored outputs that Web lint and typecheck either regenerate in their pre-scripts or do not read (TAL-2393, TAL-3521).
+WEB_CHECK_OUTPUTS = (
+    "web/packages/frontend/src/paraglide/",
+    "web/packages/frontend/src/routeTree.gen.ts",
+    "web/packages/frontend/.tanstack/",
+    "web/packages/frontend/playwright-report/",
+    "web/packages/frontend/test-results/",
+    "web/packages/frontend/src/theme/fonts/generated/",
+    "web/static/dist/",
+)
 # npm ci records the installed dependency tree here; without it the dependencies cannot be identified.
 WEB_DEPENDENCIES = "web/node_modules/.package-lock.json"
 
 
-def web_check_fingerprint():
-    """Hash everything the pre-push hook's Web lint and typecheck read (TAL-2393): the working-tree contents of every
-    tracked or untracked path routed to a Web suite, the ignored build outputs and generated files beside them, the
-    installed dependencies, the Node toolchain, and the hook and this router. Raises when an input cannot be read."""
-    os.chdir(git("rev-parse", "--show-toplevel").decode().strip())
-    listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    ignored = git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", "web/packages", "web/static",
-                  ":!:**/node_modules/**")
-    paths = {path for path in map(os.fsdecode, listed.split(b"\0")) if path and path_suites(path) & WEB_CHECKS}
-    paths |= {path for path in map(os.fsdecode, ignored.split(b"\0")) if path and not path.startswith(WEB_CHECK_OUTPUTS)}
+def _hash_web_paths(paths):
     digest = hashlib.sha256()
     for tool in ("node", "npm"):
         digest.update(f"{tool}\0{shutil.which(tool)}\0".encode() + subprocess.check_output([tool, "--version"], cwd="web"))
@@ -630,6 +628,63 @@ def web_check_fingerprint():
                    else file.read_bytes() if file.exists() else b"missing")
         digest.update(f"\0{path}\0{len(content)}\0".encode() + content)
     return digest.hexdigest()
+
+
+def _tree_files(root):
+    base = Path(root)
+    if not base.is_dir():
+        return set()
+    files = set()
+    for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+        dirnames.sort()
+        for name in filenames:
+            files.add(Path(dirpath, name).as_posix())
+        for name in list(dirnames):
+            entry = Path(dirpath, name)
+            if entry.is_symlink():
+                files.add(entry.as_posix())
+                dirnames.remove(name)
+    return files
+
+
+def web_check_fingerprint():
+    """Hash everything the pre-push hook's Web lint and typecheck read (TAL-2393): the working-tree contents of every
+    tracked or untracked path routed to a Web suite, the ignored build outputs and generated files beside them, the
+    installed dependencies, the Node toolchain, and the hook and this router. Raises when an input cannot be read."""
+    os.chdir(git("rev-parse", "--show-toplevel").decode().strip())
+    listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    ignored = git("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", "web/packages", "web/static",
+                  ":!:**/node_modules/**")
+    paths = {path for path in map(os.fsdecode, listed.split(b"\0")) if path and path_suites(path) & WEB_CHECKS}
+    paths |= {path for path in map(os.fsdecode, ignored.split(b"\0")) if path and not path.startswith(WEB_CHECK_OUTPUTS)}
+    return _hash_web_paths(paths)
+
+
+def web_build_fingerprint(package):
+    """Hash the inputs and dist/ output of a workspace package build (`contracts` or `server`) for pre-push receipt
+    reuse (TAL-3521). Returns `(input_hash, output_hash)`, where `output_hash` is empty when `dist/` is missing or
+    has no files. Raises when an input cannot be read."""
+    if package not in WEB_BUILD_PACKAGES:
+        raise ValueError(f"unknown web build package: {package}")
+    os.chdir(git("rev-parse", "--show-toplevel").decode().strip())
+    dist_prefix = f"web/packages/{package}/dist/"
+    listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+                 f"web/packages/{package}", "web/package.json",
+                 *(("web/packages/contracts/package.json",) if package == "server" else ()))
+    input_paths = {path for path in map(os.fsdecode, listed.split(b"\0"))
+                   if path and not path.startswith(dist_prefix) and "/node_modules/" not in path}
+    if package == "server":
+        input_paths |= _tree_files("web/packages/contracts/dist")
+    dist_files = _tree_files(f"web/packages/{package}/dist")
+    input_hash = _hash_web_paths(input_paths)
+    if not dist_files:
+        return input_hash, ""
+    digest = hashlib.sha256()
+    for path in sorted(dist_files):
+        file = Path(path)
+        content = b"link\0" + os.fsencode(os.readlink(file)) if file.is_symlink() else file.read_bytes()
+        digest.update(f"\0{path}\0{len(content)}\0".encode() + content)
+    return input_hash, digest.hexdigest()
 
 
 def reached(base, head):
@@ -712,6 +767,8 @@ def main():
     parser.add_argument("--web-artifact", action="store_true", help="Print whether the diff changes the packed Web artifact.")
     parser.add_argument("--web-check-fingerprint", action="store_true",
                         help="Print a hash of every input of the pre-push hook's Web lint and typecheck.")
+    parser.add_argument("--web-build-fingerprint", choices=WEB_BUILD_PACKAGES,
+                        help="Print the input and dist/ hashes of a Web workspace build (`contracts` or `server`).")
     parser.add_argument("--local", action="store_true",
                         help="Compare the working tree, untracked files included, with its merge-base with --base (default origin/main).")
     parser.add_argument("--app-plan", nargs="?", const="outputs", choices=("outputs", "json", "text"),
@@ -749,6 +806,10 @@ def main():
         return
     if args.web_check_fingerprint:
         print(web_check_fingerprint())
+        return
+    if args.web_build_fingerprint:
+        input_hash, output_hash = web_build_fingerprint(args.web_build_fingerprint)
+        print(f"{input_hash} {output_hash}".rstrip())
         return
     if args.check_results:
         jobs, check_suites, require_tooling, passed = RESULT_CHECKS[args.check_results]

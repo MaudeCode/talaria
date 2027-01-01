@@ -1,0 +1,3 @@
+{
+  "skip": "Repository pre-push hook and Relay local check optimizations only; no shipped product behavior changes."
+}
