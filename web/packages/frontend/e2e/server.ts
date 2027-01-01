@@ -146,12 +146,12 @@ async function groupExited(pid: number, ceilingMs: number): Promise<boolean> {
 }
 
 /** Stops each server, then removes its folder once nothing can write there (TAL-3353). A server that never exits keeps its folder and fails the stop. */
-export async function stopHandles(handles: ServerHandle[], ceilingMs = STOP_CEILING_MS): Promise<void> {
+export async function stopHandles(handles: ServerHandle[], { ceilingMs = STOP_CEILING_MS, keepState = Boolean(process.env.HERMES_E2E_KEEP_STATE) } = {}): Promise<void> {
   for (const h of handles) try { process.kill(h.pid, 'SIGTERM') } catch { /* already gone */ }
   const running: number[] = []
   await Promise.all(handles.map(async (h) => {
     if (!await groupExited(h.pid, ceilingMs)) running.push(h.pid)
-    else if (!process.env.HERMES_E2E_KEEP_STATE) rmSync(dirname(h.workspace), { recursive: true, force: true })
+    else if (!keepState) rmSync(dirname(h.workspace), { recursive: true, force: true })
   }))
   if (running.length) throw new Error(`e2e server pid ${running.join(', ')} did not exit within ${String(ceilingMs)} ms of SIGTERM; its state folder is kept`)
 }

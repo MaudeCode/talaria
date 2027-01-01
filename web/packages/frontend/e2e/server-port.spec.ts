@@ -93,11 +93,11 @@ test('a server that outlives its stop keeps its folder and is named, and loses t
   const handle = { pid: child.pid!, state: home, workspace, log: '' }
   try {
     await once(child.stdout, 'data')
-    await expect(stopHandles([handle], 0)).rejects.toThrow(`pid ${String(child.pid)} did not exit`)
+    await expect(stopHandles([handle], { ceilingMs: 0 })).rejects.toThrow(`pid ${String(child.pid)} did not exit`)
     expect(existsSync(workspace)).toBe(true)
   } finally {
     child.kill('SIGKILL')
   }
-  await stopHandles([handle])
+  await stopHandles([handle], { keepState: false })
   expect(existsSync(home)).toBe(false)
 })
