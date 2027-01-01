@@ -158,16 +158,19 @@ final class ComposerChipLayoutTests: XCTestCase {
     }
 
     private func checkCancelledFirstSend(duringCreation: Bool) async throws {
-        let prompt = "Cancelled first prompt"
         let fixture = try FixtureApp(["--ui-test-hold-chat-start"], for: self)
         let model = SessionListViewModel(server: UITestFixtureEnvironment.serverURL, client: fixture.client)
         var reported: [Error] = []
         let window = try hostWindow(NavigationStack {
-            PendingNewChatView(server: UITestFixtureEnvironment.serverURL, viewModel: model, onAPIError: { reported.append($0) }, draftStore: fixture.environment.draftStore)
+            // A seeded draft in an unfocused composer: UIKit builds the system keyboard's keys each time a focused
+            // editor's text changes, which took most of a minute on a hosted runner.
+            PendingNewChatView(initialDraft: "Cancelled first prompt", isExplicit: false,
+                               server: UITestFixtureEnvironment.serverURL, viewModel: model,
+                               onAPIError: { reported.append($0) }, draftStore: fixture.environment.draftStore)
         }.environment(\.scenePhase, .active).modelContainer(fixture.cache))
         // Ends the fixture's open loads, and every later one from this screen, with a cancellation.
         if duringCreation { UITestFixtureURLProtocol.cancelOpenLoads() }
-        try await sendFromComposer(prompt, in: window)
+        try await activateSend(in: window)
         if !duringCreation {
             let held = await awaitCondition { UITestFixtureHold.shared.pendingCount > 0 }
             XCTAssertTrue(held, "The first send never reached the fixture")
