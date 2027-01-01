@@ -368,7 +368,8 @@ struct ChatView: View {
         self.newChatModeOwner = newChatModeOwner
         self.startSession = startSession
         self.server = server
-        self.onAPIError = onAPIError
+        // A cancelled request is not an API error, for this chat or the screens it hands this to (TAL-2690).
+        self.onAPIError = { if !APIError.isCancellation($0) { onAPIError($0) } }
         self.loadsInitialMessages = loadsInitialMessages
         self.voiceStart = voiceStart
         self.isExplicitNewChat = isExplicitNewChat
