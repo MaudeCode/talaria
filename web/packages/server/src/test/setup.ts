@@ -8,6 +8,16 @@ const waitFor = vi.waitFor
 vi.waitFor = (callback, options) => waitFor(callback, typeof options === 'number' ? options : { timeout: waitTimeout, ...options })
 const poll = expect.poll
 expect.poll = (callback, options) => poll(callback, { timeout: waitTimeout, ...options })
+// Setup runs for every file, even when Vitest reuses the worker and its module cache, so no file passes on a stubbed
+// global, environment variable, clock or spy.
+afterAll(() => {
+  vi.waitFor = waitFor
+  expect.poll = poll
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
 
 // Directories `tempDir` made outside a test outlive every test of the file. Their deletion grows with what the file
 // made (worktrees.test.ts builds dozens of repositories) and outruns the 10 s hook default on a loaded runner, failing a

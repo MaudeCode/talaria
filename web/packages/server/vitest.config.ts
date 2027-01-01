@@ -2,8 +2,9 @@ import { globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseSync, Visitor } from 'oxc-parser'
 import { configDefaults, defineConfig } from 'vitest/config'
+import { splitByModuleMocks } from '../../scripts/vitest-projects.ts'
 
-const serverTests = 'src/**/*.test.ts'
+const serverTests = globSync('src/**/*.test.ts', { cwd: import.meta.dirname })
 const stateDbLatencyTests = ['src/sessions/state-db-worker.test.ts']
 const builtFrontendTests = ['src/built-frontend.test.ts']
 
@@ -28,7 +29,8 @@ function pinsJson(file: string): boolean {
 
 const storage = process.env.TALARIA_STORAGE
 const exclude = [...configDefaults.exclude]
-if (storage && storage !== 'json') exclude.push(...globSync(serverTests, { cwd: import.meta.dirname }).filter(pinsJson))
+if (storage && storage !== 'json') exclude.push(...serverTests.filter(pinsJson))
+const { shared, isolated } = splitByModuleMocks(import.meta.dirname, serverTests)
 
 export default defineConfig({
   test: {
@@ -43,7 +45,8 @@ export default defineConfig({
     projects: [
       { extends: true, test: { name: 'state-db-latency', include: stateDbLatencyTests, exclude, sequence: { groupOrder: 0 } } },
       { extends: true, test: { name: 'built-frontend', include: builtFrontendTests, exclude, sequence: { groupOrder: 1 } } },
-      { extends: true, test: { name: 'server', include: [serverTests], exclude: [...exclude, ...stateDbLatencyTests, ...builtFrontendTests], sequence: { groupOrder: 2 } } },
+      { extends: true, test: { name: 'server-shared', include: shared, exclude: [...exclude, ...stateDbLatencyTests, ...builtFrontendTests], isolate: false, sequence: { groupOrder: 2 } } },
+      { extends: true, test: { name: 'server-isolated', include: isolated, exclude: [...exclude, ...stateDbLatencyTests, ...builtFrontendTests], sequence: { groupOrder: 2 } } },
     ],
   },
 })

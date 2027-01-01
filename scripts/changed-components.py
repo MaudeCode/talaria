@@ -329,6 +329,9 @@ def path_suites(path):
         if local.startswith(("Dockerfile", "docker", ".docker", ".env.docker", "scripts/lib/")):
             # The tooling job's image pin check reads the Dockerfile and entrypoint (TAL-2215).
             return {"docker", "web_server"} | ({"tooling"} if local in IMAGE_PIN_INPUTS else set())
+        # Both Vitest configurations split their projects with it (TAL-3648).
+        if local == "scripts/vitest-projects.ts":
+            return {"web_server", "web_frontend"}
         if local == ".env.example" or local.startswith("scripts/"):
             return {"web_server"}
         return WEB_BUILD
