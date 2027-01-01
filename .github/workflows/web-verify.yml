@@ -224,11 +224,15 @@ jobs:
         run: |
           revision=$(jq -er --arg tag "$RELEASE" '.releases[] | select(.releaseTag == $tag) | .sourceRevision' sidecar/agent_support.json)
           active=$(jq -er '.["x-talaria"].releaseTag' sidecar/agent_dependency.json)
-          echo "active=$active" >> "$GITHUB_OUTPUT"
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
-          echo "python=$(python3 --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-          echo "UV_CACHE_DIR=$HOME/.cache/uv" >> "$GITHUB_ENV"
-          echo "XDG_CACHE_HOME=$HOME/.cache" >> "$GITHUB_ENV"
+          {
+            echo "active=$active"
+            echo "revision=$revision"
+            echo "python=$(python3 --version | cut -d' ' -f2)"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "UV_CACHE_DIR=$HOME/.cache/uv"
+            echo "XDG_CACHE_HOME=$HOME/.cache"
+          } >> "$GITHUB_ENV"
 
       - uses: actions/cache/restore@v6
         id: sidecar-cache
