@@ -5,7 +5,7 @@ A plain-named suite leaves `~/Library/Preferences/<suite>.plist` on the Mac that
 that runs the hosted tests, so its state leaks into the next test and run:
 `removePersistentDomain(forName:)` keeps the file, and cfprefsd writes a deleted one back.
 `Support/EphemeralDefaults.swift` names each suite by a path in the process's temporary directory and deletes that
-directory when the test bundle finishes, so it is the only file that may call `UserDefaults(suiteName:)`, apart from
+directory when the test process exits, so it is the only file that may call `UserDefaults(suiteName:)`, apart from
 calls that open the real app group through an `appGroupIdentifier`. The hosted target compiles the same helper."""
 
 import argparse
