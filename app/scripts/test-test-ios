@@ -33,14 +33,20 @@ report_failure() {
 }
 trap 'report_failure "$LINENO" "$BASH_COMMAND"' ERR
 
-repo="$test_root/repo"
-peer="$test_root/peer"
+checkout="$test_root/checkout"
+repo="$checkout/app"
+peer="$test_root/peer/app"
 fake_bin="$test_root/bin"
 state="$test_root/state"
-mkdir -p "$repo/scripts" "$repo/ci" "$repo/.xcodebuildmcp" "$test_root/scripts" "$fake_bin" "$state"
+mkdir -p "$repo/scripts" "$repo/ci" "$repo/.xcodebuildmcp" "$repo/Talaria" "$checkout/scripts" "$checkout/contracts" "$fake_bin" "$state"
+cp "$source_root/../.gitignore" "$checkout/.gitignore"
+cp "$source_root/.gitignore" "$repo/.gitignore"
+echo app > "$repo/Talaria/App.swift"
+echo removable > "$repo/Talaria/Removable.swift"
+echo contract > "$checkout/contracts/fixture.json"
 cp "$source_root/scripts/test-ios" "$repo/scripts/test-ios"
 cp "$source_root/ci/hosted-test-shard" "$repo/ci/hosted-test-shard"
-cp "$source_root/../scripts/app_test_plan.py" "$test_root/scripts/app_test_plan.py"
+cp "$source_root/../scripts/app_test_plan.py" "$checkout/scripts/app_test_plan.py"
 cp "$source_root/scripts/load-env" "$repo/scripts/load-env"
 cp "$source_root/scripts/ios-simulator-pool" "$repo/scripts/ios-simulator-pool"
 cp "$source_root/scripts/xctest-launch" "$repo/scripts/xctest-launch"
@@ -63,7 +69,11 @@ cat > "$fake_bin/xcodebuild" <<'EOF'
 set -euo pipefail
 
 state=${TALARIA_TEST_STATE:?}
-if [[ "${TALARIA_SIMLOCK:-}" == 1 ]]; then
+if [[ "$1" == -version ]]; then
+    printf 'Xcode %s\nBuild version 27C47\n' "${FAKE_XCODE_VERSION:-27.3}"
+    exit 0
+fi
+if [[ "${TALARIA_SIMLOCK:-}" == 1 && "$1" != build-for-testing ]]; then
     serial=$(tail -1 "$state/leases" | cut -d' ' -f2)
     udid="00000000-0000-0000-0000-$(printf '%012d' 0 | tr 0 "$serial")"
     device_set=""
@@ -83,7 +93,23 @@ if [[ "$1" == build-for-testing ]]; then
             index=$(( index + 1 )); derived=${build_args[index]}
         fi
     done
-    mkdir -p "$derived/Build/Products"
+    for required in '-destination generic/platform=iOS Simulator' ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
+        GCC_GENERATE_DEBUGGING_SYMBOLS=NO; do
+        [[ " $* " == *" $required "* ]] || { echo "The build lacks $required." >&2; exit 96; }
+    done
+    echo build >> "$state/builds"
+    app="$derived/Build/Products/Debug-iphonesimulator/Talaria.app"
+    mkdir -p "$app"
+    if [[ -n "${FAKE_BUILD_HANGS:-}" ]]; then
+        echo hanging > "$state/build-hangs"
+        exec sleep 30
+    fi
+    [[ -z "${FAKE_BUILD_STATUS:-}" ]] || exit "$FAKE_BUILD_STATUS"
+    sleep "${FAKE_BUILD_SECONDS:-0}"
+    [[ -z "${FAKE_BUILD_EDITS:-}" ]] || echo edited >> "$FAKE_BUILD_EDITS"
+    # Xcode leaves an output newer than its inputs alone, also one that something else changed.
+    [[ -e "$app/Talaria" ]] || echo 'built app' > "$app/Talaria"
+    [[ "${TALARIA_SIMLOCK:-}" != 1 ]] || echo built >> "$state/leases"
     [[ "${TALARIA_FAKE_BUILD_RECEIPTS:-single}" != none ]] || exit 0
     echo 'build-produced fixture receipt' > "$derived/Build/Products/Talaria_Fixture.xctestrun"
     if [[ "${TALARIA_FAKE_BUILD_RECEIPTS:-single}" == multiple ]]; then
@@ -139,6 +165,10 @@ for (( index = 0; index < ${#args[@]}; index++ )); do
 done
 [[ -f "$receipt" && "$(<"$receipt")" == 'build-produced fixture receipt' ]] || {
     echo 'Test launch did not consume the receipt produced by build-for-testing.' >&2
+    exit 96
+}
+[[ "$(cat "$(dirname "$receipt")/Debug-iphonesimulator/Talaria.app/Talaria")" == 'built app' ]] || {
+    echo 'Test launch used a product that build-for-testing did not make.' >&2
     exit 96
 }
 # Collecting a simulator's failure diagnostics waits 600 s and returns none (TAL-669).
@@ -288,16 +318,17 @@ echo 0 > "$state/active"
 echo 0 > "$state/maximum"
 : > "$state/runs"
 
-git -C "$repo" init -q
-git -C "$repo" add .
-git -C "$repo" -c user.name=Talaria -c user.email=talaria@example.invalid commit -qm fixture
-git -C "$repo" worktree add -qb peer "$peer"
+git -C "$checkout" init -q
+git -C "$checkout" add .
+git -C "$checkout" -c user.name=Talaria -c user.email=talaria@example.invalid commit -qm fixture
+git -C "$checkout" worktree add -qb peer "$test_root/peer"
 
 source "$source_root/ci/test_assertions.sh"
 use_fake_tools "$fake_bin"
 export TALARIA_TEST_STATE="$state"
 export TALARIA_DEVICE_FIXTURE="$state/pool-devices"
 export IOS_SIMULATOR_POOL_DIR="$state/pool"
+export XDG_STATE_HOME="$state/xdg"
 
 # load-env fills unset variables from files. Keep the baseline on the synthetic pool
 # even if the parent points to an environment file that forces a live worker.
@@ -317,6 +348,102 @@ wait_until_active() {
     return 1
 }
 
+timings_of() { cat "$1/xdg/talaria/test-ios-timings.jsonl" 2>/dev/null || true; }
+timing_keys='["buildReused","buildSeconds","commit","exitStatus","selectors","simulatorWaitSeconds","testSeconds","worktreeWaitSeconds"]'
+
+# A run reuses the last build only while its inputs and products are what that build left. Runs beside the other checks,
+# on its own worktree, pool and state.
+git -C "$checkout" worktree add -qb reuse "$test_root/reuse"
+(
+    trap 'report_failure "$LINENO" "$BASH_COMMAND"' ERR
+    state="$test_root/reuse-state"
+    mkdir -p "$state"
+    for counter in active maximum; do echo 0 > "$state/$counter"; done
+    : > "$state/runs"
+    : > "$state/builds"
+    export TALARIA_TEST_STATE="$state" IOS_SIMULATOR_POOL_DIR="$state/pool" XDG_STATE_HOME="$state/xdg"
+    root="$test_root/reuse"
+    products=app/.codex-tmp/xctest/derived-data/Build/Products
+    cd "$root"
+
+    # Usage: expect_run BUILD STATUS WHAT: one run ends with STATUS, having made a `new` build or used the `reused` one,
+    # launches the tests once unless the build failed, and leaves one timing record that says so.
+    expect_run() {
+        local status=0 observed=reused launches=1 builds runs records
+        builds=$(wc -l < "$state/builds") runs=$(wc -l < "$state/runs") records=$(timings_of "$state" | wc -l)
+        app/scripts/test-ios TalariaTests/Reuse > "$state/run.log" 2>&1 || status=$?
+        (( $(wc -l < "$state/builds") == builds )) || observed=new
+        [[ "$2" == 0 ]] || launches=0
+        [[ "$observed:$status" == "$1:$2" && $(( $(wc -l < "$state/runs") - runs )) == "$launches" ]] || {
+            echo "$3: expected a $1 build, status $2 and $launches launch(es); got a $observed build and status $status." >&2
+            tail -n 20 "$state/run.log" >&2
+            exit 1
+        }
+        [[ "$observed" == new ]] || grep -q '^Reusing the verified test build' "$state/run.log" || {
+            echo "$3: the run does not say that it reused the build." >&2
+            exit 1
+        }
+        expect_eq "$(( $(timings_of "$state" | wc -l) - records ))" 1
+        grep -Eq "^Timing: worktree wait [0-9.]+s, build [0-9.]+s \($observed.*\), simulator wait [0-9.]+s, tests [0-9.]+s; exit status $2\.$" "$state/run.log" || {
+            echo "$3: the run printed no timing line for a $observed build and status $2." >&2
+            exit 1
+        }
+        expect_eq "$(timings_of "$state" | tail -n 1 | jq -c '[keys, .commit, .selectors, .buildReused, .exitStatus]')" \
+            "[$timing_keys,\"$(git rev-parse HEAD)\",1,$([[ "$observed" == reused ]] && echo true || echo false),$2]"
+    }
+
+    expect_run new 0 'the first run'
+    expect_run reused 0 'an unchanged checkout'
+    while IFS='|' read -r what change <&3; do
+        eval "$change"
+        expect_run new 0 "$what"
+    done 3<<'CASES'
+a changed App file|echo changed >> app/Talaria/App.swift
+a changed file mode|chmod +x app/Talaria/App.swift
+an untracked App file|echo new > app/Talaria/New.swift
+a deleted App file|unlink app/Talaria/Removable.swift
+a changed contract|echo changed >> contracts/fixture.json
+a new Local.xcconfig|mkdir -p app/Config; echo 'A = 1' > app/Config/Local.xcconfig
+a changed Local.xcconfig|echo 'A = 2' > app/Config/Local.xcconfig
+another Xcode|export FAKE_XCODE_VERSION=27.4
+another SDK|export SDKROOT=iphonesimulator27.3
+a missing product|unlink "$products/Debug-iphonesimulator/Talaria.app/Talaria"
+an altered product|echo altered > "$products/Debug-iphonesimulator/Talaria.app/Talaria"
+another SDK's run specification|echo old > "$products/Older.xctestrun"
+CASES
+    # The products' absolute path is a build argument, and the only one a caller changes.
+    git -C "$checkout" worktree move "$root" "$root-moved"
+    cd "$root-moved"
+    expect_run new 0 'changed build arguments'
+
+    # A failed or interrupted build leaves no receipt, even for the inputs the last good build had.
+    cp app/Talaria/App.swift "$state/App.swift"
+    echo broken >> app/Talaria/App.swift
+    FAKE_BUILD_STATUS=65 expect_run new 65 'a failed build'
+    cp "$state/App.swift" app/Talaria/App.swift
+    expect_run new 0 'the run after a failed build'
+    echo broken >> app/Talaria/App.swift
+    FAKE_BUILD_HANGS=1 app/scripts/test-ios TalariaTests/Interrupted > "$state/interrupted.log" 2>&1 &
+    interrupted=$!
+    TEST_DEADLINE=$(( SECONDS + 30 )) wait_until 'the build to start' test -e "$state/build-hangs"
+    kill -TERM "$interrupted"
+    status=0
+    wait "$interrupted" || status=$?
+    expect_eq "$status" 130
+    timings_of "$state" | tail -n 1 |
+        jq -e '[.buildReused, .simulatorWaitSeconds, .testSeconds, .exitStatus] == [false, 0, 0, 130]' > /dev/null
+    cp "$state/App.swift" app/Talaria/App.swift
+    expect_run new 0 'the run after an interrupted build'
+    # An edit undone after the build still reached its products.
+    echo changed >> app/Talaria/App.swift
+    cp app/Talaria/App.swift "$state/App.swift"
+    FAKE_BUILD_EDITS=Talaria/App.swift expect_run new 0 'inputs that change during the build'
+    cp "$state/App.swift" app/Talaria/App.swift
+    expect_run new 0 'the run after inputs changed during the build'
+    expect_run reused 0 'the last unchanged checkout'
+) > "$state/reuse.log" 2>&1 &
+reuse_pid=$!
+
 for (( round = 1; round <= rounds; round++ )); do
     "$repo/scripts/test-ios" "TalariaTests/Primary$round" > "$state/primary-$round.log" 2>&1 &
     primary_pid=$!
@@ -335,10 +462,26 @@ read -r maximum < "$state/maximum"
 [[ $(wc -l < "$state/runs" | tr -d ' ') == $(( rounds * 2 )) ]]
 [[ $(sed -n 's/^[^|]*|\([^|]*\)|.*$/\1/p' "$state/runs" | sort -u | wc -l | tr -d ' ') == $(( rounds * 2 )) ]]
 grep -Eq "Waiting for this worktree's XCTest run: owner PID [0-9]+, elapsed [0-9]+s" "$state"/second-*.log
+# A wait for the worktree is charged to neither the build nor the tests.
+timings_of "$state" | jq -es 'any(.worktreeWaitSeconds > 0)' > /dev/null
+
+# --changed computes its plan once, prints it and runs the hosted lane it names.
+cat > "$checkout/scripts/changed-components.py" <<'PY'
+import os, pathlib, sys
+with (pathlib.Path(os.environ["TALARIA_TEST_STATE"]) / "plans").open("a") as plans:
+    print(*sys.argv[1:], file=plans)
+print("App test plan for the fixture", file=sys.stderr)
+print("""{"lanes": {"TalariaKitTests": {"mode": "empty", "identifiers": []},
+                    "TalariaTests": {"mode": "explicit", "identifiers": ["TalariaTests/Planned"]}}}""")
+PY
+"$repo/scripts/test-ios" --changed --base main > "$state/changed.out" 2> "$state/changed.err"
+expect_eq "$(<"$state/plans")" '--local --base main --app-plan json'
+expect_eq "$(head -n 1 "$state/changed.out")" 'App test plan for the fixture'
+expect_eq "$(grep -c 'TalariaTests/Planned|' "$state/runs")" 1
 
 # A successful build without one unambiguous test receipt cannot start tests or retain admission.
-manifest_repo="$test_root/manifest-repo"
-git -C "$repo" worktree add -qb manifest "$manifest_repo"
+manifest_repo="$test_root/manifest/app"
+git -C "$checkout" worktree add -qb manifest "$test_root/manifest"
 before_manifest_checks=$(wc -l < "$state/runs" | tr -d ' ')
 for case in none:0 multiple:2; do
     mode=${case%%:*} expected=${case#*:}
@@ -676,6 +819,8 @@ faulted_bundle=$(grep -m1 -- 'TalariaTests/LaunchFaultOnce|' "$state/runs" | cut
 
 # The hosted launcher must name the still-running test and give xcodebuild a chance to flush results.
 echo 'build-produced fixture receipt' > "$state/hung.xctestrun"
+mkdir -p "$state/Debug-iphonesimulator/Talaria.app"
+echo 'built app' > "$state/Debug-iphonesimulator/Talaria.app/Talaria"
 hung_status=0
 (
     source "$repo/scripts/xctest-launch"
@@ -748,6 +893,7 @@ printf '%s\n' "$dead_pid" > "$lock_file"
 
 export TALARIA_DEVICE_FIXTURE="$state/pool-devices"
 export TALARIA_FAKE_XCODEBUILD_SECONDS=0.4
+records=$(timings_of "$state" | wc -l)
 "$repo/scripts/test-ios" TalariaTests/Owner > "$state/owner.log" 2>&1 &
 owner=$!
 wait_until_active "$owner"
@@ -768,6 +914,7 @@ else
 fi
 [[ -e "$lock_file" ]]
 wait "$owner"
+expect_eq "$(( $(timings_of "$state" | wc -l) - records ))" 1  # The owner's alone.
 
 "$repo/scripts/test-ios" TalariaTests/KilledOwner > "$state/killed-owner.log" 2>&1 &
 killed_owner=$!
@@ -865,7 +1012,7 @@ def record(line):
 def release(*_):
     record("released " + serial)
     sys.exit(0)
-serial = "2" if events.exists() else "1"
+serial = "2" if events.exists() and "granted" in events.read_text() else "1"
 if serial == "2":
     assert events.read_text().endswith("released 1\n")
 signal.signal(signal.SIGTERM, release)
@@ -881,14 +1028,26 @@ while True:
     signal.pause()
 PY
     chmod +x "$fake_bin/simlock"
-    "$repo/scripts/test-ios" TalariaTests/SimlockLaunchFaultOnce > "$state/simlock.log" 2>&1
-    expect_eq "$(<"$state/leases")" $'granted 1\nreleased 1\ngranted 2\nreleased 2'
-    expect_eq "$(<"$state/leased-commands")" $'build-for-testing 1\ntest-without-building 1\ntest-without-building 2'
+    # The build ends before the lease is requested, and both launches use its products.
+    echo leased >> "$repo/Talaria/App.swift"
+    FAKE_BUILD_SECONDS=0.3 TALARIA_FAKE_XCODEBUILD_SECONDS=0.3 "$repo/scripts/test-ios" TalariaTests/SimlockLaunchFaultOnce > "$state/simlock.log" 2>&1
+    expect_eq "$(<"$state/leases")" $'built\ngranted 1\nreleased 1\ngranted 2\nreleased 2'
+    expect_eq "$(<"$state/leased-commands")" $'test-without-building 1\ntest-without-building 2'
+    # Each phase is charged what its stand-in spent.
+    timings_of "$state" | tail -n 1 | jq -e '.buildSeconds >= 0.3 and .testSeconds >= 0.3' > /dev/null
+
+    # A failed build requests no simulator.
+    rm "$state/leases"
+    failed=0
+    echo broken >> "$repo/Talaria/App.swift"
+    FAKE_BUILD_STATUS=65 "$repo/scripts/test-ios" TalariaTests/FailedBuild > "$state/failed-build.log" 2>&1 || failed=$?
+    expect_eq "$failed:$([[ -e "$state/leases" ]] && echo leased)" 65:
+    "$repo/scripts/test-ios" TalariaTests/Rebuilt > "$state/rebuilt.log" 2>&1
 
     # Xcode sees a default-set grant by UDID alone. A supplied path must still be absolute.
     rm "$state/leases" "$state/leased-commands"
     FAKE_DEVICE_SET=default "$repo/scripts/test-ios" TalariaTests/DefaultSet > "$state/default-set.log" 2>&1
-    expect_eq "$(<"$state/leased-commands")" $'build-for-testing 1\ntest-without-building 1'
+    expect_eq "$(<"$state/leased-commands")" 'test-without-building 1'
     expect_eq "$(<"$state/leases")" $'granted 1\nreleased 1'
     rm "$state/leases" "$state/leased-commands"
     invalid=0
@@ -897,7 +1056,7 @@ PY
     expect_eq "$(<"$state/leases")" $'granted 1\nreleased 1'
     expect_eq "$(runs_for TalariaTests/InvalidSet)" 0
 
-    # A refused lease must fail before building, even with a legacy device available.
+    # A refused lease must fail before testing, even with a legacy device available.
     printf '%s\n' '#!/bin/sh' 'exit 10' > "$fake_bin/simlock"
     refused=0
     TALARIA_DEVICE_FIXTURE="$state/pool-devices" "$repo/scripts/test-ios" TalariaTests/Refused > "$state/refused.log" 2>&1 || refused=$?
@@ -905,4 +1064,10 @@ PY
     expect_eq "$(runs_for TalariaTests/Refused)" 0
 )
 
-echo "test-ios worktree admission, selection, runner connection and cleanup checks passed ($rounds concurrent rounds)."
+if ! wait "$reuse_pid"; then
+    echo "The build reuse checks failed:" >&2
+    cat "$state/reuse.log" >&2
+    exit 1
+fi
+
+echo "test-ios worktree admission, build reuse, selection, runner connection and cleanup checks passed ($rounds concurrent rounds)."

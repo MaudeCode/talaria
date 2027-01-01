@@ -7,6 +7,8 @@ if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
     echo '       scripts/test-ios --remote [--sha SHA] [--repeat N] test-identifier ...'
     echo 'Runs the identifiers once through the shared simulator pool; defaults to TalariaTests.'
     echo 'A passing run in which a named identifier ran no test fails with status 65 and names it.'
+    echo 'Reuses the last build while its inputs and products are unchanged, and takes a simulator once it has one.'
+    echo 'Ends with a line of where the time went, also kept in ~/.local/state/talaria/test-ios-timings.jsonl.'
     echo 'Use the local Simlock worker when available. Set IOS_SIMULATOR_ID to select a local Xcode device.'
     echo 'A test runner that fails to launch, or does not connect within TALARIA_RUNNER_CONNECT_TIMEOUT seconds'
     echo '(default 30), gets one relaunch on a rebooted simulator, then stops the run with status 70.'
@@ -64,8 +66,8 @@ fi
 if [[ -n "$changed" ]]; then
     plan_file=$(mktemp "${TMPDIR:-/tmp}/talaria-app-plan.XXXXXX")
     trap 'rm -f "$plan_file" "$plan_file.lane"' EXIT
-    python3 "$repo_root/../scripts/changed-components.py" --local --base "$base_ref" --app-plan json > "$plan_file"
-    python3 "$repo_root/../scripts/changed-components.py" --local --base "$base_ref" --app-plan text
+    # JSON for this script, and the readable plan it writes to stderr for whoever started the run.
+    python3 "$repo_root/../scripts/changed-components.py" --local --base "$base_ref" --app-plan json 2>&1 > "$plan_file"
     hosted_mode=$(jq -r '.lanes.TalariaTests.mode' "$plan_file")
     package_mode=$(jq -r '.lanes.TalariaKitTests.mode' "$plan_file")
     if [[ -n "$dry_run" ]]; then
@@ -106,8 +108,11 @@ runtime_dir="$repo_root/.codex-tmp/xctest"
 lock_file="$runtime_dir/runner.lock"
 owner_file="$lock_file.owner"
 source "$repo_root/scripts/ios-simulator-pool"
+# The guarded launch, shared with the hosted tests: a runner that faults before it connects gets one relaunch on a
+# freshly leased, rebooted simulator.
+source "$repo_root/scripts/xctest-launch"
 IOS_SIMULATOR_ID=${IOS_SIMULATOR_ID:-${TALARIA_SIMULATOR_ID:-}}
-xcodebuild_pid=""
+explicit=("$@")
 # xcodebuild does not forward host environment variables into the simulator test
 # process, so the visual-reference record switch travels as a marker file the
 # tests can stat. It never outlives the run that created it.
@@ -117,7 +122,38 @@ mkdir -p "$runtime_dir/results"
 mkdir -p "$lease_dir"
 exec 9>"$lock_file"
 
+# Microseconds spent in each phase of the run. `enter_phase` charges the time since the last call to the phase it ends.
+declare -A spent=([worktree]=0 [build]=0 [simulator]=0 [tests]=0)
+phase=worktree
+phase_started=$(now_us)
+enter_phase() {
+    local now
+    now=$(now_us)
+    spent[$phase]=$(( ${spent[$phase]:-0} + now - phase_started ))
+    phase=$1
+    phase_started=$now
+}
+admitted=""
+build_reused=false
+report_timing() {
+    local exit_status=$1 build="new, with any wait in the shared build queue" name file
+    enter_phase reported
+    [[ "$build_reused" == false ]] || build=reused
+    local -A seconds
+    for name in worktree build simulator tests; do
+        printf -v "seconds[$name]" '%d.%d' $(( spent[$name] / 1000000 )) $(( spent[$name] / 100000 % 10 ))
+    done
+    echo "Timing: worktree wait ${seconds[worktree]}s, build ${seconds[build]}s ($build)," \
+        "simulator wait ${seconds[simulator]}s, tests ${seconds[tests]}s; exit status $exit_status."
+    file="${XDG_STATE_HOME:-$HOME/.local/state}/talaria/test-ios-timings.jsonl"
+    mkdir -p "$(dirname "$file")" &&
+        printf '{"commit":"%s","selectors":%d,"worktreeWaitSeconds":%s,"buildSeconds":%s,"buildReused":%s,"simulatorWaitSeconds":%s,"testSeconds":%s,"exitStatus":%d}\n' \
+            "$(git -C "$repo_root" rev-parse HEAD)" "${#explicit[@]}" "${seconds[worktree]}" "${seconds[build]}" "$build_reused" \
+            "${seconds[simulator]}" "${seconds[tests]}" "$exit_status" >> "$file"
+}
+
 cleanup() {
+    local exit_status=$?
     # A run cancelled while waiting for admission must not remove the marker of the run it waits on.
     for marker in "${owned_run_markers[@]}"; do rm -f "$marker"; done
     if [[ -n "$xcodebuild_pid" ]]; then
@@ -128,6 +164,7 @@ cleanup() {
     ios_pool_release
     current_owner_pid=$(sed -n '1p' "$owner_file" 2>/dev/null || true)
     [[ "$current_owner_pid" != $$ ]] || unlink "$owner_file" 2>/dev/null || true
+    [[ -z "$admitted" ]] || report_timing "$exit_status" || echo "Could not record this run's timing." >&2
 }
 
 trap cleanup EXIT
@@ -149,14 +186,9 @@ while true; do
     lock_timeout=5
 done
 echo $$ > "$owner_file"
+admitted=1
+enter_phase build
 
-acquire_destination() {
-    ios_pool_acquire xctest || return $?
-    destination="platform=iOS Simulator,id=$simulator_id"
-}
-acquire_destination
-
-explicit=("$@")
 (( $# )) || set -- TalariaTests
 filters=("${@/#/-only-testing:}")
 
@@ -176,34 +208,99 @@ prepare_run_marker "$visual_reference_marker" "${TALARIA_RECORD_VISUAL_REFERENCE
 prepare_run_marker "$runtime_dir/native-history-drag" "${TALARIA_NATIVE_HISTORY_DRAG:-}"
 prepare_run_marker "$runtime_dir/test-screenshots" "${TALARIA_TEST_SCREENSHOTS:-}"
 
-project=(
+# CI's flags for what no test run reads (ci/build-for-testing). A generic destination needs no simulator, and would also
+# compile x86_64.
+build_arguments=(
     -project Talaria.xcodeproj
     -scheme Talaria
+    -destination "generic/platform=iOS Simulator"
     -derivedDataPath "$runtime_dir/derived-data"
     -disableAutomaticPackageResolution
     -enableCodeCoverage NO
+    ARCHS=arm64
     APP_IDENTIFIER_SUFFIX=.xctest
+    COMPILER_INDEX_STORE_ENABLE=NO
+    GCC_GENERATE_DEBUGGING_SYMBOLS=NO
 )
-xcodebuild build-for-testing -quiet "${project[@]}" -destination "$destination" \
-    ${ios_device_set:+"-DVTSimulatorSetLocation=$ios_device_set"} &
-xcodebuild_pid=$!
-wait "$xcodebuild_pid" || exit $?
-xcodebuild_pid=""
+products="$runtime_dir/derived-data/Build/Products"
+build_receipt="$runtime_dir/build-receipt"
 
-# CI consumes the build receipt too: reopening the project here repeats workspace resolution inside the launch guard.
-test_runs=("$runtime_dir"/derived-data/Build/Products/*.xctestrun)
-if (( ${#test_runs[@]} != 1 )); then
-    echo "Expected one build-produced .xctestrun in $runtime_dir/derived-data/Build/Products; found ${#test_runs[@]}." >&2
-    exit 65
+# One hash over the path, mode and content of the NUL-separated paths on stdin. A path that is gone drops out of it.
+hash_files() {
+    python3 -c '
+import hashlib, os, stat, sys
+total = hashlib.sha256()
+for path in sorted(filter(None, sys.stdin.buffer.read().split(b"\0"))):
+    try:
+        mode = os.lstat(path).st_mode
+        if stat.S_ISLNK(mode):
+            content = os.readlink(path)
+        else:
+            with open(path, "rb") as file:
+                content = file.read()
+    except FileNotFoundError:
+        continue
+    total.update(b"%s\0%o\0%s" % (path, mode, hashlib.sha256(content).digest()))
+print(total.hexdigest())'
+}
+# What decides the products: the arguments, Xcode, the environment it reads and every file of app/ and contracts/ that Git
+# does not ignore, which leaves out the run markers above. Local.xcconfig is ignored but read by the project.
+build_inputs() {
+    printf '%s\n' "${build_arguments[@]}" &&
+        xcodebuild -version &&
+        { env | grep -E '^(DEVELOPER_DIR|SDKROOT|TOOLCHAINS|XCODE_XCCONFIG_FILE)=' | sort || true; } &&
+        { git ls-files -z --cached --others --exclude-standard -- . ../contracts &&
+            printf '%s\0' Config/Local.xcconfig ${XCODE_XCCONFIG_FILE:+"$XCODE_XCCONFIG_FILE"}; } | hash_files
+}
+built_products() { find "$products" ! -type d -print0 2>/dev/null | hash_files; }
+
+inputs=$(build_inputs)
+receipt=()
+[[ ! -f "$build_receipt" ]] || mapfile -t receipt < "$build_receipt"
+if (( ${#receipt[@]} )) && [[ "$(built_products)" != "${receipt[0]}" ]]; then
+    # Xcode can leave an altered product alone when it is newer than its inputs.
+    rm -rf "$products"
+    receipt=()
+fi
+if (( ${#receipt[@]} )) && [[ "$(printf '%s\n' "${receipt[@]:1}")" == "$inputs" ]]; then
+    build_reused=true
+    echo "Reusing the verified test build: its inputs and products are unchanged."
+else
+    # A build that fails or is interrupted leaves no receipt. Another SDK's .xctestrun would stay beside the new one.
+    rm -f "$build_receipt" "$products"/*.xctestrun
+    xcodebuild build-for-testing -quiet "${build_arguments[@]}" &
+    xcodebuild_pid=$!
+    wait "$xcodebuild_pid" || exit $?
+    xcodebuild_pid=""
 fi
 
-# The guarded launch, shared with the hosted tests: a runner that faults before it connects gets one relaunch on a
-# freshly leased, rebooted simulator.
-source "$repo_root/scripts/xctest-launch"
+# CI consumes the .xctestrun too: reopening the project here repeats workspace resolution inside the launch guard.
+test_runs=("$products"/*.xctestrun)
+if (( ${#test_runs[@]} != 1 )); then
+    echo "Expected one build-produced .xctestrun in $products; found ${#test_runs[@]}." >&2
+    exit 65
+fi
+if [[ "$build_reused" == false ]]; then
+    built=$(built_products)
+    if [[ "$(build_inputs)" == "$inputs" ]]; then
+        printf '%s\n' "$built" "$inputs" > "$build_receipt.new"
+        mv "$build_receipt.new" "$build_receipt"
+    else
+        echo "The checkout changed during the build, so the next run builds again." >&2
+    fi
+fi
+
+acquire_destination() {
+    enter_phase simulator
+    ios_pool_acquire xctest || return $?
+    destination="platform=iOS Simulator,id=$simulator_id"
+    enter_phase tests
+}
 xctest_recover() {
     ios_pool_release
     acquire_destination
 }
+acquire_destination
 run_name="$(date +%Y%m%d-%H%M%S)-$$"
 status=0
 xctest_launch "$runtime_dir/results/$run_name.xcresult" "$runtime_dir/results/$run_name.log" \
@@ -214,6 +311,7 @@ xctest_launch "$runtime_dir/results/$run_name.xcresult" "$runtime_dir/results/$r
     -parallel-testing-enabled NO \
     -collect-test-diagnostics never \
     "${filters[@]}" ${iterations[@]+"${iterations[@]}"} || status=$?
+enter_phase results
 if (( ${#iterations[@]} )) && [[ -d "$runtime_dir/results/$run_name.xcresult" ]]; then
     xcrun xcresulttool get test-results tests --path "$runtime_dir/results/$run_name.xcresult" --compact \
         > "$runtime_dir/results/$run_name.json" &&

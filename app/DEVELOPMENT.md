@@ -7,7 +7,19 @@ The scripts under `scripts/` and `ci/` run with `#!/usr/bin/env bash` and need b
 install Homebrew's (`brew install bash`) and keep it first on `PATH`. CI does the same through
 `.github/actions/setup-bash`.
 
-`scripts/test-ios` builds once and launches the generated `.xctestrun`, as hosted CI does. The test phase retains its runner-connection guard without reopening the project or resolving its workspace again. A missing or ambiguous build receipt stops before test launch.
+`scripts/test-ios` builds once and launches the generated `.xctestrun`, as hosted CI does. The test phase retains its runner-connection guard without reopening the project or resolving its workspace again. A missing or ambiguous `.xctestrun` stops before test launch.
+
+It reuses the last build by itself when nothing that decides the products changed, and says so. After a successful
+build it writes `.codex-tmp/xctest/build-receipt`: a hash of the products, the build arguments, the Xcode version,
+`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `XCODE_XCCONFIG_FILE`, and a hash of every file under `app/` and `contracts/`
+that Git does not ignore, with `Config/Local.xcconfig`. Any difference, a failed or interrupted build, or a file edited
+while the build ran makes the next run build again. The selected tests always run. Delete the receipt to force a build.
+
+The build targets any arm64 simulator, so the run takes its simulator only once the build is there, and a failed build
+takes none. Every run that got past the worktree lock ends with one line of where the time went: the wait for the
+worktree, the build (new or reused, with any wait in the Mac's shared build queue), the wait for a simulator, and the
+tests. The same values go to `${XDG_STATE_HOME:-~/.local/state}/talaria/test-ios-timings.jsonl` as one JSON line with the
+commit, the number of identifiers (0 for the whole target) and the exit status.
 
 ## Server
 

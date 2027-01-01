@@ -4,7 +4,7 @@
 
 On Xcode 27 or later with a running local [Simlock](https://incubator.callstack.com/simlock/docs/introduction)
 worker, run `scripts/test-ios` directly. No numbered devices are needed. The runner
-leases an iPhone 17 on the build Mac before starting Xcode. Both Xcode phases use
+builds first, then leases an iPhone 17 on the build Mac for the tests, which use
 the granted UDID. A private device set also needs the path in the grant.
 For Xcode's default device set the UDID alone is enough. Waiting for a lease happens
 outside the connection watchdog. The CLI renews the lease until the runner
