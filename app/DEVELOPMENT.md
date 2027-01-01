@@ -448,13 +448,41 @@ entitlements. A build made with `CODE_SIGNING_ALLOWED=NO` has no entitlements,
 so Keychain and the share extension's app group break when you install it for
 manual testing; use a normally signed build for that.
 
+## The Xcode project
+
+`project.yml` is the source of `Talaria.xcodeproj`. To change a target, build
+setting, package or scheme:
+
+1. Edit `project.yml`.
+2. Run `scripts/generate-project`. It runs the XcodeGen release pinned in
+   `scripts/xcodegen`, which downloads once and verifies its checksum.
+3. Commit `project.yml` and `Talaria.xcodeproj` together.
+
+Never edit `project.pbxproj` by hand. Changes made in Xcode's project editor are
+lost the next time the script runs.
+
+Each target builds its whole folder, so a new, renamed or deleted source,
+resource or hosted test needs no project change. A file that belongs to a second
+target, such as a widget view the App also compiles, is listed under that target
+in `project.yml`. Run the script, without editing `project.yml`, after adding a
+language to `Localizable.xcstrings` or changing `DEVELOPMENT_TEAM` in
+`Config/Shared.xcconfig`: the project records both.
+
+Resolve a merge conflict in `project.yml` first, then rerun
+`scripts/generate-project` instead of merging `project.pbxproj`.
+
+`scripts/generate-project --check` also fails when the committed project differs
+from the generated one. The pre-push hook runs it when the project changes, and
+the CI job "App project drift" runs it with every App build.
+
 ## Swift package updates
 
 Normal CI, test, and release builds use the versions in
 `Talaria.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
-Update packages only in a dedicated change. Choose the new versions with
-Xcode's package dependency editor or **File > Packages > Update to Latest
-Package Versions**, then refresh and test the lockfile:
+Update packages only in a dedicated change. Choose the new versions in
+`project.yml` and regenerate [the project](#the-xcode-project), or stay inside
+the current ranges with Xcode's **File > Packages > Update to Latest Package
+Versions**. Then refresh and test the lockfile:
 
 ```zsh
 xcodebuild -resolvePackageDependencies -project Talaria.xcodeproj -scheme Talaria

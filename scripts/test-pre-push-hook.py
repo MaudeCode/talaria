@@ -35,6 +35,7 @@ APP = [
     "repo: node scripts/check-ui-rules.mjs --config app/ci/ui-rules.json",
     "string-catalogs",
 ]
+DRIFT = ["project-drift"]
 EVERY_CHECK = [*APP, *WEB, *RELAY, *TOOLING]
 
 STUB_TOOL = """#!/bin/sh
@@ -69,6 +70,9 @@ STUB_STRING_CATALOGS = """import os
 with open(os.environ["STUB_LOG"], "a") as log:
     log.write("string-catalogs\\n")
 """
+STUB_GENERATOR = """#!/bin/sh
+[ "${PWD##*/} $*" = "app --check" ] && echo project-drift >>"$STUB_LOG"
+"""
 
 
 class PrePushHookTests(unittest.TestCase):
@@ -87,6 +91,8 @@ class PrePushHookTests(unittest.TestCase):
         for tool in ("npm", "pnpm", "node"):
             (stubs / tool).write_text(STUB_TOOL)
             (stubs / tool).chmod(0o755)
+        (stubs / "uname").write_text("#!/bin/sh\necho Darwin\n")  # The project generator runs only on a Mac.
+        (stubs / "uname").chmod(0o755)
         self.env["PATH"] = f"{stubs}{os.pathsep}{self.env['PATH']}"
 
         self.git("init", "--quiet", "--bare", str(self.root / "remote.git"), cwd=self.root)
@@ -96,6 +102,8 @@ class PrePushHookTests(unittest.TestCase):
             shutil.copy(REPO / path, self.work / path)
         (self.work / "scripts/test-changed-components.py").write_text(STUB_SELF_TEST)
         self.write("app/ci/check-string-catalogs", text=STUB_STRING_CATALOGS)
+        self.write("app/scripts/generate-project", text=STUB_GENERATOR)
+        (self.work / "app/scripts/generate-project").chmod(0o755)
         for path in ("web/.keep", "relay/.keep"):
             self.write(path)
         for setting in (("user.name", "Synthetic"), ("user.email", "test@example.invalid"), ("commit.gpgsign", "false")):
@@ -151,8 +159,10 @@ class PrePushHookTests(unittest.TestCase):
             ("app/docs/guide.md", []),
             ("app/AGENTS.md", []),
             ("app/Talaria/x.swift", []),
+            ("app/project.yml", DRIFT),
+            ("app/Talaria.xcodeproj/project.pbxproj", DRIFT),
             ("app/Talaria/Features/Chat/ChatView.swift", APP),
-            ("app/Talaria/Resources/Localizable.xcstrings", APP),
+            ("app/Talaria/Resources/Localizable.xcstrings", [*APP, *DRIFT]),
             ("app/ci/ui-rules.json", [*APP, *TOOLING]),
             ("app/ci/check_string_catalogs_test.py", [*APP, *TOOLING]),
             ("scripts/check-ui-rules.mjs", [*APP, CONTRACTS_BUILD, SERVER_BUILD, *FRONTEND, *TOOLING]),
@@ -170,7 +180,7 @@ class PrePushHookTests(unittest.TestCase):
         self.git("update-ref", "-d", "refs/remotes/origin/main")
         result = self.push("feature")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.checks(), EVERY_CHECK)
+        self.assertEqual(self.checks(), [*EVERY_CHECK, *DRIFT])
 
     def test_a_failing_check_rejects_the_push_from_any_worktree(self):
         failing = "web: npm run lint -w packages/frontend"

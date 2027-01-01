@@ -14,6 +14,8 @@
 #       it (TAL-1896).
 #       contracts: the package tests alone; a change to contracts, or to package tests the Xcode project does not
 #       compile (TAL-3644), leaves the App sources alone.
+#       hosted and build also run, outside a diagnostic, "App project drift": regenerate Talaria.xcodeproj from project.yml and fail on any
+#       difference (TAL-2244).
 #     ref: optional commit to check out (default: the triggering commit).
 #     package_tests: false leaves out the full package suite (default true).
 #     package_lane, hosted_lane: full | explicit | empty (default full), and plan: the App test plan JSON of
@@ -160,6 +162,24 @@ jobs:
         with:
           plan: ${{ inputs.package_lane == 'explicit' && inputs.plan || '' }}
           failure_status: ${{ inputs.package_lane == 'explicit' && 'App selected package test failures' || 'App package test failures' }}
+
+  project-drift:
+    # XcodeGen ships as a Mac program. The job takes a macOS slot for under a minute, and hosted mode's shards queue only
+    # once the build is running, so it is usually done before they want the slot.
+    name: App project drift
+    # A diagnostic runs its tests on any commit, including one from before the generator.
+    if: inputs.mode != 'contracts' && !inputs.diagnostic
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Regenerate the project and compare it with the committed one
+        run: scripts/generate-project --check
 
   package-test:
     # Build mode's and contracts mode's package tests, on their own runner from the start. Hosted mode runs them in

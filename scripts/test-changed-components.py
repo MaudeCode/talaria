@@ -234,6 +234,8 @@ class RoutingTests(unittest.TestCase):
             (["scripts/check-hosted-runners.py", "scripts/test-check-hosted-runners.py"], {"tooling"}),
             (["scripts/check-ephemeral-defaults.py", "scripts/test-check-ephemeral-defaults.py"], {"tooling"}),
             (["scripts/changed-components.py"], {"tooling"}),
+            (["app/project.yml"], {"app"}),
+            (["app/scripts/generate-project"], {"app", "tooling"}),
             (["scripts/new-unknown-tool.py"], ALL),
             (["new-component/runtime.rs"], ALL),
             (["changelog.d/README.md", "changelog.d/malformed.json"], set()),
@@ -250,13 +252,13 @@ class RoutingTests(unittest.TestCase):
         root = SCRIPT.resolve().parent.parent
         tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")
         # The App's hosted tests compile every App-project Swift file outside the package, plus the TalariaKit test
-        # files the Xcode project lists by path; the package's own tests run in the contract_decode job.
-        project = (root / "app/Talaria.xcodeproj/project.pbxproj").read_text()
+        # files the Xcode project adds to them; the package's own tests run in the contract_decode job.
+        hosted = app_plan.hosted_sources((root / app_plan.PROJECT).read_text(), tracked)
         readers = {
             "web_sidecar": [path for path in tracked if path.startswith("web/sidecar/") and path.endswith(".py")],
             "app": [path for path in tracked if path.startswith("app/") and not path.startswith("app/TalariaKit/")
                     and path.endswith(".swift")]
-                   + ["app/" + path for path in re.findall(r'path = "?\.\./(TalariaKit/[^";]+\.swift)', project)],
+                   + sorted(path for path in hosted if path.startswith("app/TalariaKit/")),
             "relay": [path for path in tracked if path.startswith("relay/") and path.endswith(".ts")],
         }
         for suite, paths in readers.items():
@@ -433,24 +435,11 @@ class RoutingTests(unittest.TestCase):
 
 
 
+# The hosted tests' folder, built whole as Xcode's buildable folders are, and the files outside it the target adds.
 PROJECT = """// !$*UTF8*$!
 {
 	objects = {
-		GROUPROOT = {
-			isa = PBXGroup;
-			children = (
-				GROUPTESTS /* TalariaTests */,
-			);
-			sourceTree = "<group>";
-		};
-		GROUPTESTS /* TalariaTests */ = {
-			isa = PBXGroup;
-			children = (
-%(children)s
-			);
-			path = TalariaTests;
-			sourceTree = "<group>";
-		};
+		FOLDER /* TalariaTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = TalariaTests; sourceTree = "<group>"; };
 %(objects)s
 		PHASE /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -463,13 +452,15 @@ PROJECT = """// !$*UTF8*$!
 			buildPhases = (
 				PHASE /* Sources */,
 			);
+			fileSystemSynchronizedGroups = (
+				FOLDER /* TalariaTests */,
+			);
 			name = TalariaTests;
 		};
 	};
 }
 """
-HOSTED_SOURCES = ["Hosted.swift", "AlphaHostedTests.swift", "BetaHostedTests.swift", "MathTests.swift", "Observer.swift",
-                  "../TalariaKit/Tests/TalariaKitTests/Support/SharedFixture.swift"]
+SHARED_FIXTURE = "TalariaKit/Tests/TalariaKitTests/Support/SharedFixture.swift"
 SOURCES = {
     "app/TalariaKit/Tests/TalariaKitTests/LeafTests.swift": """import XCTest
 
@@ -1086,7 +1077,7 @@ else:
     def test_app_main_ci_diffs_from_last_completed_run_and_reuses_pr_passes(self):
         for path, text in SOURCES.items():
             self.write(path, text)
-        self.write("app/Talaria.xcodeproj/project.pbxproj", AppPlanTests.project(HOSTED_SOURCES))
+        self.write(app_plan.PROJECT, AppPlanTests.project())
         first = self.commit("initial")
         pull, merged = self.open_pull(1, {"app/TalariaKit/Sources/TalariaKit/Unmapped.swift": "struct Unmapped { let a = 1 }\n"})
         self.git("remote", "add", "origin", str(self.root))
@@ -1364,6 +1355,7 @@ print(json.dumps({routes!r}[sys.argv[-1].removeprefix("repos/MaudeCode/talaria/a
         path = ".github/workflows/app-tests.yml"
         original = ("on:\n  workflow_call:\n    inputs:\n      mode:\n        type: string\n"
                     "jobs:\n  app-build:\n    steps:\n      - run: build\n"
+                    "  project-drift:\n    steps:\n      - run: drift\n"
                     "  package-test:\n    # Old description.\n    steps:\n      - run: package\n"
                     "  build-started:\n    steps:\n      - run: plan\n"
                     "  app-test:\n    steps:\n      - run: test\n"
@@ -1382,6 +1374,8 @@ print(json.dumps({routes!r}[sys.argv[-1].removeprefix("repos/MaudeCode/talaria/a
         self.assertEqual(flags["app_hosted"], "full")
         self.write(path, original.replace("run: build", "run: build-new"))
         self.assertEqual(self.classify(base, self.commit("App build command")), {"app", "tooling"})
+        self.write(path, original.replace("run: drift", "run: drift-new"))
+        self.assertEqual(self.classify(base, self.commit("project drift check")), {"app", "tooling"})
         self.write(path, original.replace("run: package", "run: package-new"))
         self.assertEqual(self.classify(base, self.commit("package runner")), {"contract_decode", "tooling"})
 
@@ -1473,7 +1467,7 @@ class AppPlanTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory(prefix="talaria-app-plan-")
         self.root = Path(self.directory.name)
         self.env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        files = {f"app/Talaria.xcodeproj/project.pbxproj": self.project(HOSTED_SOURCES), **SOURCES}
+        files = {app_plan.PROJECT: self.project(), **SOURCES}
         for path, text in files.items():
             self.write(path, text)
         self.git("init", "-b", "main")
@@ -1483,15 +1477,13 @@ class AppPlanTests(unittest.TestCase):
         self.directory.cleanup()
 
     @staticmethod
-    def project(sources):
-        children, objects, files = [], [], []
-        for index, source in enumerate(sources):
-            name = source.rsplit("/", 1)[-1]
-            children.append(f"\t\t\t\tFILE{index} /* {name} */,")
-            files.append(f"\t\t\t\tBUILD{index} /* {name} in Sources */,")
-            objects.append(f'\t\tFILE{index} /* {name} */ = {{isa = PBXFileReference; path = "{source}"; sourceTree = "<group>"; }};')
-            objects.append(f"\t\tBUILD{index} /* {name} in Sources */ = {{isa = PBXBuildFile; fileRef = FILE{index} /* {name} */; }};")
-        return PROJECT % {"children": "\n".join(children), "objects": "\n".join(objects), "files": "\n".join(files)}
+    def project(*shared):
+        objects, files = [], []
+        for index, source in enumerate([SHARED_FIXTURE, *shared]):
+            files.append(f"\t\t\t\tBUILD{index} /* {source} in Sources */,")
+            objects.append(f'\t\tFILE{index} = {{isa = PBXFileReference; path = "{source}"; sourceTree = "<group>"; }};')
+            objects.append(f"\t\tBUILD{index} = {{isa = PBXBuildFile; fileRef = FILE{index}; }};")
+        return PROJECT % {"objects": "\n".join(objects), "files": "\n".join(files)}
 
     def write(self, path, text):
         (self.root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -1715,8 +1707,6 @@ final class EpsilonHostedTests: XCTestCase {
     }
 }
 """)
-        self.write("app/Talaria.xcodeproj/project.pbxproj",
-                   self.project([*HOSTED_SOURCES, "GammaHostedTests.swift", "DeltaHostedTests.swift"]))
         self.base = self.commit("helpers")
         both = lambda *names: [f"{cls}/{name}" for cls in ("DeltaHostedTests", "GammaHostedTests") for name in names]
         drawn = sorted([*both("testDraws", "testMeasures"), "DeltaHostedTests/testInheritedDraw"])
@@ -1790,8 +1780,6 @@ final class DeltaHostedTests: XCTestCase {
     }
 }
 """)
-        self.write("app/Talaria.xcodeproj/project.pbxproj",
-                   self.project([*HOSTED_SOURCES, "GammaHostedTests.swift", "DeltaHostedTests.swift"]))
         self.base = self.commit("private helpers")
         cases = [
             ("a private type's member reaches its file's callers only", "        3\n", "        1 + 2\n",
@@ -1890,9 +1878,7 @@ final class DeltaHostedTests: XCTestCase {
                 self.base = base
                 self.write(added, text)
                 if added.startswith("app/TalariaTests/"):
-                    self.write("app/Talaria.xcodeproj/project.pbxproj", self.project([*HOSTED_SOURCES, "Broken.swift"]))
-                    self.commit("project")
-                    self.base = self.git("rev-parse", "HEAD")
+                    self.base = self.commit("an unreadable test file")
                 self.edit(path, old, new)
                 plan = self.committed()
                 full = [target for target, lane in plan["lanes"].items() if lane["mode"] == "full"]
@@ -1930,8 +1916,6 @@ final class DeltaHostedTests: XCTestCase {
 
     def test_changed_contract_fixture_selects_the_tests_that_read_it(self):
         reader, other = "app/TalariaTests/ReaderHostedTests.swift", "app/TalariaTests/OtherHostedTests.swift"
-        self.write("app/Talaria.xcodeproj/project.pbxproj",
-                   self.project([*HOSTED_SOURCES, "ReaderHostedTests.swift", "OtherHostedTests.swift"]))
         self.write(other, """import XCTest
 
 final class OtherHostedTests: XCTestCase {
@@ -2032,7 +2016,7 @@ final class APIClientSessionListTests: XCTestCase {
         leaf, reached = tests + "LeafTests.swift", ["TalariaKitTests/LeafTests/testOne"]
         edited = {leaf: SOURCES[leaf].replace("XCTAssertEqual(value, 2)", "XCTAssertEqual(value, 1 + 1)")}
         package, full = {"contract_decode"}, ["TalariaKitTests"]
-        listed = self.project(HOSTED_SOURCES)
+        listed = self.project()
         # The base's project, the changed files (None: deleted), the selected suites and the package tests that run.
         for name, base_project, changes, suites, lane in (
             ("one package test", listed, edited, package, reached),
@@ -2046,7 +2030,7 @@ final class APIClientSessionListTests: XCTestCase {
             ("a package source", listed, {kit + "Sources/TalariaKit/Unmapped.swift": "struct Unmapped { let x = 1 }\n"}, {"app"}, full),
             ("beside an App source", listed, {**edited, "app/Talaria/View.swift": "struct View { let x = 1 }\n"}, {"app"}, reached),
             ("beside the project", listed, {**edited, project: listed + "\n"}, {"app"}, reached),
-            ("a folder the project names", self.project([*HOSTED_SOURCES, "../" + tests.removeprefix("app/")]), edited, {"app"}, None),
+            ("a folder the project builds", self.project(tests.removeprefix("app/")), edited, {"app"}, None),
             ("no project", None, edited, {"app"}, None),
             ("an unreadable project", "<<<<<<<\n", edited, {"app"}, None),
         ):
@@ -2074,7 +2058,7 @@ final class APIClientSessionListTests: XCTestCase {
         leaf = "app/TalariaKit/Tests/TalariaKitTests/LeafTests.swift"
         self.write(leaf, SOURCES[leaf] + "// done\n")
         head = self.commit("change")
-        self.write(app_plan.PROJECT, self.project([*HOSTED_SOURCES, "../" + leaf.removeprefix("app/")]))
+        self.write(app_plan.PROJECT, self.project(leaf.removeprefix("app/")))
         self.commit("merge")
         self.assertEqual(self.ci_outputs(head)["app"], "false")
         self.assertEqual(self.ci_outputs(head, "--tested-worktree")["app"], "true")

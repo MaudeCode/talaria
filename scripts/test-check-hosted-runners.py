@@ -276,6 +276,8 @@ RUN apt-get update \\
         # Hosted macOS allows five concurrent jobs, so each macOS job must still show the native work that
         # needs it; moving a portable job onto macOS fails here. Xcode image jobs select Xcode explicitly.
         native = {("ci.yml", "app-macos-tooling"): "test-ios-simulator-pool", ("app-tests.yml", "app-build"): "ci/build-for-testing",
+                  # XcodeGen's pinned release is a Mac program (TAL-2244).
+                  ("app-tests.yml", "project-drift"): "scripts/generate-project",
                   ("app-tests.yml", "app-test"): "source scripts/xctest-launch",
                   ("app-tests.yml", "package-test"): "./.github/actions/app-package-tests",
                   # A focused diagnostic repeats TalariaKit tests with swift test (TAL-2390).

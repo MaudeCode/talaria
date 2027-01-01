@@ -1,0 +1,370 @@
+# The Xcode project, in one file. Edit this, run scripts/generate-project, and commit both this file and
+# Talaria.xcodeproj. Never edit project.pbxproj by hand: CI regenerates it and fails on any difference.
+#
+# A `syncedFolder` is an Xcode buildable folder: a file added to it joins the target with no change here or in the
+# project. A file that belongs to a second target is listed under that target by path.
+name: Talaria
+options:
+  projectFormat: xcode16_0
+  xcodeVersion: "2640"
+  developmentLanguage: en
+  defaultConfig: Release
+  # Every setting is written below or in Config/*.xcconfig, so a generator update cannot change one.
+  settingPresets: none
+  groupSortPosition: top
+
+configs:
+  Debug: debug
+  Release: release
+
+configFiles:
+  Debug: Config/Shared.xcconfig
+  Release: Config/Shared.xcconfig
+
+packages:
+  TalariaKit:
+    path: TalariaKit
+    group: ""
+  swift-eventsource:
+    url: https://github.com/LaunchDarkly/swift-eventsource.git
+    from: 3.3.0
+  swift-markdown-ui:
+    url: https://github.com/gonzalezreal/swift-markdown-ui.git
+    from: 2.4.1
+  Splash:
+    url: https://github.com/JohnSundell/Splash.git
+    from: 0.16.0
+  Highlightr:
+    url: https://github.com/raspu/Highlightr.git
+    from: 2.3.0
+  KeychainAccess:
+    url: https://github.com/kishikawakatsumi/KeychainAccess.git
+    from: 4.2.2
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath.git
+    from: 1.7.3
+
+settings:
+  base:
+    ALWAYS_SEARCH_USER_PATHS: "NO"
+    APP_DISPLAY_NAME: Talaria
+    APP_URL_SCHEME_SUFFIX: ""
+    CLANG_ANALYZER_NONNULL: "YES"
+    CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION: YES_AGGRESSIVE
+    CLANG_CXX_LANGUAGE_STANDARD: gnu++20
+    CLANG_ENABLE_MODULES: "YES"
+    CLANG_ENABLE_OBJC_ARC: "YES"
+    CLANG_ENABLE_OBJC_WEAK: "YES"
+    CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING: "YES"
+    CLANG_WARN_BOOL_CONVERSION: "YES"
+    CLANG_WARN_COMMA: "YES"
+    CLANG_WARN_CONSTANT_CONVERSION: "YES"
+    CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS: "YES"
+    CLANG_WARN_DIRECT_OBJC_ISA_USAGE: YES_ERROR
+    CLANG_WARN_DOCUMENTATION_COMMENTS: "YES"
+    CLANG_WARN_EMPTY_BODY: "YES"
+    CLANG_WARN_ENUM_CONVERSION: "YES"
+    CLANG_WARN_INFINITE_RECURSION: "YES"
+    CLANG_WARN_INT_CONVERSION: "YES"
+    CLANG_WARN_NON_LITERAL_NULL_CONVERSION: "YES"
+    CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF: "YES"
+    CLANG_WARN_OBJC_LITERAL_CONVERSION: "YES"
+    CLANG_WARN_OBJC_ROOT_CLASS: YES_ERROR
+    CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER: "YES"
+    CLANG_WARN_RANGE_LOOP_ANALYSIS: "YES"
+    CLANG_WARN_STRICT_PROTOTYPES: "YES"
+    CLANG_WARN_SUSPICIOUS_MOVE: "YES"
+    CLANG_WARN_UNGUARDED_AVAILABILITY: YES_AGGRESSIVE
+    CLANG_WARN_UNREACHABLE_CODE: "YES"
+    CLANG_WARN__DUPLICATE_METHOD_MATCH: "YES"
+    COPY_PHASE_STRIP: "NO"
+    ENABLE_STRICT_OBJC_MSGSEND: "YES"
+    ENABLE_USER_SCRIPT_SANDBOXING: "YES"
+    GCC_C_LANGUAGE_STANDARD: gnu17
+    GCC_NO_COMMON_BLOCKS: "YES"
+    GCC_WARN_64_TO_32_BIT_CONVERSION: "YES"
+    GCC_WARN_ABOUT_RETURN_TYPE: YES_ERROR
+    GCC_WARN_UNDECLARED_SELECTOR: "YES"
+    GCC_WARN_UNINITIALIZED_AUTOS: YES_AGGRESSIVE
+    GCC_WARN_UNUSED_FUNCTION: "YES"
+    GCC_WARN_UNUSED_VARIABLE: "YES"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    KEYCHAIN_SERVICE: $(APP_BUNDLE_IDENTIFIER)
+    MTL_FAST_MATH: "YES"
+    SDKROOT: iphoneos
+    TALARIA_URL_SCHEME: talaria$(APP_URL_SCHEME_SUFFIX)
+  configs:
+    Debug:
+      APS_ENVIRONMENT: development
+      DEBUG_INFORMATION_FORMAT: dwarf
+      ENABLE_TESTABILITY: "YES"
+      GCC_DYNAMIC_NO_PIC: "NO"
+      GCC_OPTIMIZATION_LEVEL: "0"
+      GCC_PREPROCESSOR_DEFINITIONS: [DEBUG=1, $(inherited)]
+      MTL_ENABLE_DEBUG_INFO: INCLUDE_SOURCE
+      ONLY_ACTIVE_ARCH: "YES"
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+      SWIFT_OPTIMIZATION_LEVEL: -Onone
+    Release:
+      APS_ENVIRONMENT: production
+      DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+      ENABLE_NS_ASSERTIONS: "NO"
+      MTL_ENABLE_DEBUG_INFO: "NO"
+      SWIFT_COMPILATION_MODE: wholemodule
+      VALIDATE_PRODUCT: "YES"
+
+settingGroups:
+  every-target:
+    CODE_SIGN_STYLE: Automatic
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    MARKETING_VERSION: "1.5"
+    PRODUCT_NAME: $(TARGET_NAME)
+    SUPPORTED_PLATFORMS: iphoneos iphonesimulator
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+  shipped:
+    groups: [every-target]
+    base:
+      GENERATE_INFOPLIST_FILE: "NO"
+      SUPPORTS_MACCATALYST: "NO"
+      SWIFT_EMIT_LOC_STRINGS: "YES"
+      SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
+  extension:
+    groups: [shipped]
+    base:
+      APPLICATION_EXTENSION_API_ONLY: "YES"
+      LD_RUNPATH_SEARCH_PATHS:
+        - $(inherited)
+        - "@executable_path/Frameworks"
+        - "@executable_path/../../Frameworks"
+      SKIP_INSTALL: "YES"
+      SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "NO"
+
+targets:
+  Talaria:
+    type: application
+    platform: iOS
+    sources:
+      - path: Talaria
+        type: syncedFolder
+        excludes: [Resources/Talaria.entitlements]
+        explicitFolders: [Resources/ThirdPartyNotices]
+      - path: ../contracts/fixtures/session-find.json
+        group: Shared/App
+        buildPhase: resources
+      # Widget views and intents, compiled here too so that hosted tests can render them.
+      - path: TalariaLiveActivityWidget/Resources/BrandAssets.xcassets
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AgentRunElapsedTimerText.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AgentRunExpandedIslandBottomView.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AgentRunIslandBadge.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AgentRunIslandCompactMark.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AgentRunIslandCompactTrailing.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AgentRunIslandStatusView.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AgentRunLiveActivityStyle.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AgentRunLockScreenView.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AgentRunStatusDot.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AgentRunTimerPill.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/AggregateStatusLabel.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/LiveActivityActions.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/NeedsYouWidget.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/NewChatControls.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/NewChatWidget.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/ProviderQuotaAccessoryView.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/ProviderQuotaPaceWidgetView.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/ProviderQuotaWidget.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/ProviderQuotaWidgetPrompt.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/ProviderQuotaWidgetSourceView.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/ProviderQuotaWidgetView.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/SandalMark.swift
+        group: Shared/App
+      - path: TalariaLiveActivityWidget/TalariaAggregateRows.swift
+        group: Shared/App
+    dependencies:
+      - package: TalariaKit
+      - package: swift-eventsource
+        product: LDSwiftEventSource
+      - package: swift-markdown-ui
+        product: MarkdownUI
+      - package: Splash
+      - package: Highlightr
+      - package: KeychainAccess
+      - package: SwiftMath
+      - target: TalariaShareExtension
+      - target: TalariaLiveActivityWidget
+    settings:
+      groups: [shipped]
+      base:
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIconLight AppIconDark AppIconDisco AppIconMonochromeLight AppIconMonochromeDark AppIconGradientLight AppIconGradientDark
+        ASSETCATALOG_COMPILER_APPICON_NAME: $(APP_ICON_NAME)
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_ENTITLEMENTS: Talaria/Resources/Talaria.entitlements
+        DEVELOPMENT_ASSET_PATHS: ""
+        INFOPLIST_FILE: Talaria/Resources/Info.plist
+        LD_RUNPATH_SEARCH_PATHS: [$(inherited), "@executable_path/Frameworks"]
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_IDENTIFIER)
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: "YES"
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: "YES"
+      configs:
+        Release:
+          PROVISIONING_PROFILE_SPECIFIER: $(TALARIA_APP_PROVISIONING_PROFILE_SPECIFIER)
+
+  TalariaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: TalariaTests
+        type: syncedFolder
+        # One folder entry, so that a new reference image changes nothing here or in the project.
+        explicitFolders: [VisualReferences]
+      # Support the package tests share with the hosted ones.
+      - path: TalariaKit/Tests/TalariaKitTests/ChatDraftPersistenceTestSupport.swift
+        group: Shared/Tests
+      - path: TalariaKit/Tests/TalariaKitTests/Support/APITestSupport.swift
+        group: Shared/Tests
+      - path: TalariaKit/Tests/TalariaKitTests/Support/ChatViewModelSendTests+Support.swift
+        group: Shared/Tests
+      - path: TalariaKit/Tests/TalariaKitTests/Support/EphemeralDefaults.swift
+        group: Shared/Tests
+      - path: TalariaKit/Tests/TalariaKitTests/Support/KanbanFeatureStateTests.swift
+        group: Shared/Tests
+      - path: TalariaKit/Tests/TalariaKitTests/Support/LoopbackHTTPServer.swift
+        group: Shared/Tests
+      - path: TalariaKit/Tests/TalariaKitTests/Support/ScriptedSSEStreamFixture.swift
+        group: Shared/Tests
+      - path: TalariaKit/Tests/TalariaKitTests/Support/TestImages.swift
+        group: Shared/Tests
+    dependencies:
+      - target: Talaria
+      - package: swift-markdown-ui
+        product: MarkdownUI
+    settings:
+      groups: [every-target]
+      base:
+        BUNDLE_LOADER: $(TEST_HOST)
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_NSPrincipalClass: HostedTestBundle
+        LD_RUNPATH_SEARCH_PATHS:
+          - $(inherited)
+          - "@executable_path/Frameworks"
+          - "@loader_path/Frameworks"
+        OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -disable-actor-data-race-checks -Xfrontend -disable-dynamic-actor-isolation
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_IDENTIFIER).tests
+        SWIFT_EMIT_LOC_STRINGS: "NO"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Talaria.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Talaria
+
+  TalariaShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: TalariaShareExtension
+        type: syncedFolder
+        excludes: [Resources/TalariaShareExtension.entitlements]
+    dependencies:
+      - package: TalariaKit
+    settings:
+      groups: [extension]
+      base:
+        CODE_SIGN_ENTITLEMENTS: TalariaShareExtension/Resources/TalariaShareExtension.entitlements
+        INFOPLIST_FILE: TalariaShareExtension/Resources/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_IDENTIFIER).shareextension
+      configs:
+        Release:
+          PROVISIONING_PROFILE_SPECIFIER: $(TALARIA_SHARE_PROVISIONING_PROFILE_SPECIFIER)
+
+  TalariaLiveActivityWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: TalariaLiveActivityWidget
+        type: syncedFolder
+        excludes: [Resources/TalariaLiveActivityWidget.entitlements]
+      # App sources and resources the widgets use.
+      # XcodeGen reads the project's languages from a catalog in a group, not from one in a buildable folder.
+      - path: Talaria/Resources
+        type: group
+        includes: [Localizable.xcstrings, PrivacyInfo.xcprivacy, ProviderIcons.xcassets]
+        group: Shared/Widget
+      - path: Talaria/AppIntents/ProfileEntity.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProgressRailView.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderIconRegistry.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaBarsView.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaForecastView.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaGaugeView.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaLockScreenPaceView.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaLockScreenPercentageView.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaPace.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaPresentation.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaPresentationModels.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaWidgetConfiguration.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaWidgetLayout.swift
+        group: Shared/Widget
+      - path: Talaria/Models/ProviderQuotaWidgetSettings.swift
+        group: Shared/Widget
+    dependencies:
+      - package: TalariaKit
+    settings:
+      groups: [extension]
+      base:
+        CODE_SIGN_ENTITLEMENTS: TalariaLiveActivityWidget/Resources/TalariaLiveActivityWidget.entitlements
+        INFOPLIST_FILE: TalariaLiveActivityWidget/Resources/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_IDENTIFIER).liveactivitywidget
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) TALARIA_WIDGET_EXTENSION
+      configs:
+        Release:
+          PROVISIONING_PROFILE_SPECIFIER: $(TALARIA_LIVE_ACTIVITY_PROVISIONING_PROFILE_SPECIFIER)
+
+schemes:
+  Talaria:
+    build:
+      targets:
+        Talaria: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      language: en
+      region: en_US
+      targets:
+        - name: TalariaTests
+          parallelizable: true
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

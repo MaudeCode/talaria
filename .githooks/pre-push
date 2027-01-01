@@ -137,3 +137,10 @@ fi
 if selected tooling; then
   run_check . python3 scripts/test-changed-components.py
 fi
+# The generator is a Mac program; the App CI's project-drift job runs the same check. It also copies the signing team
+# from Shared.xcconfig and the languages from the string catalog into the project.
+if [ "$(uname)" = Darwin ] &&
+  ! git diff --quiet origin/main...HEAD -- app/project.yml app/Talaria.xcodeproj app/scripts/generate-project \
+    app/scripts/xcodegen app/Config/Shared.xcconfig app/Talaria/Resources/Localizable.xcstrings; then
+  run_check app scripts/generate-project --check
+fi
