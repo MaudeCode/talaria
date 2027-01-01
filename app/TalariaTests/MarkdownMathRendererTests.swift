@@ -45,18 +45,19 @@ final class MarkdownMathRendererTests: XCTestCase {
         InlineMathImages.removeAll()
         let window = try hostWindow(MarkdownRenderer(content: content))
 
-        // The paragraph reads an image as its LaTeX, and has stopped once the images it shows leave none to ask for.
-        let stopped = await awaitCondition {
-            let text = HostedAccessibility.labels(in: window).joined(separator: " ")
-            let shown = drawings.filter { text.contains($0.key) }
-            let held = Dictionary(uniqueKeysWithValues: shown.map { (InlineMathImages.Key(latex: $0.key, style: style), $0.value) })
-            return !shown.isEmpty && InlineMathParagraphText.compose(paragraph, style: style, drawn: held).missing.isEmpty
+        let drawn = { drawings.filter { InlineMathImages.drawCounts[$0.key] != nil } }
+        let reached = await awaitCondition {
+            drawn().values.reduce(0) { $0 + $1.cost } >= InlineMathParagraphText.drawingBudget
         }
-        let drawn = InlineMathImages.drawCounts
-        XCTAssertTrue(stopped, "The paragraph drew \(drawn.count) expressions and still asks for more")
-        XCTAssertLessThan(drawn.count, expressions.count)
-        XCTAssertEqual(Set(drawn.values), [1])
-        XCTAssertGreaterThanOrEqual(drawn.keys.compactMap { drawings[$0]?.cost }.reduce(0, +), InlineMathParagraphText.drawingBudget)
+        XCTAssertTrue(reached, "The paragraph drew \(drawn().count) expressions")
+        // Drawing gives up the main actor between images, so a paragraph that kept going would add one in these turns.
+        let stopped = await awaitRenderedQuiet(in: window) { InlineMathImages.drawCounts }
+        XCTAssertTrue(stopped, "The paragraph kept drawing past its budget")
+
+        XCTAssertLessThan(drawn().count, expressions.count)
+        XCTAssertEqual(Set(InlineMathImages.drawCounts.values), [1])
+        let held = Dictionary(uniqueKeysWithValues: drawn().map { (InlineMathImages.Key(latex: $0.key, style: style), $0.value) })
+        XCTAssertEqual(InlineMathParagraphText.compose(paragraph, style: style, drawn: held).missing, [], "The settled paragraph asks for more")
         for drawing in drawings.values {
             XCTAssertLessThanOrEqual(drawing.image.width * drawing.image.height, InlineMathImages.maxPixels)
         }
