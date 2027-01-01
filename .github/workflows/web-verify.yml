@@ -103,7 +103,10 @@ jobs:
         run: npm run typecheck:e2e -w packages/frontend
 
       - name: Contracts Vitest
-        run: npm test -w packages/contracts -- --maxWorkers=2
+        run: npm test -w packages/contracts -- --maxWorkers=2 --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/contracts-test-report.xml"
+
+      - name: Hold each contract test inside the run-time budget (TAL-2403)
+        run: python3 ../scripts/check-test-durations.py "$RUNNER_TEMP/contracts-test-report.xml"
 
       # The image's entrypoint helpers; the Docker smoke builds the image without running them per variant.
       - name: Web image script tests

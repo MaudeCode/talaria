@@ -19,6 +19,90 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 BUDGET = Path(__file__).with_name("test-durations.json")
+ROOT = Path(__file__).resolve().parent.parent
+SWIFT_IDENTIFIER = re.compile(r"^[A-Za-z_]\w*$")
+VITEST_SUFFIXES = (".test.ts", ".test.tsx", ".test.js", ".test.mjs", ".test.mts")
+PLAYWRIGHT_SUFFIXES = (".spec.ts", ".spec.tsx")
+
+
+def _unescape_js(text):
+    return text.replace("\\'", "'").replace('\\"', '"')
+
+
+def _js_file_has_title(path, title):
+    if not path.is_file():
+        return False
+    leaf = title.rsplit(" › ", 1)[-1].rsplit(" > ", 1)[-1].strip()
+    if not leaf:
+        return False
+    text = _unescape_js(path.read_text(encoding="utf-8", errors="replace"))
+    return title in text or leaf in text
+
+
+def _pytest_entry_exists(root, suite, title):
+    bare = re.sub(r"\[.*\]$", "", title)
+    if not SWIFT_IDENTIFIER.fullmatch(bare):
+        return False
+    sidecar = root / "web/sidecar"
+    def_pattern = re.compile(rf"^\s*(?:async\s+)?def\s+{re.escape(bare)}\s*\(", re.M)
+    direct = sidecar / (suite.replace(".", "/") + ".py")
+    if direct.is_file() and def_pattern.search(direct.read_text(encoding="utf-8", errors="replace")):
+        return True
+    parts = suite.split(".")
+    if len(parts) >= 2:
+        parent = sidecar / ("/".join(parts[:-1]) + ".py")
+        if parent.is_file():
+            text = parent.read_text(encoding="utf-8", errors="replace")
+            if re.search(rf"^\s*class\s+{re.escape(parts[-1])}\b", text, re.M) and def_pattern.search(text):
+                return True
+    return False
+
+
+def _swift_texts(root):
+    texts = []
+    for directory in (root / "app/TalariaTests", root / "app/TalariaKit/Tests"):
+        if directory.is_dir():
+            for path in sorted(directory.rglob("*.swift")):
+                texts.append(path.read_text(encoding="utf-8", errors="replace"))
+    return texts
+
+
+def stale_entries(over_budget, root=ROOT):
+    """Return sorted overBudget keys whose referenced test file or test method no longer exists in `root`."""
+    swift_cache = None
+    stale = []
+    for key in sorted(over_budget):
+        suite, sep, title = key.partition("::")
+        if not sep or not suite or not title:
+            stale.append(key)
+            continue
+        if suite.endswith(PLAYWRIGHT_SUFFIXES):
+            candidates = (root / "web/packages/frontend/e2e" / suite, root / "web/packages/frontend" / suite, root / suite)
+            if not any(_js_file_has_title(path, title) for path in candidates):
+                stale.append(key)
+        elif suite.endswith(VITEST_SUFFIXES):
+            candidates = (
+                root / "web/packages/server" / suite,
+                root / "web/packages/frontend" / suite,
+                root / "web/packages/contracts" / suite,
+                root / "relay" / suite,
+                root / suite,
+            )
+            if not any(_js_file_has_title(path, title) for path in candidates):
+                stale.append(key)
+        elif suite.startswith("tests.") and "/" not in suite:
+            if not _pytest_entry_exists(root, suite, title):
+                stale.append(key)
+        elif SWIFT_IDENTIFIER.fullmatch(suite) and SWIFT_IDENTIFIER.fullmatch(title):
+            if swift_cache is None:
+                swift_cache = _swift_texts(root)
+            type_pattern = re.compile(rf"\b(?:class|struct|actor|extension)\s+{re.escape(suite)}\b")
+            func_pattern = re.compile(rf"\bfunc\s+{re.escape(title)}\s*\(")
+            if not any(type_pattern.search(text) and func_pattern.search(text) for text in swift_cache):
+                stale.append(key)
+        else:
+            stale.append(key)
+    return stale
 
 
 def junit(path):

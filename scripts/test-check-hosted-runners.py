@@ -130,6 +130,90 @@ jobs:
             "./.github/actions/wrap: example/inner@v2 is not pinned to a full commit SHA",
         ])
 
+    def test_job_services_and_container_images_must_pin_digests(self):
+        pinned = "@sha256:" + "a" * 64
+        found = self.check({"ci.yml": f"""
+on: push
+jobs:
+  pinned:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: ["1/4", "latency"]
+    container: node:24-slim{pinned}
+    services:
+      db:
+        image: postgres:16{pinned}
+      conditional:
+        image: ${{{{ matrix.shard != 'latency' && 'bitnamilegacy/minio:2025{pinned}' || '' }}}}
+    steps: [{{run: "true"}}]
+  pinned-map:
+    runs-on: ubuntu-latest
+    container:
+      image: node:24-slim{pinned}
+    steps: [{{run: "true"}}]
+  unpinned-service:
+    runs-on: ubuntu-latest
+    services:
+      cache:
+        image: redis:7
+      conditional-bad:
+        image: ${{{{ matrix.mode == 'a' && 'postgres:16' || '' }}}}
+      unresolved:
+        image: ${{{{ inputs.service_image }}}}
+    steps: [{{run: "true"}}]
+  unpinned-container-str:
+    runs-on: ubuntu-latest
+    container: node:24-slim
+    steps: [{{run: "true"}}]
+  unpinned-container-map:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/example/tool:1.0
+    steps: [{{run: "true"}}]
+  container-without-image:
+    runs-on: ubuntu-latest
+    container:
+      env: {{FOO: bar}}
+    steps: [{{run: "true"}}]
+"""})
+        self.assertEqual(found, [
+            "ci.yml: job unpinned-service: service cache image 'redis:7' is not pinned to a sha256 digest",
+            "ci.yml: job unpinned-service: service conditional-bad image 'postgres:16' is not pinned to a sha256 digest",
+            "ci.yml: job unpinned-service: service unresolved image '${{ inputs.service_image }}' is not pinned to a sha256 digest",
+            "ci.yml: job unpinned-container-str: container image 'node:24-slim' is not pinned to a sha256 digest",
+            "ci.yml: job unpinned-container-map: container image 'ghcr.io/example/tool:1.0' is not pinned to a sha256 digest",
+            "ci.yml: job container-without-image: container image None is not pinned to a sha256 digest",
+        ])
+
+    def test_local_actions_support_yaml_and_are_scanned_directly(self):
+        with tempfile.TemporaryDirectory(prefix="talaria-hosted-") as temporary:
+            root = Path(temporary)
+            (root / ".github/workflows").mkdir(parents=True)
+            (root / ".github/actions/ref-yaml").mkdir(parents=True)
+            (root / ".github/actions/ref-yaml/action.yaml").write_text(
+                "runs:\n  using: composite\n  steps:\n    - uses: example/ref@v1\n")
+            (root / ".github/actions/orphan-yml").mkdir(parents=True)
+            (root / ".github/actions/orphan-yml/action.yml").write_text(
+                "runs:\n  using: composite\n  steps:\n    - uses: example/orphan-yml@v2\n")
+            (root / ".github/actions/orphan-yaml").mkdir(parents=True)
+            (root / ".github/actions/orphan-yaml/action.yaml").write_text(
+                "runs:\n  using: composite\n  steps:\n    - run: npm install -g foo@latest\n")
+            (root / ".github/workflows/ci.yml").write_text("""
+on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/ref-yaml
+""")
+            found = hosted.violations(root)
+        self.assertEqual(found, [
+            "./.github/actions/ref-yaml: example/ref@v1 is not pinned to a full commit SHA",
+            "./.github/actions/orphan-yaml: pin npm install and npx packages instead of @latest",
+            "./.github/actions/orphan-yml: example/orphan-yml@v2 is not pinned to a full commit SHA",
+        ])
+
     def test_floating_npm_installs_and_npx_are_rejected(self):
         found = self.check({"release.yml": r"""
 jobs:

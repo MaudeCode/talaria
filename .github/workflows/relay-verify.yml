@@ -22,5 +22,18 @@ jobs:
           path: ~/.cache/convex
           key: convex-cache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('relay/pnpm-lock.yaml') }}
           restore-keys: convex-cache-${{ runner.os }}-${{ runner.arch }}-
-      # Installs Relay, runs pnpm check, then validates a local deployment.
-      - run: ../scripts/check relay
+      # Installs Relay, runs typecheck and Vitest with duration enforcement, then validates a local deployment.
+      - name: Install Relay dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck Relay
+        run: pnpm typecheck
+
+      - name: Relay Vitest
+        run: pnpm test --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/test-report.xml"
+
+      - name: Hold each test inside the run-time budget (TAL-2403)
+        run: python3 ../scripts/check-test-durations.py "$RUNNER_TEMP/test-report.xml"
+
+      - name: Validate local Relay deployment
+        run: python3 ../scripts/check-relay-local.py

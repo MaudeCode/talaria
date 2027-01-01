@@ -44,7 +44,11 @@ def candidates(label, job):
         if not COMPARISON.search(before) and not re.match(r"\s*(?:==|!=)", after):
             found.append(match.group(1))
     matrix = (job.get("strategy") or {}).get("matrix") or {}
-    for key in re.findall(r"matrix\.([A-Za-z0-9_-]+)", label):
+    for match in re.finditer(r"matrix\.([A-Za-z0-9_-]+)", label):
+        before, after = label[:match.start()], label[match.end():]
+        if COMPARISON.search(before) or re.match(r"\s*(?:==|!=)", after):
+            continue
+        key = match.group(1)
         values = matrix.get(key)
         entries = [*(values if isinstance(values, list) else [values] if values is not None else []),
                    *(entry.get(key) for entry in matrix.get("include", []) if isinstance(entry, dict) and key in entry)]
@@ -61,6 +65,40 @@ def runner_labels(job):
     return [value for label in runs_on for value in candidates(label, job)]
 
 
+def action_manifests(action_dir):
+    return [path for name in ("action.yml", "action.yaml") if (path := action_dir / name).is_file()]
+
+
+def _unpinned_job_images(image, job):
+    if not isinstance(image, str):
+        return [repr(image)]
+    if not image:
+        return [repr(image)]
+    is_expr = "${{" in image
+    bad = []
+    for candidate in candidates(image, job):
+        if is_expr and candidate == "":
+            continue
+        if not DIGEST.fullmatch(candidate):
+            bad.append(repr(candidate))
+    return bad
+
+
+def container_image_violations(where, job):
+    """Every job.container and job.services[*].image must pin a sha256 digest."""
+    found = []
+    if "container" in job and job["container"] is not None:
+        container = job["container"]
+        image = container.get("image") if isinstance(container, dict) else container
+        for bad in _unpinned_job_images(image, job):
+            found.append(f"{where}: container image {bad} is not pinned to a sha256 digest")
+    for service_name, service in (job.get("services") or {}).items():
+        image = service.get("image") if isinstance(service, dict) else service
+        for bad in _unpinned_job_images(image, job):
+            found.append(f"{where}: service {service_name} image {bad} is not pinned to a sha256 digest")
+    return found
+
+
 def unpinned(root, where, steps, seen):
     """Third-party uses in these steps, and in the local composite actions they call, that are not SHA-pinned."""
     found = []
@@ -72,12 +110,20 @@ def unpinned(root, where, steps, seen):
             continue
         if not PINNED.fullmatch(uses):
             found.append(f"{where}: {uses} is not pinned to a full commit SHA")
-        elif uses.startswith("./") and uses not in seen:
-            seen.add(uses)
-            action = root / uses / "action.yml"
-            if action.is_file():
-                found += unpinned(root, uses, (load(action).get("runs") or {}).get("steps"), seen)
+        elif uses.startswith("./"):
+            normalized = uses.rstrip("/")
+            if normalized not in seen:
+                seen.add(normalized)
+                for action in action_manifests(root / normalized):
+                    found += unpinned(root, normalized, (load(action).get("runs") or {}).get("steps"), seen)
     return found
+
+
+def local_actions(root=ROOT):
+    actions_dir = root / ".github/actions"
+    if not actions_dir.is_dir():
+        return []
+    return sorted(actions_dir.rglob("action.y*ml"))
 
 
 def workflows(root=ROOT):
@@ -107,10 +153,20 @@ def violations(root=ROOT, scope=None):
                 else:
                     found.append(f"{name}: job {job_name} calls {uses}, which this check cannot follow")
                 continue
-            found += unpinned(root, f"{name}: job {job_name}", job.get("steps"), actions)
+            where = f"{name}: job {job_name}"
+            found += container_image_violations(where, job)
+            found += unpinned(root, where, job.get("steps"), actions)
             for label in runner_labels(job):
                 if not HOSTED.fullmatch(label):
                     found.append(f"{name}: job {job_name} can run on {label!r}, which is not a GitHub-hosted runner")
+    if scope is None:
+        for manifest in local_actions(root):
+            action_ref = f"./{manifest.parent.relative_to(root).as_posix()}"
+            if NAS_CREDENTIALS.search(manifest.read_text(encoding="utf-8")):
+                found.append(f"{action_ref}: references TALARIA_*S3* NAS credentials")
+            if action_ref not in actions:
+                actions.add(action_ref)
+                found += unpinned(root, action_ref, (load(manifest).get("runs") or {}).get("steps"), actions)
     return found
 
 

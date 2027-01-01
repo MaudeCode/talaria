@@ -60,11 +60,19 @@ jobs:
           ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
         run: |
           set -euo pipefail
-          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          curl -fsSLO "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          bin_dir="${RUNNER_TEMP}/bin"
+          archive="${RUNNER_TEMP}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          mkdir -p "${bin_dir}"
+          curl -fsSL -o "${archive}" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
           echo "${ACTIONLINT_SHA256}  ${archive}" | sha256sum --check
-          tar -xzf "${archive}" actionlint
-          echo "$PWD" >> "$GITHUB_PATH"
+          tar -xzf "${archive}" -C "${bin_dir}" actionlint
+          echo "${bin_dir}" >> "$GITHUB_PATH"
+
+      - name: Set up pinned Node for test rules check
+        if: ${{ !inputs.full }}
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
 
       # The phone test server's test also installs and builds the Web contracts and server.
       - name: Set up Node for the simulator protocol and phone test server tests
@@ -134,11 +142,51 @@ jobs:
 
       - name: Check script syntax
         if: inputs.full
+        working-directory: .
         run: |
           set -euo pipefail
-          bash -n ci/background ci/background_test.sh ci/build-for-testing ci/check-swift-warnings ci/check_swift_warnings_test.sh ci/package-coverage ci/gh-api-poll ci/wait-for-job ci/wait_for_job_test.sh ci/report-test-failures ci/report_test_failures_test.sh ci/test_assertions.sh scripts/check-swift-file-sizes scripts/webui-json scripts/validate-upstream-contract ci/verify_bundle_versions scripts/run-ios scripts/run-ios-device scripts/ios-simulator-pool scripts/prepare-ui-simulator scripts/ready-simulator-notifications scripts/ready-simulator-documents scripts/seed-simulator-photo scripts/select-ios-simulator scripts/setup-ios-test-pool scripts/test-ios scripts/test-test-ios scripts/xctest-launch
-          PYTHONPYCACHEPREFIX="${RUNNER_TEMP}/pycache" python3 -m py_compile ci/release_notes.py ci/release_notes_test.py ci/hosted-test-shard ci/hosted_test_shard_test.py scripts/select-ios-device scripts/test-ios-device-selection scripts/test-run-ios-device scripts/test-ios-simulator-pool scripts/ios-simulator-doctor scripts/test-ios-simulator-doctor ci/load_env_test.py scripts/load-env scripts/upstream-contract-probe scripts/report-performance-metrics scripts/benchmark-display-phases scripts/test-benchmark-display-phases scripts/test-validate-upstream-contract ../scripts/critical-markdown-check.py ../scripts/check-agent-compatibility.py ../scripts/stamp-release.py ../scripts/test-stamp-release.py
-          for file in ci/*.rb; do ruby -c "${file}"; done
+          PYTHONPYCACHEPREFIX="${RUNNER_TEMP}/pycache" python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+          import sys
+
+          files = subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8", "surrogateescape").split("\0")
+          posix_sh, bash_scripts, python_scripts, ruby_scripts = [], [], [], []
+          for rel in files:
+              if not rel:
+                  continue
+              path = Path(rel)
+              if not path.is_file() or path.is_symlink():
+                  continue
+              with path.open("rb") as stream:
+                  first_line = stream.readline(200)
+              shebang = first_line.decode("utf-8", "ignore").strip() if first_line.startswith(b"#!") else ""
+              suffix = path.suffix
+              if re.search(r"(?:/|\s)sh(?:\s|$)", shebang):
+                  posix_sh.append(rel)
+              elif suffix in (".sh", ".bash") or (not suffix and re.search(r"\bbash\b", shebang)):
+                  bash_scripts.append(rel)
+              elif suffix == ".py" or (not suffix and re.search(r"\bpython3?\b", shebang)):
+                  python_scripts.append(rel)
+              elif suffix == ".rb" or (not suffix and re.search(r"\bruby\b", shebang)):
+                  ruby_scripts.append(rel)
+
+          assert posix_sh and bash_scripts and python_scripts and ruby_scripts, (
+              len(posix_sh), len(bash_scripts), len(python_scripts), len(ruby_scripts)
+          )
+          for script in posix_sh:
+              subprocess.run(["sh", "-n", script], check=True)
+          for script in bash_scripts:
+              subprocess.run(["bash", "-n", script], check=True)
+          subprocess.run([sys.executable, "-m", "py_compile", *python_scripts], check=True)
+          for script in ruby_scripts:
+              subprocess.run(["ruby", "-c", script], check=True, stdout=subprocess.DEVNULL)
+          print(
+              f"Checked syntax: {len(posix_sh)} sh, {len(bash_scripts)} bash, "
+              f"{len(python_scripts)} python, {len(ruby_scripts)} ruby scripts"
+          )
+          PY
 
       - uses: ./.github/actions/fast-failure
         if: ${{ !cancelled() }}
