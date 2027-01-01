@@ -101,3 +101,30 @@ Once CI starts, compare its running jobs with that selection and the affected
 components. Agents must catch unrelated suites themselves and fix the shared
 router in the same PR, with regression coverage, then verify the corrected CI
 run before merge.
+
+## Local validation
+
+Do not repeat locally a whole test suite that PR CI runs (TAL-3655). Red/green
+regression proof and the pre-push hook stay unchanged.
+
+1. **A suite PR CI runs is proven by CI on the exact head.** Locally, run only
+   the tests the change adds or changes and the test files that cover the
+   changed code. Do not start the whole suite, before or after the push. A green
+   `CI Gate` on the final head is the complete result for those suites.
+2. **Push as soon as the focused tests and the local review are clean.**
+3. **Before the first push, run the router's explicit `TalariaKitTests`
+   selection** with `app/scripts/test-package` when the plan has one. It is
+   short and catches contract-fixture breaks.
+4. **App hosted tests are the exception,** because an unlabelled PR does not run
+   the full target. Run the hosted tests the diff adds or changes and the
+   classes covering the changed screens, and name them in the PR. When
+   `--changed` answers `full` only because a production file has no ownership
+   rule, choose those classes instead of running all of them. `main`'s run
+   covers the rest. A change to shared navigation, the app shell, the design
+   system or the test fixtures carries the `hosted-tests` label, so CI runs the
+   full target.
+5. **A failure that looks unrelated:** check `main`'s latest run and open
+   tickets first. If they do not answer it, run only the failing tests on `main`
+   with `app/scripts/test-ios --remote --sha <main SHA>`, not in a second local
+   checkout.
+6. **After a CI failure,** reproduce only the failing tests locally.

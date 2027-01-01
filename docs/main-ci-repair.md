@@ -108,9 +108,11 @@ ticket's key, in your closing report. Repair every other failure.
    prove it: the focused command (or the replayed group) failed on the
    baseline and passes the same repetitions after the fix, or, for a failure
    that passed locally, the run's evidence the fix answers and the hosted
-   repetition step 2 names. Run the checks
-   `scripts/changed-components.py` selects for your diff, and apply the
-   test-audit skill to every test you touch.
+   repetition step 2 names. Run the focused local checks required by
+   [local validation](../AGENTS.md#local-validation) (inspecting
+   `scripts/changed-components.py` for the diff's CI suites rather than
+   repeating whole CI suites locally), and apply the test-audit skill to every
+   test you touch.
 6. Put every repair of the run in one pull request. File one Kanvil TAL ticket
    for it (kind bug, labels `ci` and its scopes, difficulty), written from the
    report; never read another ticket's text. Use a `fix/TAL-<number>-<slug>`

@@ -10,7 +10,7 @@ TAL-
 
 ## How it was tested
 
-<!-- e.g. full XCTest suite (command + result), manual simulator steps, screenshots for UI changes. -->
+<!-- Focused local tests run (command + result), any hosted screen classes run, manual simulator steps, screenshots for UI changes. Full suites are proven by CI (AGENTS.md#local-validation). -->
 
 ## Release notes
 
@@ -21,7 +21,7 @@ app/docs/release-notes.md; CI validates the fragments, not this prose. -->
 ## Checklist
 
 - [ ] Release fragments validate (`python3 app/ci/release_notes.py validate --base origin/main` after staging)
-- [ ] Affected component checks pass locally (`scripts/check app|web|relay|contracts|docker`)
+- [ ] Focused local tests pass per `AGENTS.md#local-validation` and PR CI is green on the final head
 - [ ] New/changed `Codable` models decode tolerantly (optionals for fields the server might add or rename)
 - [ ] No new third-party dependencies without approval
 - [ ] No invented API endpoints or JSON shapes (defined in `web/packages/contracts` or verified against a running server)

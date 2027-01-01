@@ -5,6 +5,14 @@ provider, or the network. Run commands from `web/` unless noted.
 
 ## Gates
 
+For pull-request work, follow the root
+[local validation rules](../AGENTS.md#local-validation): run only focused tests
+for the changed code locally and let PR CI prove the suites it runs on the exact
+head. The full-suite commands below (`scripts/check web`,
+`scripts/check-web-server`, whole-package `npm test`, full
+`sidecar/scripts/test.sh`, full `npm run e2e`) are for diagnosis or an explicit
+owner request, not a pre-push or pre-merge requirement.
+
 | Gate | Command | Notes |
 |---|---|---|
 | Contracts | `npm run typecheck -w packages/contracts && npm run lint -w packages/contracts && npm test -w packages/contracts` | schema tests, sidecar fixtures, OpenAPI snapshot, monorepo `contracts/fixtures` (publisher snapshot signing, activity scenes) |
@@ -173,9 +181,11 @@ python3 sidecar/scripts/suite_runner.py --record-durations path/to/merged.junit.
 
 A stale record only degrades balance, never coverage.
 
-Explicit layer selection is a focused check, not a replacement for the default
-verification gate. Specify `--layer=fast` or `--layer=process` for offline focused
-checks. Omitting the layer keeps the default compatibility request and provisions
+Explicit layer selection is a focused check; PR CI runs the default active-pin
+verification gate on the exact head (see the root
+[local validation rules](../AGENTS.md#local-validation)). Specify
+`--layer=fast` or `--layer=process` for offline focused checks locally.
+Omitting the layer keeps the default compatibility request and provisions
 the active Agent even when a narrow selector happens to contain no native cases.
 `scripts/check-agent-compatibility.py --skip-docker --release TAG`
 passes the release identity to this same entry point. The active pin runs fast,
