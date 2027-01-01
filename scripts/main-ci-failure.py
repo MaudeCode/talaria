@@ -9,6 +9,8 @@ findings  Everything the session reads about its own repair PR, and a text-free 
 land      Merges the session's repair PR at an exact head once CI Gate passed there, and reads the merge back on main.
 base      CI's path detection on a main push: prints the commit of the last earlier main run that completed, whose
           changes since a newer push's run tests (TAL-2461); nothing when none did.
+passed    CI's path detection on a manual run: prints the ID of the manual run that already passed this commit on this
+          ref, so this one selects no suite (TAL-3522); nothing when none did.
 
 GitHub is read through `gh`. Only `land` writes: a repair PR's merge. A failure a session leaves is recorded in Kanvil
 TAL, never on GitHub (TAL-2574).
@@ -23,6 +25,7 @@ import shlex
 import subprocess
 import sys
 import time
+import urllib.parse
 
 REPOSITORY = "MaudeCode/talaria"
 WORKFLOW = ".github/workflows/ci.yml"
@@ -34,6 +37,8 @@ CHANGES = "Detect changed paths"
 SELECTIVE = re.compile(r"^App / App (?:build and )?(?:selected|repeated) ")
 # The notice CHANGES leaves on a main push: "since <commit>", or "every suite" (TAL-2461).
 RANGE = "Tested range"
+# The step of CHANGES that runs only when a manual run selected no suite (TAL-3522).
+REPEATED = "Name the earlier manual run"
 TIMEOUT_ANNOTATION = "exceeded the maximum execution time"
 MAX_NAME = 200
 # The first segment of a job name routes it to the component check that reproduces it.
@@ -104,6 +109,21 @@ def tested_base(runs, run_number):
             and item.get("conclusion") in ("success", "failure")
             and re.fullmatch(r"[0-9a-f]{40}", str(item.get("head_sha", "")))]
     return max(done, key=lambda item: item["run_number"])["head_sha"] if done else None
+
+
+def repeated(found):
+    """Whether these jobs are a manual run's that tested nothing because an earlier one had passed its commit: its
+    success proves nothing of its own (TAL-3522)."""
+    return any(step.get("name") == REPEATED and step.get("conclusion") == "success"
+               for job in found if job.get("name") == CHANGES for step in job.get("steps") or [])
+
+
+def passed_run(github, ref, commit):
+    """The manual run of CI that tested and passed `commit` on the branch `ref`, or None (TAL-3522)."""
+    runs = github.get(f"repos/{REPOSITORY}/actions/workflows/ci.yml/runs?branch={urllib.parse.quote(ref, safe='')}"
+                      f"&event=workflow_dispatch&head_sha={commit}&status=success&per_page=100")["workflow_runs"]
+    return next((run["id"] for run in runs if (run["head_branch"], run["head_sha"], run["conclusion"]) ==
+                 (ref, commit, "success") and not repeated(jobs(github, run["id"]))), None)
 
 
 def recorded_base(github, run_id):
@@ -335,7 +355,8 @@ def decide(github, run, kind):
                  and item.get("head_sha") != run.get("head_sha") and item.get("conclusion") == "success"
                  and cross("run", item.get("id")) and cross("sha", item.get("head_sha"))]
         for item in green if names else []:
-            if names <= {job.get("name") for job in jobs(github, item["id"]) if job.get("conclusion") == "success"}:
+            found = jobs(github, item["id"])
+            if not repeated(found) and names <= {job.get("name") for job in found if job.get("conclusion") == "success"}:
                 return {"stop": f"superseded: main run {item['id']} at {item['head_sha']} passed"}
     return {"work": failures, "routed": routed}
 
@@ -626,6 +647,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("base")
+    commands.add_parser("passed")
     reporter = commands.add_parser("report", help="the verified failure report of a main or release run")
     reporter.add_argument("--run-id", required=True)
     reader = commands.add_parser("findings")
@@ -640,6 +662,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "base":
         print(tested_base(main_runs(GitHub()), int(os.environ["GITHUB_RUN_NUMBER"])) or "")
+        return 0
+    if args.command == "passed":
+        print(passed_run(GitHub(), os.environ["GITHUB_REF_NAME"], os.environ["GITHUB_SHA"]) or "")
         return 0
     if args.command == "land":
         return land(GitHub(), args.pr, args.head, args.run_id)

@@ -30,8 +30,8 @@ and proof from `scripts/check-release-agent.py`), and frontend jobs selected by
 `scripts/changed-components.py`. A pull request and a `main` push run the lean set (TAL-2828): the
 server suite on the JSON storage backend without its latency shard, the sidecar suite on the active
 Agent pin, and only a pull request's changed Playwright specs. The daily full run Pipeline
-dispatches on `main` runs every storage backend, every supported Agent release in
-`sidecar/agent_support.json` and every Playwright shard. Its `web_sidecar` suite selects the sidecar jobs for `sidecar/`, the
+dispatches on `main`, and a pull request labelled `full-ci`, run every storage backend, every supported
+Agent release in `sidecar/agent_support.json` and every Playwright shard. Its `web_sidecar` suite selects the sidecar jobs for `sidecar/`, the
 contracts, the workspace build files, the Agent compatibility tooling, the CI workflows, and only the
 server files the sidecar suite loads (`src/sidecar/`, `src/app.ts`, `src/runtime.ts`,
 `src/tools/updates.ts`, the `local-reset.json` fixture, and the server's package and TypeScript
@@ -66,7 +66,7 @@ each in its own `frontend / changed e2e specs (N/M)` job (TAL-3053), which fails
 batch reported test cases on both projects and no other file did. This also holds when other browser inputs
 (application code, e2e helpers, fixtures, global setup, configuration, lockfiles, contracts, or server code) change in
 the same pull request; a pull request or `main` push with no changed spec files starts no Playwright job, and the daily
-full run and a manual run of CI whose branch reaches Playwright (`web_e2e`) run all eight shards (TAL-2828, TAL-3364). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
+full run, and a manual run or `full-ci` pull request whose diff reaches Playwright (`web_e2e`), run all eight shards (TAL-2828, TAL-3364, TAL-3522). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
 `../scripts/check-web-browser --spec=e2e/NAME.spec.ts` runs the same selection locally.
 
 ## Server tests

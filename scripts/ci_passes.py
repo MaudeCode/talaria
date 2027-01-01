@@ -8,7 +8,7 @@ import subprocess
 import sys
 import zipfile
 
-from app_test_plan import HOSTED, PACKAGE
+from app_test_plan import HOSTED, PACKAGE, full_plan
 
 WORKFLOW = ".github/workflows/ci.yml"
 LIMIT = 1024 * 1024
@@ -16,22 +16,23 @@ LANES = {PACKAGE: "app_package", HOSTED: "app_hosted"}
 
 
 def record(outputs, suites, tree):
-    """Only the successful PR gate calls this. The ordinary release checks always run, even without full tooling."""
+    """Only the successful PR gate calls this. The ordinary release checks always run, even without full tooling. A PR
+    labelled full-ci has no plans: its lanes ran in full and its image job checked every release."""
     passed = {suite: "lean" for suite in suites if outputs[suite] == "true"}
     lanes = {}
     if passed.keys() & {"app", "contract_decode"}:
-        plan = json.loads(outputs["app_plan"])["lanes"]
+        plan = (json.loads(outputs["app_plan"]) if outputs.get("app_plan") else full_plan("full-ci"))["lanes"]
         for target, output in LANES.items():
             if target == HOSTED and "app" not in passed:
                 continue
             lane = plan[target]
-            if lane["mode"] != outputs[output]:
+            if lane["mode"] != (outputs.get(output) or "full"):
                 raise ValueError(f"Inconsistent {target} plan")
             lanes[target] = {key: lane[key] for key in ("mode", "identifiers")}
     result = {"tree": tree, "run_id": int(os.environ["GITHUB_RUN_ID"]), "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
               "suites": passed, "lanes": lanes}
     if "web_agent_image" in passed:
-        result["image_base"] = outputs["web_agent_image_base"]
+        result["image_base"] = outputs.get("web_agent_image_base") or "all"
     return result
 
 

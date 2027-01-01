@@ -775,9 +775,10 @@ class RealDiffTests(unittest.TestCase):
         unknown = self.commit("unknown shared tool")
         self.assertEqual(self.classify(other, unknown), ALL)
 
-    def classify_step(self, **env):
+    def classify_step(self, name="Classify changed files", **env):
+        """The outputs of a step of ci.yml's path detection, run as written."""
         ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
-        step = re.search(r"- name: Classify changed files\n.*?        run: \|\n(.*?)\n\n", ci, re.S)[1]
+        step = re.search(rf"- name: {name}\n.*?        run: \|\n((?: {{10}}[^\n]*\n)+)", ci, re.S)[1]
         output = self.root / "output"
         output.write_text("")
         subprocess.run(["bash", "-c", step], cwd=self.root, check=True, capture_output=True, env={
@@ -868,18 +869,90 @@ else:
                 self.assertEqual({key for key in ALL if flags[key] == "true"}, expected)
                 self.assertEqual(flags.get("web_agent_image_base"), image_base)
 
+    def test_a_manual_run_selects_nothing_only_after_one_passed_the_same_commit_and_ref(self):
+        # Runs ci.yml's own steps over a fake gh: each run's conclusion, commit, branch and whether it tested anything.
+        self.write("README.md", "start")
+        head = self.commit("tested")
+        (self.root / "scripts").symlink_to(SCRIPT.parent)
+        passed = {"id": 41, "head_branch": "topic/a", "head_sha": head, "conclusion": "success"}
+        path = (f"workflows/ci.yml/runs?branch=topic%2Fa&event=workflow_dispatch&head_sha={head}"
+                "&status=success&per_page=100")
+        repeat = [{"name": "Detect changed paths", "steps": [{"name": "Name the earlier manual run", "conclusion": "success"}]}]
+        tested = [{"name": "Detect changed paths", "steps": [{"name": "Name the earlier manual run", "conclusion": "skipped"}]}]
+        for label, runs, jobs, earlier in (
+            ("passed", [passed], {41: tested}, "41"),
+            ("a repeat is newer than the run that passed", [{**passed, "id": 42}, passed], {41: tested, 42: repeat}, "41"),
+            ("only a repeat still counts as passed", [{**passed, "id": 42}], {42: repeat}, ""),
+            ("failed", [{**passed, "conclusion": "failure"}], {41: tested}, ""),
+            ("cancelled", [{**passed, "conclusion": "cancelled"}], {41: tested}, ""),
+            ("another commit", [{**passed, "head_sha": "b" * 40}], {41: tested}, ""),
+            ("another branch", [{**passed, "head_branch": "topic"}], {41: tested}, ""),
+            ("none", [], {}, ""),
+            ("API error", None, {}, ""),
+        ):
+            with self.subTest(label):
+                routes = {} if runs is None else {path: {"workflow_runs": runs}}
+                routes |= {f"runs/{run}/jobs?filter=latest&per_page=100&page=1": {"total_count": 1, "jobs": found}
+                           for run, found in jobs.items()}
+                self.write("gh", f"""#!{sys.executable}
+import json, sys
+print(json.dumps({routes!r}[sys.argv[-1].removeprefix("repos/MaudeCode/talaria/actions/")]))
+""")
+                (self.root / "gh").chmod(0o755)
+                found = self.classify_step("Look for a manual run that passed this commit", GITHUB_REF_NAME="topic/a",
+                                           GITHUB_SHA=head, PATH=f"{self.root}{os.pathsep}{os.environ['PATH']}",
+                                           BASH_ENV="", ENV="", GH_TOKEN="")
+                self.assertEqual(found, {"run": earlier})
+                for ref in ("refs/heads/topic/a", "refs/heads/main"):
+                    flags = self.classify_step(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF=ref, GITHUB_SHA=head,
+                                               PASSED_RUN=earlier)
+                    self.assertEqual({key for key in ALL if flags[key] == "true"}, set() if earlier else ALL)
+        # The repeat's gate passes with every suite skipped.
+        needs = {job: {"result": "skipped"} for job in routing.JOBS}
+        flags = self.classify_step(GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_REF="refs/heads/main", PASSED_RUN="41")
+        needs.update(changes={"result": "success", "outputs": flags}, tooling={"result": "success"})
+        routing.check_results(needs)
+
+    def test_the_full_ci_label_runs_the_diff_s_suites_in_full_and_records_that(self):
+        self.write("README.md", "start")
+        self.git("update-ref", "refs/remotes/origin/main", self.commit("base"))
+        self.write("web/sidecar/agent_support.json", "{}\n")
+        self.write("app/Talaria/View.swift", "struct View {}\n")
+        head = self.commit("agent window")
+        (self.root / "scripts").symlink_to(SCRIPT.parent)
+        event = {"GITHUB_EVENT_NAME": "pull_request", "PR_BASE_REF": "main", "PR_HEAD": head, "FULL_HOSTED": "false",
+                 "GITHUB_STEP_SUMMARY": str(self.root / "summary")}
+        lean = self.classify_step(**event, FULL_CI="false")
+        full = self.classify_step(**event, FULL_CI="true")
+        self.assertEqual({key: full[key] for key in ALL}, {key: lean[key] for key in ALL})
+        self.assertEqual(full["web_sidecar"], "true")
+        self.assertEqual((lean["web_agent_image_base"] == "all", "app_plan" in lean), (False, True))
+        # Without a plan or an image base, ci.yml runs both App targets in full and checks every Agent image.
+        self.assertEqual(set(full), ALL)
+        environment = {"GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1"}
+        with mock.patch.dict(os.environ, environment):
+            receipt = ci_passes.record(full, ALL, "a" * 40)
+        self.assertEqual(receipt["image_base"], "all")
+        self.assertEqual({target: lane["mode"] for target, lane in receipt["lanes"].items()},
+                         {app_plan.PACKAGE: "full", app_plan.HOSTED: "full"})
+
     def test_only_a_run_of_main_calls_the_experimental_publication(self):
-        # The daily full run on main publishes what no single push's checks cover (TAL-3594). Evaluates ci.yml's own
+        # The daily full run on main publishes what no single push's checks cover (TAL-3594), unless it tested nothing
+        # because an earlier one had passed its commit (TAL-3522). Evaluates ci.yml's own
         # condition, whose operators are the only GitHub syntax Python does not read.
         ci = (SCRIPT.parents[1] / ".github/workflows/ci.yml").read_text()
         condition = re.search(r"if: \$\{\{ (.*) \}\}", routing.workflow_parts(ci)[("job", "experimental")])[1]
         for github, python in (("!cancelled()", "True"), ("&&", "and"), ("||", "or")):
             condition = condition.replace(github, python)
-        for event, ref, publishes in (("push", "refs/heads/main", True), ("workflow_dispatch", "refs/heads/main", True),
-                                      ("workflow_dispatch", "refs/heads/pin", False), ("pull_request", "refs/pull/1/merge", False)):
-            with self.subTest(event=event, ref=ref):
+        for event, ref, passed, publishes in (
+                ("push", "refs/heads/main", "", True), ("workflow_dispatch", "refs/heads/main", "", True),
+                ("workflow_dispatch", "refs/heads/main", "41", False), ("workflow_dispatch", "refs/heads/pin", "", False),
+                ("pull_request", "refs/pull/1/merge", "", False)):
+            with self.subTest(event=event, ref=ref, passed=passed):
                 run = types.SimpleNamespace(event_name=event, ref=ref)
-                self.assertEqual(eval(condition, {"__builtins__": {}, "github": run}), publishes)
+                outputs = types.SimpleNamespace(passed_run=passed)
+                needs = types.SimpleNamespace(changes=types.SimpleNamespace(outputs=outputs))
+                self.assertEqual(eval(condition, {"__builtins__": {}, "github": run, "needs": needs}), publishes)
 
     def test_a_new_workflow_runs_everything_and_a_deleted_one_only_tooling(self):
         # A new unknown workflow can run anything, but a deleted one can no longer run.

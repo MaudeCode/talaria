@@ -251,6 +251,21 @@ class ReportTests(unittest.TestCase):
                 self.assertIn("work", self.decide(jobs=flaky_shard(passed=False, shard=name), runs=later,
                                                   others={2: (later[0], [job(30, name), job(31, "CI Gate")])}))
 
+    def test_a_manual_run_that_tested_nothing_supersedes_nothing(self):
+        # It runs the release checks, so the job that failed can be green there (TAL-3522).
+        name = "tooling / Repository Tooling"
+        failing = [job(1, "Detect changed paths"), job(2, name, "failure"), job(9, "CI Gate", "failure")]
+        later = [{"id": 2, "run_number": 1980, "head_sha": NEWER, "conclusion": "success"}]
+        for conclusion, superseded in (("skipped", True), ("success", False)):
+            with self.subTest(conclusion):
+                paths = job(30, "Detect changed paths")
+                paths["steps"].append({"name": handoff.REPEATED, "number": 2, "conclusion": conclusion})
+                decision = self.decide(jobs=failing, runs=later, others={2: (later[0], [paths, job(31, name)])})
+                self.assertEqual("stop" in decision, superseded)
+        # The step this reads is ci.yml's, which runs it only when an earlier run passed.
+        workflow = (SCRIPT.parents[1] / handoff.WORKFLOW).read_text()
+        self.assertIn(f"- name: {handoff.REPEATED}\n        if: steps.earlier.outputs.run != ''\n", workflow)
+
     def test_main_s_scheduled_full_run_is_a_main_run_that_tested_every_suite(self):
         # Pipeline dispatches CI on main daily to run every suite (TAL-2544); Forge repairs it like a push.
         decision = self.report(run={"event": "workflow_dispatch"})

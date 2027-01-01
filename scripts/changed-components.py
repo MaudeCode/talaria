@@ -416,6 +416,7 @@ CI_PARTS = {
     ("job", "gate"): {"tooling"},
     ("output", "changes", "required"): {"tooling"},
     ("output", "changes", "reused"): {"tooling"},
+    ("output", "changes", "passed_run"): {"tooling"},
     ("job", "tooling"): {"tooling"},
     ("job", "app-checks"): JOBS["app-checks"],
     ("job", "app-macos-tooling"): JOBS["app-macos-tooling"],
@@ -655,6 +656,8 @@ def main():
                         help="Also print the pull request's Playwright plan (TAL-2391): none, the changed specs or full.")
     parser.add_argument("--agent-image-plan", action="store_true",
                         help="Also print the base commit for Agent image comparison, or 'all' for a full run.")
+    parser.add_argument("--no-suites", action="store_true",
+                        help="Select nothing: an earlier manual run already passed this commit (TAL-3522).")
     parser.add_argument("--reuse", action="store_true", help="On main pushes, credit passing PR checks on this tree.")
     parser.add_argument("--tested-worktree", action="store_true",
                         help="Read test identifiers from the checked-out working tree (CI's tested checkout) rather than --head.")
@@ -703,6 +706,9 @@ def main():
             print("Could not classify the complete diff; the Web artifact counts as changed.", file=sys.stderr)
             changed = True
         print(f"web_artifact={str(changed).lower()}")
+        return
+    if args.no_suites:
+        print("\n".join(f"{suite}=false" for suite in sorted(SUITES)))
         return
     selected, app_plan, browser_plan = set(SUITES), None, None
     image_base = "all"
