@@ -44,6 +44,9 @@ The five shards per release restore the provisioned Agent by source revision and
 and Sidecar test venv. Only main writes these caches. The checker honors an explicit absolute
 `UV_CACHE_DIR` and otherwise uses a temporary one. Image-only verification skips the PM tools.
 
+The frontend's lint and typecheck run in `frontend / static checks`. Its Vitest suite runs apart from them, in three
+`frontend / unit tests (N/M)` shards, and the server suite runs in four.
+
 `web-build` runs `npm run build:fast` once. The Web toolchain downloads the run's one-day artifact
 and checks the contracts, server and frontend entry points before setting `TALARIA_PREBUILT_WEB=1`
 for the test runners. Leave it unset locally so the runners prepare their own outputs. Only regular
@@ -63,7 +66,7 @@ each in its own `frontend / changed e2e specs (N/M)` job (TAL-3053), which fails
 batch reported test cases on both projects and no other file did. This also holds when other browser inputs
 (application code, e2e helpers, fixtures, global setup, configuration, lockfiles, contracts, or server code) change in
 the same pull request; a pull request or `main` push with no changed spec files starts no Playwright job, and the daily
-full run and a manual run of CI whose branch reaches Playwright (`web_e2e`) run all six shards (TAL-2828, TAL-3364). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
+full run and a manual run of CI whose branch reaches Playwright (`web_e2e`) run all eight shards (TAL-2828, TAL-3364). `python3 ../scripts/changed-components.py --local --browser-plan` prints the plan for local changes, and
 `../scripts/check-web-browser --spec=e2e/NAME.spec.ts` runs the same selection locally.
 
 ## Server tests

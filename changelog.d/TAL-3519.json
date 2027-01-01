@@ -1,0 +1,1 @@
+{"skip": "CI runs the frontend unit tests in shards beside the static checks and balances the server and browser shards. No user-visible changes."}

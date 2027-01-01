@@ -13,9 +13,9 @@ Any other path that selects web_e2e (application code, e2e helpers, fixtures, gl
 config, lockfiles, contracts, server code, the browser workflow and its scripts), a computed import() or require() in
 e2e/ or the Playwright config, an unreadable source file, a path with a control character, or more than `MAX_SPECS`
 changed specs makes the plan `full`. Every shard runs only on a full run (TAL-2828), so every plan keeps all changed
-specs present in the tested tree, uncapped, and `batches()` splits them into consecutive batches of at most `MAX_SPECS`
-for pull-request changed-specs jobs (TAL-3053). Main pushes and manual runs never ask for a plan; manual full runs run
-every shard.
+specs present in the tested tree, uncapped, and `batches()` splits them into the pull-request changed-specs jobs'
+matrix entries, at most `MAX_SPECS` specs each (TAL-3053). Main pushes and manual runs never ask for a plan; manual full
+runs run every shard.
 
 scripts/check-web-browser runs each batch with `--spec=PATH` arguments. It turns them into anchored, escaped Playwright
 file filters with `filters` and, after the run, requires `receipts`: test cases from every selected file in the batch on
@@ -36,7 +36,7 @@ PROJECTS = ("desktop", "mobile")
 SPEC = re.compile(r"e2e/.+\.(?:spec|test)\.[cm]?[jt]sx?")
 # vitest.config.ts `include`.
 UNIT = re.compile(r"(?:src/.+\.test\.tsx?|scripts/i18n-gate\.test\.ts|scripts/check-ui-rules\.test\.ts)")
-# Batch size for pull-request changed-spec jobs (TAL-3053). A full shard runs about 30 spec files inside the 15-minute
+# Batch size for pull-request changed-spec jobs (TAL-3053). A full shard runs about 24 spec files inside the 15-minute
 # cap, so batches of at most ten keep each changed-specs job well under that limit.
 MAX_SPECS = 10
 SOURCES = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
@@ -54,11 +54,14 @@ def full(reason, specs=()):
 
 
 def batches(specs, size=MAX_SPECS):
-    """Split `specs` in sorted order into consecutive lists of at most `size` specs."""
+    """Split `specs` in sorted order into consecutive batches of at most `size`, as web-verify.yml's frontend-e2e-specs
+    matrix entries: the 1-based `index`, its `batch` label N/M, and the specs as the JSON text web-browser takes."""
     if size < 1:
         raise ValueError("batch size must be positive")
     ordered = sorted(specs)
-    return [ordered[index:index + size] for index in range(0, len(ordered), size)]
+    split = [ordered[index:index + size] for index in range(0, len(ordered), size)]
+    return [{"batch": f"{index}/{len(split)}", "index": index, "specs": json.dumps(batch, separators=(",", ":"))}
+            for index, batch in enumerate(split, 1)]
 
 
 def targets(importer, specifier):

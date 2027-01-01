@@ -176,7 +176,8 @@ class ReportTests(unittest.TestCase):
                                                   ("explicit", "full", True)):
                         context = {"inputs": {"mode": "hosted", "hosted_lane": hosted, "package_lane": package},
                                    "matrix": {"duo": duo, "storage": "json", "variant": variant, "batch": "1/2",
-                                              "release": "v1.2.3", "shard": "1/3" if key == "server" else 1},
+                                              "release": "v1.2.3",
+                                              "shard": {"server": "1/4", "frontend-unit": "1/3"}.get(key, 1)},
                                    "needs": {"agent-releases": {"outputs": {"shard-count": 5}}}}
                         yield prefix + actions["render"](label, context)
 
@@ -261,7 +262,7 @@ class ReportTests(unittest.TestCase):
         for line in (12, 40):
             notes = {4: [{"annotation_level": "failure", "path": "web/packages/frontend/e2e/cache.spec.ts",
                           "start_line": line}]}
-            decision = self.decide(jobs=[job(4, "web / frontend / e2e (3/6)", "failure", step="Run the browser tests")],
+            decision = self.decide(jobs=[job(4, "web / frontend / e2e (3/8)", "failure", step="Run the browser tests")],
                                    annotations=notes)
             self.assertEqual(decision["work"][0]["command"], f"scripts/check-web-browser e2e/cache.spec.ts:{line}")
             keys.add(decision["work"][0]["key"])
@@ -318,7 +319,7 @@ class ReportTests(unittest.TestCase):
     def test_a_failing_spec_on_a_later_annotation_page_is_seen(self):
         first = {"annotation_level": "failure", "path": "web/packages/frontend/e2e/cache.spec.ts", "start_line": 12}
         new = {"annotation_level": "failure", "path": "web/packages/frontend/e2e/login.spec.ts", "start_line": 7}
-        decision = self.decide(jobs=[job(4, "web / frontend / e2e (3/6)", "failure", step="Run the browser tests")],
+        decision = self.decide(jobs=[job(4, "web / frontend / e2e (3/8)", "failure", step="Run the browser tests")],
                                annotations={4: [first] * 100 + [new]})
         self.assertEqual([fact["test"] for fact in decision["work"]], ["e2e/cache.spec.ts:12", "e2e/login.spec.ts:7"])
 
@@ -326,7 +327,7 @@ class ReportTests(unittest.TestCase):
         notes = {4: [{"annotation_level": "failure", "path": "web/packages/frontend/e2e/cache.spec.ts", "start_line": 12},
                      {"annotation_level": "failure", "path": "web/packages/frontend/e2e/cache.spec.ts", "start_line": 40},
                      {"annotation_level": "failure", "path": "web/packages/frontend/e2e/login.spec.ts", "start_line": 7}]}
-        jobs = [job(4, "web / frontend / e2e (3/6)", "failure", step="Run the browser tests")]
+        jobs = [job(4, "web / frontend / e2e (3/8)", "failure", step="Run the browser tests")]
         self.assertEqual([fact["test"] for fact in self.decide(jobs=jobs, annotations=notes)["work"]],
                          ["e2e/cache.spec.ts:12", "e2e/login.spec.ts:7"])
 

@@ -988,13 +988,14 @@ else:
         cases = [
             ("server runner", original.replace("ubuntu-latest", "ubuntu-24.04", 1), {"web_server"}),
             ("server checks", original + "  server-checks:\n    runs-on: ubuntu-latest\n", {"web_server"}),
-            ("frontend checks", original + "  frontend-checks:\n    runs-on: ubuntu-latest\n", {"web_frontend"}),
+            ("frontend static checks", original + "  frontend-static:\n    runs-on: ubuntu-latest\n", {"web_frontend"}),
+            ("frontend unit tests", original + "  frontend-unit:\n    runs-on: ubuntu-latest\n", {"web_frontend"}),
             ("sidecar join", original + "  sidecar-shards:\n    runs-on: ubuntu-latest\n", {"web_sidecar"}),
             ("cap sidecar workers", original.replace("'4'", "'2'"), {"web_sidecar"}),
             ("rename the selected browser job", original.replace("name: Changed specs", "name: Selected e2e"),
              {"web_e2e"}),
-            ("add browser spec batching", original.replace("jobs:", "      browser_spec_batches:\n        type: string\njobs:") +
-             "  frontend-e2e-spec-batches:\n    runs-on: ubuntu-latest\n    outputs:\n      batches: x\n", {"web_e2e"}),
+            ("add browser spec batching", original.replace("jobs:", "      browser_spec_batches:\n        type: string\njobs:"),
+             {"web_e2e"}),
             ("add image check", original.replace("jobs:", "      agent_image_base:\n        type: string\njobs:") +
              "  agent-image:\n    runs-on: ubuntu-latest\n", {"web_agent_image"}),
         ]
@@ -1006,7 +1007,7 @@ else:
     def test_web_workflow_fallback_keeps_agent_image_verification(self):
         workflow = ".github/workflows/web-verify.yml"
         original = ("jobs:\n  agent-image:\n    runs-on: ubuntu-latest\n"
-                    "  frontend-checks:\n    runs-on: ubuntu-latest\n    outputs:\n      report: old\n")
+                    "  frontend-static:\n    runs-on: ubuntu-latest\n    outputs:\n      report: old\n")
         self.write(workflow, original)
         base = self.commit("fixture Web workflow")
         # The frontend job has a route, but its report output has no narrower rule.
@@ -1521,13 +1522,14 @@ class BrowserPlanTests(unittest.TestCase):
         eleven = sorted(f"e2e/spec-{index}.spec.ts" for index in range(MAX_SPECS + 1))
         cases = [
             ("no changed specs produces no batches", {"src/i18n/runtime.test.ts": "// edited\n"}, []),
-            (f"{MAX_SPECS} specs produce one batch", {path: "// new\n" for path in ten}, [ten]),
+            (f"{MAX_SPECS} specs produce one batch", {path: "// new\n" for path in ten}, [("1/1", 1, ten)]),
             (f"{2 * MAX_SPECS + 1} specs split into batches of {MAX_SPECS}, {MAX_SPECS} and 1",
              {path: "// new\n" for path in twenty_one},
-             [twenty_one[:MAX_SPECS], twenty_one[MAX_SPECS:2 * MAX_SPECS], twenty_one[2 * MAX_SPECS:]]),
+             [("1/3", 1, twenty_one[:MAX_SPECS]), ("2/3", 2, twenty_one[MAX_SPECS:2 * MAX_SPECS]),
+              ("3/3", 3, twenty_one[2 * MAX_SPECS:])]),
             (f"more than {MAX_SPECS} specs beside application code still keep every batch",
              {"src/main.tsx": "// edited\n", **{path: "// new\n" for path in eleven}},
-             [eleven[:MAX_SPECS], eleven[MAX_SPECS:]]),
+             [("1/2", 1, eleven[:MAX_SPECS]), ("2/2", 2, eleven[MAX_SPECS:])]),
         ]
         for name, edits, expected_batches in cases:
             with self.subTest(name):
@@ -1537,8 +1539,11 @@ class BrowserPlanTests(unittest.TestCase):
                     self.write(FRONTEND + path, text)
                 outputs, _ = self.plan_outputs()
                 self.assertIn("web_browser_spec_batches", outputs)
-                self.assertEqual(json.loads(outputs["web_browser_spec_batches"]), expected_batches)
-                self.assertEqual(json.loads(outputs["web_browser_specs"]), [s for batch in expected_batches for s in batch])
+                # web-verify.yml expands these matrix entries as they are, and its web-browser action reads specs as JSON text.
+                entries = json.loads(outputs["web_browser_spec_batches"])
+                self.assertEqual([(entry["batch"], entry["index"], json.loads(entry["specs"])) for entry in entries],
+                                 expected_batches)
+                self.assertEqual(json.loads(outputs["web_browser_specs"]), [s for _, _, batch in expected_batches for s in batch])
 
     def test_renamed_and_deleted_specs_run_only_what_the_tested_revision_has(self):
         self.git("mv", FRONTEND + "e2e/approval-card.spec.ts", FRONTEND + "e2e/approval-panel.spec.ts")

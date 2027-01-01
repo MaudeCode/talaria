@@ -4,7 +4,7 @@ description: >-
   or only the spec files a pull request's browser plan selected (TAL-2391). Called from web-verify.yml after checkout.
 inputs:
   shard:
-    description: The shard to run, such as 1/6. Empty when specs are given.
+    description: The shard to run, such as 1/8. Empty when specs are given.
     default: ""
   specs:
     description: A JSON array of spec paths under web/packages/frontend to run alone, on every project.
