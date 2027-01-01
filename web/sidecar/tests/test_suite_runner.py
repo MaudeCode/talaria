@@ -706,6 +706,8 @@ signal.pause()
             with pytest.raises(AssertionError, match='the sidecar did not answer never.answered'):
                 sidecar.call('never.answered')
         assert running() == []
+        monkeypatch.setattr('suite_runner.EVENT_CEILING', 0)
+        conftest.kill_tree(sidecar.proc.pid)  # dead and not yet reaped: nothing is left to wait for
 
 
 @pytest.mark.parametrize('proc_entry', ['present', 'missing'])

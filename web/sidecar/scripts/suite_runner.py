@@ -524,12 +524,13 @@ def kill_tree(root):
             with contextlib.suppress(ProcessLookupError):
                 os.kill(pid, signal.SIGSTOP)
         tree |= fresh
-    stopped = {pid: args for pid, _, _, args in rows if pid in tree}
+    # A zombie lists other args, so a process that dies stops matching. One dead from the start would match forever.
+    stopped = {pid: args for pid, _, _, args in rows if pid in tree and not args.endswith('<defunct>')}
     for pid in tree:
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
     deadline = time.monotonic() + EVENT_CEILING
-    while left := [(pid, args) for pid, _, _, args in process_snapshot() if stopped.get(pid) == args]:  # a zombie shows no arguments
+    while left := [(pid, args) for pid, _, _, args in process_snapshot() if stopped.get(pid) == args]:
         if time.monotonic() >= deadline:
             raise RuntimeError(f"processes survived SIGKILL: {left}")
         time.sleep(.02)
