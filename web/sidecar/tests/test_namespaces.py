@@ -75,7 +75,7 @@ def run_scenarios(proc: SidecarProcess, home: pathlib.Path):
         if method == "plugins.settings":
             (home / "plugins" / "fake-settings").mkdir(parents=True, exist_ok=True)
             (home / "plugins" / "fake-settings" / "plugin.yaml").write_text(PLUGIN_SETTINGS_MANIFEST, encoding="utf-8")
-        message, frames = proc.call(method, params, timeout=180)
+        message, frames = proc.call(method, params)
         yield method, params, message, frames
         result = message.get("result") or {}
         if method == "kanban.create_task":
@@ -108,18 +108,18 @@ def run_scenarios(proc: SidecarProcess, home: pathlib.Path):
         ("cron.delete", {"profile_home": str(home), "job_id": job_id}),
     ]
     for method, params in dynamic:
-        message, frames = proc.call(method, params, timeout=60)
+        message, frames = proc.call(method, params)
         yield method, params, message, frames
     project = home.parent / "project"
     project.mkdir(exist_ok=True)
     _seed_checkpoint(home, project)
     target = {"profile_home": str(home), "workspace": str(project)}
-    message, frames = proc.call("checkpoints.list", target, timeout=60)
+    message, frames = proc.call("checkpoints.list", target)
     yield "checkpoints.list", target, message, frames
     checkpoint = {**target, "checkpoint": message["result"]["checkpoints"][0]["hash"]}
     # The seeded store has no agent-write ledger, so only an `all` restore runs (TAL-1260).
     for method, params in (("checkpoints.diff", checkpoint), ("checkpoints.restore", {**checkpoint, "all": True}), ("checkpoints.undo_changed_files", {**target, "since": 0.5})):
-        message, frames = proc.call(method, params, timeout=60)
+        message, frames = proc.call(method, params)
         yield method, params, message, frames
     # TAL-819: a profile with both write gates on, whose skill writes the Agent's own tool stages.
     review = home / "profiles" / "review"
@@ -128,10 +128,10 @@ def run_scenarios(proc: SidecarProcess, home: pathlib.Path):
     for verb in ("approve", "reject"):
         create_skill(review)
         pending = {"profile_home": str(review), "kind": "skills"}
-        message, frames = proc.call("write_approval.pending", pending, timeout=60)
+        message, frames = proc.call("write_approval.pending", pending)
         yield "write_approval.pending", pending, message, frames
         params = {**pending, "writes": [{"id": item["id"], "revision": item["revision"]} for item in message["result"]["items"]]}
-        message, frames = proc.call(f"write_approval.{verb}", params, timeout=60)
+        message, frames = proc.call(f"write_approval.{verb}", params)
         yield f"write_approval.{verb}", params, message, frames
     yield from _connector_scenarios(proc, home)
 
@@ -141,7 +141,7 @@ def _connector_scenarios(proc: SidecarProcess, home: pathlib.Path):
     portal = Portal()
     with serve(portal) as origin:
         env = seed_identity(home, origin)
-        proc.call("runtime.env", {"set": env}, timeout=60)
+        proc.call("runtime.env", {"set": env})
         scope = {"profile_home": str(home)}
         steps = [
             ("connectors.available", scope), ("connectors.catalog", scope), ("connectors.accounts", scope),
@@ -151,14 +151,14 @@ def _connector_scenarios(proc: SidecarProcess, home: pathlib.Path):
             ("connectors.connect", {**scope, "connector": "gmail"}),
         ]
         for method, params in steps:
-            message, frames = proc.call(method, params, timeout=90)
+            message, frames = proc.call(method, params)
             yield method, params, message, frames
         op = {**scope, "op_id": message.get("result", {}).get("op_id", "")}
         for method, params in (("connectors.operation", op), ("connectors.respond", {**op, "action": "skip", "target": "gmail"}),
                                ("connectors.remove", {**scope, "connection_id": "conn-notion"})):
-            message, frames = proc.call(method, params, timeout=60)
+            message, frames = proc.call(method, params)
             yield method, params, message, frames
-        proc.call("runtime.env", {"unset": list(env)}, timeout=60)
+        proc.call("runtime.env", {"unset": list(env)})
 
 
 @requires_agent

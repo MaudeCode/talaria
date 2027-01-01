@@ -37,7 +37,7 @@ def test_a_todo_tool_call_carries_its_whole_result(hermes_home: pathlib.Path, to
         try:
             params = {"profile_home": str(hermes_home), "session_id": "web-todo", "stream_id": "st-todo", "user_message": "plan it", "conversation_history": [],
                       "model": "stub-model", "model_provider": "custom", "workspace": str(hermes_home.parent), "enabled_toolsets": ["todo"]}
-            message, frames = proc.call("chat.start", params, timeout=120)
+            message, frames = proc.call("chat.start", params)
             assert message.get("result", {}).get("status") == "completed", (message, proc.stderr_lines[-20:])
         finally:
             proc.close()

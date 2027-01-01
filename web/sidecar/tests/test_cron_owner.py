@@ -11,12 +11,11 @@ import socket
 import sqlite3
 import subprocess
 import threading
-import time
 from http.server import ThreadingHTTPServer
 
 import pytest
 
-from conftest import AGENT_DIR, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, owner_plugins, requires_agent, run_agent, start_agent
+from conftest import AGENT_DIR, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, owner_plugins, requires_agent, run_agent, start_agent, wait_for
 from fixtures.peer_phases import setup_owner_env, warm_sidecar
 
 
@@ -24,15 +23,6 @@ def assert_manual_run_booked(stored, before):
     # The Agent books a manual run as an extra fire: no repeat spent and the schedule kept (upstream PR #146113).
     assert stored["repeat"]["completed"] == 0, stored
     assert stored["next_run_at"] == before["next_run_at"], (stored, before)
-
-
-def wait_for(read, timeout=60):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if value := read():
-            return value
-        time.sleep(.05)
-    raise AssertionError("fixture did not reach its barrier")
 
 
 class HeldModel(OneToolCallModel):
@@ -184,9 +174,9 @@ main()
                     return control(home, "identify").get("state") == "ready"
                 except (OSError, ValueError):
                     return False
-            wait_for(ready, 120)
+            wait_for(ready)
             warmed()
-            model.wait_ready = lambda: wait_for(ready, 120)
+            model.wait_ready = lambda: wait_for(ready)
             job = sidecar.result("cron.create", {"profile_home": str(home), "job": {
                 "schedule": "0 0 1 1 *", "prompt": "CRON_CANCEL_SENTINEL", "model": "cron-loopback-model",
                 "provider": "custom", "deliver": "local",
@@ -246,7 +236,7 @@ def test_started_cancel_waits_for_exact_owner_terminal_before_releasing_run(owne
     assert stored.get("fire_claim"), stored
     model.release.set()
     model.terminal_release.touch()
-    reply = wait_for(lambda: (message if message.get("id") == request else None) if (message := sidecar.next_message(timeout=60)) else None)
+    reply = wait_for(lambda: (message if message.get("id") == request else None) if (message := sidecar.next_message()) else None)
     assert reply.get("error", {}).get("data", {}).get("condition") == "cancelled", reply
     [after] = admissions(home)
     assert after["admission_id"] == before["admission_id"]
@@ -285,7 +275,7 @@ def test_stopped_manual_run_books_cancelled_without_a_failure_notice(owner, via)
     assert listed["live_execution"]["stopping"] is True, listed
     model.release.set()
     model.terminal_release.touch()
-    reply = wait_for(lambda: (message if message.get("id") == request else None) if (message := sidecar.next_message(timeout=60)) else None)
+    reply = wait_for(lambda: (message if message.get("id") == request else None) if (message := sidecar.next_message()) else None)
     assert reply.get("result", {}).get("status") == "cancelled", (reply, sidecar.stderr_lines[-20:])
     assert reply["result"]["error"] == "first reason"
     stored = sidecar.result("cron.get", params)["job"]
@@ -342,7 +332,7 @@ def test_lost_submitter_recovers_same_admission_without_another_run(owner, resta
         model.wait_cancelled(before)
         model.release.set()
         active = replacement or sidecar
-        reply = wait_for(lambda: (message if message.get("id") == request else None) if (message := active.next_message(timeout=60)) else None)
+        reply = wait_for(lambda: (message if message.get("id") == request else None) if (message := active.next_message()) else None)
         assert reply.get("result", {}).get("status") == "failed", (reply, active.stderr_lines[-20:])
         [after] = admissions(home)
         assert after["admission_id"] == before["admission_id"] and after["status"] == "terminal", after
@@ -373,7 +363,7 @@ def test_owner_disconnect_and_restart_leave_unknown_guarded_without_resubmission
     record_path = home / "cron/manual_runs" / (job["id"] + ".json")
     model.gateway.kill()
     model.gateway.wait(timeout=10)
-    reply = wait_for(lambda: (message if message.get("id") == request else None) if (message := sidecar.next_message(timeout=60)) else None)
+    reply = wait_for(lambda: (message if message.get("id") == request else None) if (message := sidecar.next_message()) else None)
     assert reply.get("error", {}).get("data", {}).get("condition") == "cron_execution_unverified", reply
     assert sidecar.result("cron.status", {"job_id": job["id"]})["running"] is False, "the Web preflight must allow an explicit recovery retry"
     retained = sidecar.result("cron.list", {"profile_home": str(home)})["jobs"][0]

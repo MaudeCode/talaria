@@ -34,7 +34,7 @@ def _sent(proc: SidecarProcess, home, text: str) -> list[list[tuple[str, str]]]:
     params = {"profile_home": str(home), "session_id": "web-1", "stream_id": f"st-{text}", "user_message": text, "conversation_history": [],
               "model": "stub-model", "model_provider": "custom", "workspace": str(home.parent), "enabled_toolsets": []}
     before = len(_Recorder.requests)
-    result = proc.result("chat.start", params, timeout=120)
+    result = proc.result("chat.start", params)
     assert result["status"] == "completed", (result, proc.stderr_lines[-20:])
     sent = [rows for rows in _Recorder.requests[before:] if rows and rows[-1] == ("user", text)]
     assert sent, _Recorder.requests[before:]

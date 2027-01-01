@@ -28,6 +28,9 @@ WORKERS = "TALARIA_SIDECAR_WORKERS"
 SHARD_WORKERS = 5
 TIGHT_SECONDS = 12.0
 TIGHT_WORKERS = 2
+# Every wait for an event ends with that event or the exit of the process that owes it. This only ends a hang, so it is
+# far beyond what a busy host needs: cases that take 15 s have taken 115 s. The run-time budget is checked separately.
+EVENT_CEILING = 300.0
 # The longest real case ID is under 500 characters.
 MAX_CASE_ID = 1024
 
@@ -509,10 +512,34 @@ def cleanup(processes, state):
         reap_orphans(processes, terminate=True)
 
 
+def kill_tree(root):
+    """SIGKILL ``root`` and its descendants. Each is stopped first, so none starts another child unseen."""
+    tree = set()
+    while True:
+        rows = process_snapshot()
+        fresh = {pid for pid, ppid, _, _ in rows if pid not in tree and (pid == root or ppid in tree)}
+        if not fresh:
+            break
+        for pid in fresh:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGSTOP)
+        tree |= fresh
+    # A zombie lists other args, so a process that dies stops matching. One dead from the start would match forever.
+    stopped = {pid: args for pid, _, _, args in rows if pid in tree and not args.endswith('<defunct>')}
+    for pid in tree:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+    deadline = time.monotonic() + EVENT_CEILING
+    while left := [(pid, args) for pid, _, _, args in process_snapshot() if stopped.get(pid) == args]:
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"processes survived SIGKILL: {left}")
+        time.sleep(.02)
+
+
 def reap_state(*paths, groups=None, recorded=()):
     """Stop detached jobs and descendants, including successors born during a sweep."""
     matches = re.compile('(?:' + '|'.join(re.escape(str(path)) for path in paths) + r')(?=/|\s|$)')
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + EVENT_CEILING
     while True:
         rows = process_snapshot()
         parents = {pid: ppid for pid, ppid, _, _ in rows}

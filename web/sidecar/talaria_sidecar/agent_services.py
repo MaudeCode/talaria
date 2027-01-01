@@ -127,7 +127,7 @@ def recovery_path(root, home):
 
 
 def _process_table():
-    result = subprocess.run(['ps', '-A', '-o', 'pid=,ppid='], capture_output=True, text=True, timeout=10, check=True)
+    result = subprocess.run(['ps', '-A', '-o', 'pid=,ppid='], capture_output=True, text=True, timeout=60, check=True)
     parents = {}
     for line in result.stdout.splitlines():
         fields = line.split()

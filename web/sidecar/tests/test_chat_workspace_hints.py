@@ -56,7 +56,7 @@ def test_a_turn_loads_the_local_workspace_subdirectory_hint_and_a_workspace_chan
                 params = {"profile_home": str(hermes_home), "session_id": "web-hints", "stream_id": f"st-hints-{turn}", "user_message": "read the notes",
                           "conversation_history": [], "model": "stub-model", "model_provider": "custom", "workspace": str(workspace), "workspace_local": local,
                           "enabled_toolsets": ["file"]}
-                result = proc.result("chat.start", params, timeout=120)
+                result = proc.result("chat.start", params)
                 assert result["status"] == "completed", (result, proc.stderr_lines[-20:])
                 results = _tool_results(stub.bodies)
                 assert results and "plain notes" in results[0], results

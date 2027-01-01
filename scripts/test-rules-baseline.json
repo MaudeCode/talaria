@@ -96,21 +96,9 @@
     },
     {
       "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_cron_fire_claim.py",
-      "count": 1,
-      "reason": "_wait_until is the file's one ceiling-bounded poll for what another process decides (the worker's pid file, a grandchild's exit); the sleep is its poll interval."
-    },
-    {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_cron_health.py",
-      "count": 1,
-      "reason": "_wait_for_file polls, under a 60 s ceiling, for the ready file a real cron script child writes; the sleep is its poll interval."
-    },
-    {
-      "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_cron_owner.py",
-      "count": 2,
-      "reason": "wait_for is the file's ceiling-bounded poll helper, and the fixture gateway's hold_terminal polls for the release file the test touches; both sleeps are poll intervals across processes."
+      "count": 1,
+      "reason": "The fixture gateway's hold_terminal polls for the release file the test touches; the sleep is its poll interval across processes."
     },
     {
       "rule": "clock-sleep",
@@ -163,12 +151,6 @@
     {
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_agent_mutation.py",
-      "count": 1,
-      "reason": "wait_for is the file's ceiling-bounded poll for what the sidecar and its synthetic Agent processes record (marker files, pause records, process_snapshot rows); the sleep is its poll interval."
-    },
-    {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_agent_mutation.py",
       "count": 5,
       "reason": "The synthetic native-Agent double's gateway writer, lock release gate, resume readiness check, fsmonitor mutator and hung git apply simulate running, gated or wedged Agent processes for the mutation owner under test."
     },
@@ -181,7 +163,7 @@
     {
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_agent_services.py",
-      "count": 15,
+      "count": 10,
       "reason": "The synthetic service manager, supervisor and gateway writer simulate launchd/systemd services for the custody code under test: their main loop, the hold gates the tests open, and their ceiling-bounded readiness, stop and successor waits poll every 10 ms."
     },
     {
@@ -193,8 +175,8 @@
     {
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_dependency_sync.py",
-      "count": 2,
-      "reason": "The synthetic dependency-sync writer and its grandchild keep writing to simulate a running venv sync for the RPC owner's reaping, and _wait is the file's ceiling-bounded poll for their pid files and exit; the sleeps are their pacing and poll interval."
+      "count": 1,
+      "reason": "The synthetic dependency-sync writer and its grandchild keep writing to simulate a running venv sync for the RPC owner's reaping; the sleep is their pacing."
     },
     {
       "rule": "clock-sleep",
@@ -253,8 +235,8 @@
     {
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/conftest.py",
-      "count": 1,
-      "reason": "Poll interval inside the leak guard's 30 s ceiling-bounded wait, read from process_snapshot, for the Agent's detached scratch prune to exit."
+      "count": 2,
+      "reason": "Poll intervals of wait_for, the suite's one poll, and of the leak guard's wait, read from process_snapshot, for the Agent's detached scratch prune to exit. Both end at EVENT_CEILING."
     },
     {
       "rule": "clock-sleep",
@@ -307,14 +289,8 @@
     {
       "rule": "clock-sleep",
       "file": "web/sidecar/tests/test_oauth.py",
-      "count": 2,
-      "reason": "Poll intervals inside the settle and wait_until helpers' ceiling-bounded waits on the flow's state."
-    },
-    {
-      "rule": "clock-sleep",
-      "file": "web/sidecar/tests/test_oauth_guest.py",
       "count": 1,
-      "reason": "Poll interval inside the until helper's 60 s ceiling-bounded wait on the flow's state."
+      "reason": "Poll interval inside the settle helper's ceiling-bounded wait on the flow's state."
     },
     {
       "rule": "clock-sleep",

@@ -13,8 +13,9 @@ from contextlib import contextmanager
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, process_snapshot, run_agent, start_agent
-from test_agent_mutation import agent_lifetime, native_agent, wait_for, wait_for_agent_exit, supervised_inventory
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, process_snapshot, run_agent, start_agent, wait_for
+from suite_runner import EVENT_CEILING
+from test_agent_mutation import agent_lifetime, native_agent, rpc, wait_for_agent_exit, supervised_inventory
 
 
 def test_snapshot_excludes_an_unreaped_dead_child_with_a_readable_birth(supervised_inventory, monkeypatch):
@@ -24,6 +25,18 @@ def test_snapshot_excludes_an_unreaped_dead_child_with_a_readable_birth(supervis
     monkeypatch.setattr(modules['gateway.status'], '_pid_exists', lambda p: p != 41005 and p in parents)
     result = services.snapshot(dict(pid=41002, service_pid=41001))
     assert set(result) == {'41001', '41002'}
+
+
+def test_a_busy_host_lists_its_processes_slowly_and_custody_still_reads_them(monkeypatch):
+    from talaria_sidecar import agent_services as services
+
+    def slow(argv, timeout, **kwargs):
+        if timeout < 30:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        return subprocess.CompletedProcess(argv, 0, '41002 41001\n', '')
+
+    monkeypatch.setattr(subprocess, 'run', slow)
+    assert services._process_table() == {41002: 41001}
 
 
 @pytest.mark.parametrize('boundary', ['inventory', 'birth-1', 'after-birth-1', 'inventory-2', 'birth-2', 'after-birth-2', 'inventory-3'])
@@ -372,10 +385,6 @@ def test_stopping_verification_rejects_reuse_after_an_earlier_exit_probe(supervi
         services.verify_processes(entry, records, stopping=True)
 
 
-def rpc(sidecar, root, action, **params):
-    return sidecar.result('runtime.agent_mutation', {'agent_dir': str(root), 'action': action, **params}, timeout=45)
-
-
 def test_native_snapshot_attests_a_barrier_controlled_child_exit(tmp_path):
     from conftest import isolated_env, SIDECAR_ROOT
     supervisor = tmp_path / 'supervisor.py'
@@ -420,7 +429,7 @@ finally:
 '''
     env = isolated_env(tmp_path / 'home', PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
     result = run_agent(['-c', script, str(supervisor)], real='start times identify its processes', cwd=AGENT_DIR, env=env,
-                       capture_output=True, text=True, timeout=30)
+                       capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-5000:]
 
 
@@ -454,7 +463,7 @@ kind = 'launchd' if sys.platform == 'darwin' else 'systemd'
 print(json.dumps(_generated_launch_files(Path(sys.argv[1]), [{'home': home, 'kind': kind, 'scope': 'user'} for home in sys.argv[2:]])))
 '''
     result = run_agent(['-c', script, str(AGENT_DIR), str(home), str(named)], cwd=AGENT_DIR, env=launch_file_env(tmp_path, home),
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-5000:]
     root, profile = json.loads(result.stdout.splitlines()[-1])
     assert root is not None and profile is not None, result.stdout
@@ -498,7 +507,7 @@ attested = [item and [item['path'], item['sha256']] for item in _generated_launc
 print(json.dumps([escaped, written, attested]))
 '''
     result = run_agent(['-c', script, str(AGENT_DIR), str(tmp_path / 'refresh-only-bin')], cwd=AGENT_DIR, env=launch_file_env(tmp_path, alias),
-                       capture_output=True, text=True, timeout=60)
+                       capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-5000:]
     escaped, written, attested = json.loads(result.stdout.splitlines()[-1])
     assert escaped == []
@@ -545,7 +554,7 @@ finally:
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR), TARGET_HOME=str(alias),
                        EXPECTED_PROFILE='named' if named else 'default', HERMES_SUPERVISED_CHILD='1')
-    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=30)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-5000:]
 
 
@@ -589,7 +598,7 @@ finally:
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR),
                        TEST_STOPPING=str(int(stopping)))
-    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=30)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'natural-exit verification boundary preserved' in result.stdout
 
@@ -600,7 +609,7 @@ def git(root, *args):
 
 
 @contextmanager
-def supervised_agent(tmp_path, *, local_edit_file=False, repair_module_change=False, runtime_importable=False, dashboards=1, depth=1, gateways=True, dependency_sync=False, readiness=None, legacy=False, refresh=False, stop_seconds=None, modern_first=False, gateway_respawn=False, gateway_profiles=1, transient=False, respawn_barrier=False, backend_respawn=False, backend_purpose="dashboard"):
+def supervised_agent(tmp_path, *, local_edit_file=False, repair_module_change=False, runtime_importable=False, dashboards=1, depth=1, gateways=True, dependency_sync=False, readiness=EVENT_CEILING, legacy=False, refresh=False, stop_seconds=EVENT_CEILING, modern_first=False, gateway_respawn=False, gateway_profiles=1, transient=False, respawn_barrier=False, backend_respawn=False, backend_purpose="dashboard"):
     root, home, _, _ = native_agent(tmp_path)
     modules = root / 'hermes_cli'
     (root / 'tool.py').write_text('''import watch_owner
@@ -623,12 +632,18 @@ tool=None
 if (home/'hold-successor-drain').exists():
  tool=subprocess.Popen([sys.executable,str(Path(__file__).with_name('tool.py')),str(home/'hold-successor-drain')])
 """).replace("(home/'active').unlink(missing_ok=True)", """while (home/'hold-successor-drain').exists(): time.sleep(.01)
-if tool is not None: tool.wait(timeout=5)
+if tool is not None: tool.wait()
 (home/'active').unlink(missing_ok=True)"""))
-    (root / 'synthetic_services.py').write_text('''import json, os, subprocess, sys, time, psutil
+    (root / 'synthetic_services.py').write_text(f'CEILING={EVENT_CEILING!r}\n' + '''import json, os, subprocess, sys, time, psutil
 from pathlib import Path
 HOME=Path(os.environ['HERMES_HOME']); ROOT=Path(__file__).parent
 
+def reached(done):
+ deadline=time.monotonic()+CEILING
+ while not done():
+  if time.monotonic()>=deadline: return False
+  time.sleep(.01)
+ return True
 def publish_pid(path):
  temporary=path.with_name('.'+path.name+'.'+str(os.getpid())+'.tmp')
  temporary.write_text(str(os.getpid())); temporary.replace(path)
@@ -665,8 +680,7 @@ def start(label):
  cfg=json.loads((HOME/'services'/label/'config.json').read_text())
  if cfg['depth']==0 and cfg['purpose']!='gateway':
   # The fixture manager can still be reaping an exited direct job.
-  deadline=time.monotonic()+4
-  while service_pid(label) and not native_pid(label) and time.monotonic()<deadline: time.sleep(.01)
+  reached(lambda: native_pid(label) or not service_pid(label))
   if native_pid(label): return
  with (HOME/'services'/label/'start-attempts').open('a') as f: f.write('attempt'+chr(10))
  if (HOME/'services'/label/'fail-start').exists(): raise RuntimeError('synthetic service start refused')
@@ -676,14 +690,10 @@ def start(label):
   (Path(cfg['home'])/'pause').unlink(missing_ok=True)
  with (HOME/'services'/label/'starts').open('a') as f: f.write('start\\n')
  start_supervisor(label)
- deadline=time.monotonic()+4
- while not service_pid(label) and time.monotonic()<deadline: time.sleep(.01)
- if not service_pid(label): raise RuntimeError('supervisor was not ready')
+ if not reached(lambda: service_pid(label)): raise RuntimeError('supervisor was not ready')
 def stop(label):
  (HOME/'services'/label/'disarm').touch()
- deadline=time.monotonic()+4
- while service_pid(label) and time.monotonic()<deadline: time.sleep(.01)
- if service_pid(label): raise RuntimeError('supervisor did not stop')
+ if not reached(lambda: not service_pid(label)): raise RuntimeError('supervisor did not stop')
 def ledger():
  result=[]
  for cfg in services():
@@ -712,7 +722,7 @@ if cfg.get('transient'):
  (folder/'helper.pid').write_text(str(helper.pid))
  def release_helper():
   with (folder/'helper-control').open() as control: assert control.read()=='exit'
-  helper.communicate('exit\\n',timeout=5)
+  helper.communicate('exit\\n')
   (folder/'helper.pid').unlink()
   with (folder/'helper-ack').open('w') as ack: ack.write('reaped')
  threading.Thread(target=release_helper,daemon=True).start()
@@ -746,13 +756,13 @@ try:
    elif cfg.get('refresh') or (cfg['purpose']!='gateway' and cfg['depth']==0) or (cfg['purpose']=='gateway' and not admission.exists()): break
   time.sleep(.01)
 finally:
- if helper is not None and helper.poll() is None: helper.terminate(); helper.wait(timeout=5)
+ if helper is not None and helper.poll() is None: helper.terminate(); helper.wait()
  if child.poll() is None:
   if cfg['purpose']=='gateway': (Path(cfg['home'])/'stop').touch()
   else:
    try: os.kill(int((Path(cfg['home'])/'backend.pid').read_text()),signal.SIGTERM)
    except (FileNotFoundError,ProcessLookupError): pass
- child.wait(timeout=5)
+ child.wait()
  if (folder/'service.pid').exists() and int((folder/'service.pid').read_text())==os.getpid(): (folder/'service.pid').unlink()
  while (HOME/'hold-supervisor-exit').exists(): time.sleep(.01)
 ''')
@@ -868,16 +878,11 @@ def _gateway_on_home(home,exclude_pid,exclude_ct=None):
  except FileNotFoundError: return 'absent',None
  if not alive(pid): return 'absent',None
  return ('adopt' if pid!=exclude_pid else 'unknown'),pid
-def _drain_budget(): return 4
+def _drain_budget(): return CEILING
 def _alive(pid,ct):
  result=alive(pid,ct)
  if not result and (HOME/'wait-gateway-successor').exists():
-  deadline=time.monotonic()+4
-  while time.monotonic()<deadline:
-   if (HOME/'hold-runtime-publication').exists():
-    if (HOME/'runtime-publication-held').exists(): break
-   elif any(r['purpose']=='gateway' and r['pid']!=pid for r in ledger()): break
-   time.sleep(.01)
+  reached(lambda: (HOME/'runtime-publication-held').exists() if (HOME/'hold-runtime-publication').exists() else any(r['purpose']=='gateway' and r['pid']!=pid for r in ledger()))
   (HOME/'wait-gateway-successor').unlink()
  return result
 def _manage_cmd(scope): return ['systemctl','--user']
@@ -885,11 +890,6 @@ def _disarm(entry):
  label=entry.get('label') or entry['unit']
  if entry.get('purpose')!='gateway':
   if (HOME/'fail-backend-disarm').exists(): raise RuntimeError('synthetic backend manager refused')
-  if (HOME/'hold-backend-disarm').exists():
-   (HOME/'backend-disarm-requested').touch()
-   deadline=time.monotonic()+4
-   while (HOME/'hold-backend-disarm').exists() and time.monotonic()<deadline: time.sleep(.01)
-   if (HOME/'hold-backend-disarm').exists(): raise RuntimeError('synthetic backend stop timed out')
  if label.startswith('synthetic.gateway') and (HOME/'fail-gateway-disarm').exists(): raise RuntimeError('synthetic disarm failure')
  if label.startswith('synthetic.gateway') and (HOME/'hold-disarm').exists():
   (HOME/'gateway-disarm-requested').touch()
@@ -907,29 +907,27 @@ def _resume_windows_gateways_after_update(token):
     for name, content in protocol.items():
         (modules / (name + '.py')).write_text(content)
     # Keep process ancestry real while avoiding host-wide ps subprocess contention between test workers.
-    (modules / 'main.py').write_text("from talaria_sidecar import agent_services\nimport psutil\nagent_services._process_table=lambda: {p.info['pid']:p.info['ppid'] for p in psutil.process_iter(['pid','ppid'])}\n")
-    if readiness is not None or stop_seconds is not None or respawn_barrier or backend_respawn:
+    # Only a test of a readiness or stop that never comes sets a short deadline.
+    (modules / 'main.py').write_text(f'''from talaria_sidecar import agent_services
+import psutil
+agent_services._process_table=lambda: {{p.info['pid']:p.info['ppid'] for p in psutil.process_iter(['pid','ppid'])}}
+agent_services.READY_SECONDS={readiness!r}
+agent_services.STOP_SECONDS={stop_seconds!r}
+''')
+    if respawn_barrier or backend_respawn:
         main = (modules / 'main.py').read_text()
-        if readiness is not None:
-            main += f'agent_services.READY_SECONDS={readiness!r}\n'
-        if stop_seconds is not None:
-            main += f'agent_services.STOP_SECONDS={stop_seconds!r}\n'
-        if respawn_barrier or backend_respawn:
-            main += '''import time
-from pathlib import Path
-from synthetic_services import HOME, birth
+        main += '''from pathlib import Path
+from synthetic_services import HOME, birth, reached
 original_wait_stopped=agent_services.wait_stopped
 def wait_stopped(entry,records,stopped,*,writers_only=False):
  original_wait_stopped(entry,records,stopped,writers_only=writers_only)
  if writers_only and entry['purpose']!='gateway':
   (HOME/'services'/entry['label']/'hold-respawn').unlink(missing_ok=True)
-  deadline=time.monotonic()+4
-  while True:
+  def replaced():
    try: successor=int((Path(entry['home'])/'backend.pid').read_text())
-   except (FileNotFoundError,ValueError): successor=0
-   if successor and successor!=entry['pid'] and birth(successor) is not None: break
-   if time.monotonic()>=deadline: raise RuntimeError('synthetic successor did not become ready')
-   time.sleep(.01)
+   except (FileNotFoundError,ValueError): return False
+   return successor!=entry['pid'] and birth(successor) is not None
+  if not reached(replaced): raise RuntimeError('synthetic successor did not become ready')
 agent_services.wait_stopped=wait_stopped
 '''
         if respawn_barrier:
@@ -1111,7 +1109,7 @@ def run_git(command,args,**kw):
                     with contextlib.suppress(FileNotFoundError, ProcessLookupError):
                         os.kill(int((Path(cfg['home']) / 'backend.pid').read_text()), signal.SIGTERM)
             for proc in supervisors:
-                proc.wait(timeout=8)
+                proc.wait(timeout=EVENT_CEILING)
             wait_for(lambda: not list((home / 'services').glob('*/service.pid')))
             wait_for_agent_exit(root, home)
 
@@ -1149,17 +1147,17 @@ with supervised_agent(directory, backend_respawn=True):
         assert 'writer.py' in tree[int((home / 'active').read_text())]
         assert any('wrapper.py' in args for args in tree.values())
         address = ('127.0.0.1', int((home / 'backend.port').read_text()))
-        with socket.create_connection(address, timeout=8):
+        with socket.create_connection(address, timeout=EVENT_CEILING):
             pass
         worker.kill()
-        assert worker.wait(timeout=8) == -signal.SIGKILL
+        assert worker.wait(timeout=EVENT_CEILING) == -signal.SIGKILL
         wait_for(lambda: not services(), lambda: f'services survived worker death: {services()}')
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind(address)
     finally:
         worker.kill()
-        worker.wait(timeout=8)
+        worker.wait(timeout=EVENT_CEILING)
         worker.stdin.close()
         for pid in services():
             with contextlib.suppress(ProcessLookupError):
@@ -1172,7 +1170,7 @@ def test_updates_and_recovery_attest_barrier_controlled_descendant_exits(tmp_pat
         assert begun['ok'], begun
         for cfg in configs:
             assert len((home / 'services' / cfg['label'] / 'sampled-exits').read_text().splitlines()) == 1
-        assert rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target], timeout_ms=10000)['ok']
+        assert rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target])['ok']
         assert rpc(sidecar, root, 'sync', token=begun['token'])['ok']
         finished = rpc(sidecar, root, 'finish', token=begun['token'])
         assert finished['ok'], finished
@@ -1352,8 +1350,8 @@ def test_failed_restart_retains_debt_and_a_fresh_sidecar_recovers_it(tmp_path):
         refused.unlink()
         sidecar.close()
         with contextlib.closing(SidecarProcess(home, agent_dir=root, python=AGENT_PYTHON, env={'PATH': str(home / 'bin') + os.pathsep + os.environ['PATH']})) as replacement:
-            replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION}, timeout=30)
-            replacement.result('runtime.agent_recovery', {}, timeout=45)
+            replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION})
+            replacement.result('runtime.agent_recovery', {})
             wait_for(lambda: not list((home / '.talaria-agent-services').glob('*.json')))
             assert (home / 'backend.pid').exists(), replacement.stderr_lines
             assert (home / 'active').exists(), replacement.stderr_lines
@@ -1373,15 +1371,15 @@ def test_native_and_backend_debt_survive_worker_death_and_unsafe_source(tmp_path
         interrupted.touch()
         sidecar.close()
         with contextlib.closing(SidecarProcess(home, agent_dir=root, python=AGENT_PYTHON, env={'PATH': str(home / 'bin') + os.pathsep + os.environ['PATH']})) as replacement:
-            replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION}, timeout=30)
-            replacement.result('runtime.agent_recovery', {}, timeout=45)
-            assert not replacement.result('runtime.agent_recovery', {}, timeout=45)['ok']
+            replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION})
+            replacement.result('runtime.agent_recovery', {})
+            assert not replacement.result('runtime.agent_recovery', {})['ok']
             assert not (home / 'backend.pid').exists()
             assert not (home / 'active').exists()
             assert list((home / '.talaria-agent-services').glob('*.json'))
             interrupted.unlink()
-            replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION}, timeout=30)
-            replacement.result('runtime.agent_recovery', {}, timeout=45)
+            replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION})
+            replacement.result('runtime.agent_recovery', {})
             wait_for(lambda: not list((home / '.talaria-agent-services').glob('*.json')))
             assert (home / 'active').exists() and (home / 'backend.pid').exists(), replacement.stderr_lines
         wait_for(lambda: (home / 'active').exists() and (home / 'backend.pid').exists())
@@ -1591,7 +1589,7 @@ print('native gated retirement accepted; active work preserved')
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR), HERMES_DISABLE_LAZY_INSTALLS='1',
                        NAMED='1' if named else '0', SOURCE=source)
-    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-5000:]
     assert 'native gated retirement accepted' in result.stdout
 
@@ -1719,7 +1717,7 @@ assert dict(os.environ)==before, 'credential resolution changed process environm
 print('native credential precedence, decoding, isolation and cleanup verified')
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR), HERMES_DISABLE_LAZY_INSTALLS='1')
-    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-5000:]
     assert 'native credential precedence, decoding, isolation and cleanup verified' in result.stdout
 
@@ -1769,7 +1767,7 @@ assert requests==[('/api/host/identity',401),('/api/host/identity',200),('/opena
 print('pre-binding lifecycle session verified')
 '''
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR), HERMES_DISABLE_LAZY_INSTALLS='1')
-    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=60)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-5000:]
     assert 'pre-binding lifecycle session verified' in result.stdout
 
@@ -1797,8 +1795,8 @@ def test_crash_after_wrapped_gateway_drain_finishes_the_supervisor_obligation_on
         (home / 'hold-disarm').unlink()
         sidecar.close()
         with contextlib.closing(SidecarProcess(home, agent_dir=root, python=AGENT_PYTHON, env={'PATH': str(home / 'bin') + os.pathsep + os.environ['PATH']})) as replacement:
-            replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION}, timeout=45)
-            replacement.result('runtime.agent_recovery', {}, timeout=45)
+            replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION})
+            replacement.result('runtime.agent_recovery', {})
             wait_for(lambda: not list((home / '.talaria-agent-services').glob('*.json')))
             assert (home / 'active').exists() and (home / 'backend.pid').exists(), replacement.stderr_lines
         assert not list((home / '.talaria-agent-services').glob('*.json'))
@@ -1813,12 +1811,12 @@ def test_retained_recovery_repairs_dependencies_and_resumes_without_another_upda
         (home / 'fail-sync').touch()
         begun = rpc(sidecar, root, 'begin', revision=target, homes=[str(home), str(home / 'profiles' / 'profile1')])
         assert begun['ok'], begun
-        moved = rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target], timeout_ms=10000)
+        moved = rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target])
         assert moved['ok'], moved
         assert not rpc(sidecar, root, 'sync', token=begun['token'])['ok']
         assert not rpc(sidecar, root, 'finish', token=begun['token'])['ok']
         (home / 'fail-sync').unlink()
-        reply = sidecar.result('runtime.agent_recovery', {}, timeout=45)
+        reply = sidecar.result('runtime.agent_recovery', {})
         assert reply['ok'], reply
         assert (home / 'active').exists() and (home / 'backend.pid').exists()
         assert not list((home / '.talaria-agent-services').glob('*.json'))
@@ -1838,11 +1836,11 @@ def test_retained_recovery_holds_services_until_the_leased_local_restore(tmp_pat
         local.write_text('preserved edit\n')
         begun = rpc(sidecar, root, 'begin', revision=baseline, homes=[str(home)])
         assert begun['ok'], begun
-        stash = rpc(sidecar, root, 'git', token=begun['token'], args=['stash', 'create'], timeout_ms=10000)['detail']
-        assert rpc(sidecar, root, 'git', token=begun['token'], args=['update-ref', 'refs/talaria/autostash/pending/' + stash, stash], timeout_ms=10000)['ok']
+        stash = rpc(sidecar, root, 'git', token=begun['token'], args=['stash', 'create'])['detail']
+        assert rpc(sidecar, root, 'git', token=begun['token'], args=['update-ref', 'refs/talaria/autostash/pending/' + stash, stash])['ok']
         patch = tmp_path / 'edits.patch'
         patch.write_text(subprocess.check_output(['git', '-C', str(root), 'diff', stash + '^1', stash, '--', 'local.txt'], text=True))
-        assert rpc(sidecar, root, 'git', token=begun['token'], args=['apply', '-R', str(patch)], timeout_ms=10000)['ok']
+        assert rpc(sidecar, root, 'git', token=begun['token'], args=['apply', '-R', str(patch)])['ok']
         # Kill the writer owner, leaving its exact pause and private autostash receipts.
         journal = next(p for p in home.glob('*.json') if 'owner' in json.loads(p.read_text()))
         owner = json.loads(journal.read_text())['owner']['pid']
@@ -1853,13 +1851,13 @@ def test_retained_recovery_holds_services_until_the_leased_local_restore(tmp_pat
         os.kill(owner, signal.SIGKILL)
         wait_for(lambda: not started & running())
         if handoff:
-            result = sidecar.result('runtime.agent_recovery', {}, timeout=45)
+            result = sidecar.result('runtime.agent_recovery', {})
             assert result.get('local_restore') and result.get('revision') == baseline, result
             assert not (home / 'active').exists() and not (home / 'backend.pid').exists()
         resumed = rpc(sidecar, root, 'begin', revision=baseline, homes=[str(home)])
         assert resumed['ok'], resumed
-        assert rpc(sidecar, root, 'git', token=resumed['token'], args=['apply', str(patch)], timeout_ms=10000)['ok']
-        assert rpc(sidecar, root, 'git', token=resumed['token'], args=['update-ref', '-d', 'refs/talaria/autostash/pending/' + stash, stash], timeout_ms=10000)['ok']
+        assert rpc(sidecar, root, 'git', token=resumed['token'], args=['apply', str(patch)])['ok']
+        assert rpc(sidecar, root, 'git', token=resumed['token'], args=['update-ref', '-d', 'refs/talaria/autostash/pending/' + stash, stash])['ok']
         restored = rpc(sidecar, root, 'finish', token=resumed['token'])
         assert restored['ok'], restored
         assert local.read_text() == 'preserved edit\n'
@@ -1888,12 +1886,12 @@ os.execv({real_git!r},[{real_git!r},*sys.argv[1:]])
         unrelated.write_text('preserve this work\n')
         begun = rpc(sidecar, root, 'begin', revision=target, homes=[str(home)])
         assert begun['ok'], begun
-        moved = rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target], timeout_ms=10000)
+        moved = rpc(sidecar, root, 'git', token=begun['token'], args=['merge', '--ff-only', target])
         assert not moved['ok'], moved
         finished = rpc(sidecar, root, 'finish', token=begun['token'])
         assert not finished['ok'], finished
         assert (root / '.git/hermes-update-pull').exists()
-        result = sidecar.result('runtime.agent_recovery', {}, timeout=45)
+        result = sidecar.result('runtime.agent_recovery', {})
         assert result['ok'] and not result['owed'] and result['revision'] == base, result['detail']
         assert subprocess.check_output([real_git, '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip() == base
         assert unrelated.read_text() == 'preserve this work\n'
@@ -1946,12 +1944,12 @@ def test_loaded_runtime_acknowledgement_is_required_before_repair_intent_is_clea
         held, _ = sidecar.call('runtime.ensure_current')
         assert held['error']['data']['condition'] == 'agent_runtime_stale'
         # The accepted lease retired this runtime with its native worker; only a freshly loaded one can acknowledge.
-        retired = sidecar.result('runtime.agent_recovery', {'complete_revision': base}, timeout=45)
+        retired = sidecar.result('runtime.agent_recovery', {'complete_revision': base})
         assert not retired['ok'] and retired['owed'] and marker.exists(), retired
         sidecar.close()
         with contextlib.closing(SidecarProcess(home, agent_dir=root, python=AGENT_PYTHON, env={'PATH': str(home / 'bin') + os.pathsep + os.environ['PATH']})) as fresh:
-            fresh.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION}, timeout=45)
-            recovered = fresh.result('runtime.agent_recovery', {'complete_revision': base}, timeout=45)
+            fresh.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION})
+            recovered = fresh.result('runtime.agent_recovery', {'complete_revision': base})
             assert recovered['ok'] and not recovered['owed'], recovered
             assert not marker.exists()
             assert fresh.result('runtime.ensure_current')['current']
@@ -2153,11 +2151,11 @@ def test_legacy_refresh_failure_restores_siblings_and_fresh_sidecar_recovers(tmp
         env = {'PATH': str(home / 'bin') + os.pathsep + os.environ['PATH']}
         with contextlib.closing(SidecarProcess(home, agent_dir=root, python=AGENT_PYTHON, env=env)) as replacement:
             replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION})
-            replacement.result('runtime.agent_recovery', {}, timeout=45)
+            replacement.result('runtime.agent_recovery', {})
             wait_for(lambda: not debt.exists())
             begun = rpc(replacement, root, 'begin', revision=target, homes=homes, intent='synthetic-owner')
             assert begun['ok'], begun
-            assert rpc(replacement, root, 'git', token=begun['token'], args=['merge', '--ff-only', target], timeout_ms=10000)['ok']
+            assert rpc(replacement, root, 'git', token=begun['token'], args=['merge', '--ff-only', target])['ok']
             assert rpc(replacement, root, 'finish', token=begun['token'])['ok']
         assert git(root, 'rev-parse', 'HEAD') == target
 
@@ -2184,7 +2182,7 @@ def test_legacy_refresh_interruption_retains_debt_without_replaying_signal(tmp_p
         env = {'PATH': str(home / 'bin') + os.pathsep + os.environ['PATH']}
         with contextlib.closing(SidecarProcess(home, agent_dir=root, python=AGENT_PYTHON, env=env)) as replacement:
             replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION})
-            attempted = replacement.result('runtime.agent_recovery', {}, timeout=45)
+            attempted = replacement.result('runtime.agent_recovery', {})
             assert not attempted['ok'] and attempted['owed'], attempted
             retry = rpc(replacement, root, 'begin', **params)
             assert not retry['ok'], retry
@@ -2270,10 +2268,10 @@ def test_gateway_successor_work_finishes_before_disarm_or_mutation(tmp_path):
         assert not (service / 'disarm').exists()
         assert git(root, 'rev-parse', 'HEAD') == base
         (home / 'hold-successor-drain').unlink()
-        begun = sidecar.next_message(timeout=30)
+        begun = sidecar.next_message()
         while begun.get('method') == 'stream' and begun['params']['id'] == request:
             assert begun['params']['event'] == 'progress' and begun['params']['data']['phase'] == 'gateway_drain', begun
-            begun = sidecar.next_message(timeout=30)
+            begun = sidecar.next_message()
         assert begun['id'] == request and begun['result']['ok'], begun
         assert not (home / 'active').exists()
         assert git(root, 'rev-parse', 'HEAD') == base
@@ -2288,8 +2286,8 @@ def test_expected_respawn_custody_recovers_after_lease_exit(tmp_path):
         os.kill(json.loads(journal.read_text())['owner']['pid'], signal.SIGKILL)
         sidecar.close()
         with contextlib.closing(SidecarProcess(home, agent_dir=root, python=AGENT_PYTHON, env={'PATH': str(home / 'bin') + os.pathsep + os.environ['PATH']})) as replacement:
-            replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION}, timeout=45)
-            replacement.result('runtime.agent_recovery', {}, timeout=45)
+            replacement.result('runtime.handshake', {'rpc_version': __import__('talaria_sidecar').SIDECAR_RPC_VERSION})
+            replacement.result('runtime.agent_recovery', {})
             wait_for(lambda: not list((home / '.talaria-agent-services').glob('*.json')))
         assert (home / 'active').exists() and (home / 'backend.pid').exists()
         assert all((home / 'services' / c['label'] / 'starts').read_text().splitlines() == ['start'] for c in configs)
@@ -2492,7 +2490,7 @@ child=subprocess.run([sys.executable,'-c','from gateway import status; status.ge
 assert child.returncode==0 and child.stdout.strip()=='True', 'released Talaria fence prevented recovery startup'
 """
     env = isolated_env(home, PYTHONPATH=str(SIDECAR_ROOT) + os.pathsep + str(AGENT_DIR))
-    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True, timeout=30)
+    result = run_agent(['-c', script], cwd=AGENT_DIR, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr[-3000:]
 
 
@@ -2547,7 +2545,7 @@ def test_multiple_gateway_profiles_and_backends_survive_expected_respawns(tmp_pa
         assert begun['ok'], begun
         assert not any((Path(c['home'])/('active' if c['purpose']=='gateway' else 'backend.pid')).exists() for c in configs)
         assert not list((home/'services').glob('*/service.pid'))
-        assert rpc(sidecar, root, 'git', token=begun['token'], args=['merge','--ff-only',target], timeout_ms=10000)['ok']
+        assert rpc(sidecar, root, 'git', token=begun['token'], args=['merge','--ff-only',target])['ok']
         assert rpc(sidecar, root, 'finish', token=begun['token'])['ok']
         assert all((Path(c['home'])/('active' if c['purpose']=='gateway' else 'backend.pid')).exists() for c in configs)
         assert not list((home/'.talaria-agent-services').glob('*.json'))

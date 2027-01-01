@@ -198,7 +198,7 @@ def test_a_web_turn_takes_a_checkpoint_only_when_the_profile_enables_them(hermes
     try:
         params = {"profile_home": str(hermes_home), "session_id": "web-ckpt", "stream_id": "st-ckpt", "user_message": "write the file", "conversation_history": [],
                   "model": "stub-model", "model_provider": "custom", "workspace": str(workspace), "enabled_toolsets": ["file"]}
-        result = proc.result("chat.start", params, timeout=120)
+        result = proc.result("chat.start", params)
         assert result["status"] == "completed", (result, proc.stderr_lines[-20:])
         assert (workspace / "new.txt").read_text() == "written by the turn\n"
         listed = proc.result("checkpoints.list", {"profile_home": str(hermes_home), "workspace": str(workspace)})

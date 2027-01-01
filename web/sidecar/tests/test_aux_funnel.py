@@ -60,7 +60,7 @@ def _title_call(hermes_home, llm) -> list[dict]:
     proc = SidecarProcess(hermes_home)
     try:
         params = {"profile_home": str(hermes_home), "task": "title_generation", "messages": [{"role": "system", "content": "Title it."}, {"role": "user", "content": "ship it?"}], "max_tokens": 64}
-        message, frames = proc.call("aux.complete", params, timeout=60)
+        message, frames = proc.call("aux.complete", params)
     finally:
         proc.close()
     assert "error" not in message, message

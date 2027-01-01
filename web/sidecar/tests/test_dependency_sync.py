@@ -1,11 +1,10 @@
 """Dependency repair stays available when new Agent code cannot import."""
 import json
 import sys
-import time
 
 import pytest
 
-from conftest import SidecarProcess, assert_matches, process_snapshot
+from conftest import SidecarProcess, assert_matches, process_snapshot, wait_for
 from talaria_sidecar import SIDECAR_RPC_VERSION
 
 
@@ -103,17 +102,6 @@ while True:
     return agent, home
 
 
-def _wait(done, failure):
-    deadline = time.monotonic() + 5
-    while not done() and time.monotonic() < deadline:
-        time.sleep(0.02)
-    assert done(), failure
-
-
-def _wait_for_file(path):
-    _wait(path.exists, f'writer never created {path.name}')
-
-
 def _clean_writers(agent):
     import os
     import signal
@@ -131,7 +119,7 @@ def test_dependency_sync_writer_stops_with_its_rpc_owner(tmp_path, stop):
         request = proc.request('runtime.sync_dependencies', {'agent_dir': str(agent)})
         # Each writer records its pid before its first append, so a write proves a complete pid file.
         for name in ('writes', 'child-writes'):
-            _wait_for_file(agent / name)
+            wait_for((agent / name).exists, lambda: f'writer never created {name}')
         writers = {int((agent / name).read_text()) for name in ('writer.pid', 'grandchild.pid')}
         # A zombie or reused PID lists other args, so a matching row is a writer still running.
         running = lambda: {(pid, args) for pid, _, _, args in process_snapshot() if pid in writers}
@@ -143,7 +131,7 @@ def test_dependency_sync_writer_stops_with_its_rpc_owner(tmp_path, stop):
             proc.proc.stdin.close()
         else:
             proc.proc.kill()
-        _wait(lambda: not started & running(), 'dependency writer outlived its RPC owner')
+        wait_for(lambda: not started & running(), lambda: 'dependency writer outlived its RPC owner')
     finally:
         _clean_writers(agent)
         proc.close()
@@ -156,7 +144,7 @@ def test_dependency_sync_refuses_overlapping_writers(tmp_path):
     reaped = False
     try:
         request = proc.request('runtime.sync_dependencies', {'agent_dir': str(agent)})
-        _wait_for_file(agent / 'grandchild.pid')
+        wait_for((agent / 'grandchild.pid').exists, lambda: 'writer never created grandchild.pid')
         first = (agent / 'writer.pid').read_text()
         result = proc.result('runtime.sync_dependencies', {'agent_dir': str(agent)})
         assert result['ok'] is False

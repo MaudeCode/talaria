@@ -3140,6 +3140,13 @@
         "[hosted]"
       ]
     },
+    "tests/test_suite_runner.py::test_a_sidecar_that_never_answers_ends_with_the_process_it_started": {
+      "layer": "process",
+      "reason": "A hung sidecar must take the real process it started with it; only actual processes show a child that outlives its killed parent.",
+      "cases": [
+        ""
+      ]
+    },
     "tests/test_suite_runner.py::test_exited_orphans_are_reaped_while_worker_runs": {
       "layer": "process",
       "reason": "Actual pytest subprocess startup, scheduling, isolation, journal/report validation and cleanup are the harness boundary under test.",

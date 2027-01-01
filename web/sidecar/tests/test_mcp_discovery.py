@@ -171,7 +171,7 @@ def test_reload_mcp_in_one_profile_leaves_another_profiles_servers_connected(tmp
     sidecar = SidecarProcess(launch)
     try:
         def reload(home: pathlib.Path) -> dict:
-            reply, _ = sidecar.call("commands.exec", {"command": "/reload-mcp", "profile_home": str(home)}, timeout=120)
+            reply, _ = sidecar.call("commands.exec", {"command": "/reload-mcp", "profile_home": str(home)})
             return reply
 
         b_reply = reload(named)
@@ -198,7 +198,7 @@ def test_reload_mcp_keeps_unchanged_sessions_and_reconciles_only_edited_servers(
     sidecar = SidecarProcess(launch)
     try:
         def reload(home: pathlib.Path) -> str:
-            return sidecar.result("commands.exec", {"command": "/reload-mcp", "profile_home": str(home)}, timeout=120)["output"]
+            return sidecar.result("commands.exec", {"command": "/reload-mcp", "profile_home": str(home)})["output"]
 
         def tools(home: pathlib.Path) -> set[str]:
             return {tool["name"] for tool in sidecar.result("mcp.registry_tools", {"profile_home": str(home)})["tools"]}
@@ -254,7 +254,7 @@ def test_launch_reload_after_multiplexing_starts_replaces_its_earlier_unscoped_c
     sidecar = SidecarProcess(launch)
     try:
         def reload(home: pathlib.Path) -> str:
-            return sidecar.result("commands.exec", {"command": "/reload-mcp", "profile_home": str(home)}, timeout=120)["output"]
+            return sidecar.result("commands.exec", {"command": "/reload-mcp", "profile_home": str(home)})["output"]
 
         def registry_servers(home: pathlib.Path) -> set[str]:
             return {tool["server"] for tool in sidecar.result("mcp.registry_tools", {"profile_home": str(home)})["tools"]}
