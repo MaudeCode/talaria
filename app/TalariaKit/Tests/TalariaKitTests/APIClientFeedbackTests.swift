@@ -15,18 +15,15 @@ final class APIClientFeedbackTests: APIClientTestCase {
 
     @MainActor
     func testHeldFeedbackRetryKeepsItsOriginalServersHeadersAfterSwitching() async throws {
-        let previousHook = UITestURLSessionHook.configure
         let previousHeaders = CustomHeaderStore.shared.snapshot()
-        defer {
-            UITestURLSessionHook.configure = previousHook
-            CustomHeaderStore.shared.replace(with: previousHeaders)
-        }
+        defer { CustomHeaderStore.shared.replace(with: previousHeaders) }
         let firstStarted = expectation(description: "Server A holds the first feedback request")
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
         let lock = NSLock()
         var requests: [URLRequest] = []
-        let scope = MockURLProtocol.register { request in
+        let server = URL(string: "https://feedback-\(UUID().uuidString.lowercased()).example.test")!
+        try await mockDefaultSessions(for: server) { request in
             let count = lock.withLock { requests.append(request); return requests.count }
             if count == 1 {
                 firstStarted.fulfill()
@@ -38,12 +35,7 @@ final class APIClientFeedbackTests: APIClientTestCase {
             }
             return apiTestJSONResponse("{\"status\":\"sent\",\"reportId\":\"synthetic-report\"}", for: request)
         }
-        UITestURLSessionHook.configure = { configuration in
-            configuration.protocolClasses = [MockURLProtocol.self]
-            configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
-        }
         let defaults = UserDefaults.ephemeral("FeedbackHeaderTests")
-        let server = URL(string: "https://feedback-\(UUID().uuidString.lowercased()).example.test")!
         CustomHeaderStore.shared.replace(with: [CustomHeader(name: "Authorization", value: "Bearer server-a")])
         let model = FeedbackComposer(server: server, defaults: defaults,
             clientMetadata: FeedbackClient(appVersion: "1", osVersion: "27", deviceModel: "synthetic"))

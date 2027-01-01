@@ -15,6 +15,28 @@ extension XCTestCase {
         return APIClient(baseURL: URL(string: "https://\(host)\(path)")!, session: URLSession(configuration: configuration))
     }
 
+    /// Answers `server`'s requests with `handler` in every session the code under test builds for itself, until this
+    /// test ends. In the App host the app's own sessions take the same process-wide hook, so a request to any other
+    /// host gets a 404 that `handler` never sees (TAL-2628). One such request completes before this returns: it also
+    /// leaves the process's first `URLProtocol` load, slow while the host app launches, behind the caller's first wait.
+    @MainActor
+    func mockDefaultSessions(for server: URL, handler: @escaping MockURLProtocol.Handler) async throws {
+        let scope = MockURLProtocol.register { request in
+            guard request.url?.host == server.host else { return apiTestJSONResponse("{}", statusCode: 404, for: request) }
+            return try handler(request)
+        }
+        let previousHook = UITestURLSessionHook.configure
+        addTeardownBlock { UITestURLSessionHook.configure = previousHook }
+        UITestURLSessionHook.configure = { configuration in
+            configuration.protocolClasses = [MockURLProtocol.self]
+            configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
+        }
+        let session = APIClient.makeDefaultPublicMediaSession()
+        defer { session.finishTasksAndInvalidate() }
+        let (_, response) = try await session.data(from: URL(string: "https://another-host.test")!)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 404, "Another host's request reached this test's handler")
+    }
+
     /// Lets every main-actor task queued before this call run.
     @MainActor
     func drainMainActor() async {

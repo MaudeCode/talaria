@@ -674,12 +674,11 @@ final class SettingsPlacementHostedTests: XCTestCase {
     }
 
     func testProfileSwitchConvergesOnTheServerSelectionAfterForegroundRefresh() async throws {
-        let previousHook = UITestURLSessionHook.configure
-        defer { UITestURLSessionHook.configure = previousHook }
         let active = LockedTestValue("alpha")
         let reads = LockedTestValue(0)
         let saves = LockedTestValue(0)
-        let scope = MockURLProtocol.register { request in
+        let server = URL(string: "https://profile-settings-\(UUID().uuidString.lowercased()).example.test")!
+        try await mockDefaultSessions(for: server) { request in
             if request.url?.path == "/api/profile/switch" {
                 active.value = "beta"
             } else if request.url?.path == "/api/profiles" {
@@ -693,11 +692,6 @@ final class SettingsPlacementHostedTests: XCTestCase {
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
                                     headerFields: ["Content-Type": "application/json"])!, data)
         }
-        UITestURLSessionHook.configure = { configuration in
-            configuration.protocolClasses = [MockURLProtocol.self]
-            configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
-        }
-        let server = URL(string: "https://profile-settings-\(UUID().uuidString.lowercased()).example.test")!
         defer {
             ActiveServerProfile.record(nil, for: server)
             ServerCookieStore.shared.clear(for: server)
@@ -730,13 +724,12 @@ final class SettingsPlacementHostedTests: XCTestCase {
     }
 
     func testProfileBotIdentityAndOpenChatUseTheSwitchResponsesTip() async throws {
-        let previousHook = UITestURLSessionHook.configure
-        defer { UITestURLSessionHook.configure = previousHook }
         let switchedNames = LockedTestValue([String]())
         let opened = LockedTestValue([URL]())
         let saves = LockedTestValue(0)
         let returnedTip = LockedTestValue<String?>("bot-current-tip")
-        let scope = MockURLProtocol.register { request in
+        let server = URL(string: "https://profile-bot-\(UUID().uuidString.lowercased()).example.test")!
+        try await mockDefaultSessions(for: server) { request in
             let switching = request.url?.path == "/api/profile/switch"
             if switching {
                 let body = try JSONSerialization.jsonObject(with: apiTestBodyData(from: request) ?? Data()) as? [String: String]
@@ -764,11 +757,6 @@ final class SettingsPlacementHostedTests: XCTestCase {
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil,
                                     headerFields: ["Content-Type": "application/json"])!, data)
         }
-        UITestURLSessionHook.configure = { configuration in
-            configuration.protocolClasses = [MockURLProtocol.self]
-            configuration.httpAdditionalHeaders = [MockURLProtocol.scopeHeader: scope]
-        }
-        let server = URL(string: "https://profile-bot-\(UUID().uuidString.lowercased()).example.test")!
         defer {
             ActiveServerProfile.record(nil, for: server)
             ServerCookieStore.shared.clear(for: server)
