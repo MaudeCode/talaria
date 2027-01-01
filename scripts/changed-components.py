@@ -85,6 +85,7 @@ WORKFLOWS = {
 }
 SCRIPTS = {
     "changed-components.py": {"tooling"},
+    "ci_passes.py": {"tooling"},
     "app_test_plan.py": {"tooling"},
     # The browser plan also selects check-web-browser's filters and receipts (TAL-2391).
     "web_browser_plan.py": {"web_frontend", "tooling"},
@@ -405,6 +406,8 @@ CI_PARTS = {
     ("key", "concurrency"): {"tooling"},
     ("job", "changes"): {"tooling"},
     ("job", "gate"): {"tooling"},
+    ("output", "changes", "required"): {"tooling"},
+    ("output", "changes", "reused"): {"tooling"},
     ("job", "tooling"): {"tooling"},
     ("job", "app-checks"): JOBS["app-checks"],
     ("job", "app-macos-tooling"): JOBS["app-macos-tooling"],
@@ -581,6 +584,15 @@ def covers(older, newer):
     return subprocess.run(["git", "merge-base", "--is-ancestor", older, newer], capture_output=True).returncode == 0
 
 
+def selected_checks(selected, package, hosted):
+    checks = set(selected)
+    if package != "empty" and checks & {"app", "contracts"}:
+        checks.add("app_package")
+    if hosted != "empty" and "app" in checks:
+        checks.add("app_hosted")
+    return checks
+
+
 def check_results(needs, jobs=tuple(JOBS), unpublished=frozenset(), base=None):
     """Each job passed when its run selected one of its suites. A main run tests only the changes since the last run
     that completed, so Experimental Web also names the suites its unpublished range since `base` reaches: the run must
@@ -590,13 +602,21 @@ def check_results(needs, jobs=tuple(JOBS), unpublished=frozenset(), base=None):
     if needs["changes"]["result"] != "success" or needs["tooling"]["result"] != "success":
         raise ValueError("Path detection and release metadata validation must succeed")
     outputs = needs["changes"].get("outputs", {})
+    reused = set(json.loads(outputs.get("reused") or "[]"))
+    if reused or outputs.get("required"):
+        required = set(json.loads(outputs.get("required") or "[]"))
+        running = {suite for suite in SUITES if outputs.get(suite) != "false"}
+        running = selected_checks(running, outputs.get("app_package"), outputs.get("app_hosted"))
+        if (not required <= SUITES | {"app_package", "app_hosted"} or required != running | reused
+                or running & reused):
+            raise ValueError("Selected suites must run or be explicitly reused")
     for job in jobs:
         suites = JOBS[job]
         selected = {suite for suite in suites if outputs.get(suite) != "false"}
         allowed = {"success"} if selected else {"success", "skipped"}
         if needs[job]["result"] not in allowed:
             raise ValueError(f"Required check {job} did not pass")
-        if unchecked := sorted(suites & set(unpublished) - selected):
+        if unchecked := sorted(suites & set(unpublished) - selected - reused):
             raise ValueError(f"Check {job} did not run {', '.join(unchecked)}, which the unpublished changes reach")
         image_base = outputs.get("web_agent_image_base", "all")
         if ("web_agent_image" in suites & set(unpublished) and image_base != "all" and not covers(image_base, base or "")
@@ -626,9 +646,12 @@ def main():
                         help="Also print the pull request's Playwright plan (TAL-2391): none, the changed specs or full.")
     parser.add_argument("--agent-image-plan", action="store_true",
                         help="Also print the base commit for Agent image comparison, or 'all' for a full run.")
+    parser.add_argument("--reuse", action="store_true", help="On main pushes, credit passing PR checks on this tree.")
     parser.add_argument("--tested-worktree", action="store_true",
                         help="Read test identifiers from the checked-out working tree (CI's tested checkout) rather than --head.")
     args = parser.parse_args()
+    if args.reuse and (args.app_plan != "outputs" or not args.agent_image_plan):
+        parser.error("--reuse needs --app-plan and --agent-image-plan")
     os.chdir(git("rev-parse", "--show-toplevel").decode().strip())
     if args.app_plan or args.browser_plan:
         # The App and browser test plans beside this router (TAL-2390, TAL-2391); loaded only when asked, so the router
@@ -636,6 +659,7 @@ def main():
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         global app_test_plan, web_browser_plan
         import app_test_plan
+        import ci_passes
         import web_browser_plan
     if args.check_diff:
         check_diff(args.base, args.head, args.merge_base)
@@ -648,7 +672,15 @@ def main():
         # --base names the newest published build: the run's checks must cover every change since it.
         unpublished = set() if args.base is None else unpublished_suites(args.base, args.head)
         try:
-            check_results(json.loads(os.environ["CI_NEEDS"]), jobs, unpublished, args.base)
+            needs = json.loads(os.environ["CI_NEEDS"])
+            check_results(needs, jobs, unpublished, args.base)
+            if args.check_results == "all" and os.getenv("CI_PASS_FILE") and os.getenv("GITHUB_EVENT_NAME") == "pull_request":
+                import ci_passes
+                tree = git("rev-parse", "HEAD^{tree}").decode().strip()
+                receipt = ci_passes.record(needs["changes"]["outputs"], SUITES, tree)
+                Path(os.environ["CI_PASS_FILE"]).write_text(json.dumps(receipt))
+                with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                    print(f"tree={tree}", file=output)
         except ValueError as error:
             print(error, file=sys.stderr)
             sys.exit(CHECKS_FAILED)
@@ -695,6 +727,14 @@ def main():
     if args.app_plan == "text":
         print(app_test_plan.describe(app_plan))
         return
+    if args.reuse and os.getenv("GITHUB_EVENT_NAME") == "push" and os.getenv("GITHUB_REF") == "refs/heads/main":
+        tree = git("rev-parse", "--verify", "--end-of-options", os.environ["GITHUB_SHA"] + "^{tree}").decode().strip()
+        lanes = app_plan["lanes"]
+        checks = selected_checks(selected, lanes[app_test_plan.PACKAGE]["mode"], lanes[app_test_plan.HOSTED]["mode"])
+        print(f"required={json.dumps(sorted(checks))}")
+        reused = ci_passes.reuse(selected, app_plan, image_base, SUITES, tree)
+        print(f"reused={json.dumps(sorted(reused))}")
+        selected -= reused
     for suite in sorted(SUITES):
         print(f"{suite}={str(suite in selected).lower()}")
     if args.agent_image_plan:
@@ -707,7 +747,7 @@ def main():
         print(f"web_browser_spec_batches={json.dumps(web_browser_plan.batches(browser_plan['specs']), separators=(',', ':'))}")
     if args.app_plan:
         print(app_test_plan.describe(app_plan), file=sys.stderr)
-        for target, name in ((app_test_plan.PACKAGE, "app_package"), (app_test_plan.HOSTED, "app_hosted")):
+        for target, name in ci_passes.LANES.items():
             print(f"{name}={app_plan['lanes'][target]['mode']}")
         print(f"app_plan={json.dumps(app_plan, separators=(',', ':'))}")
 
