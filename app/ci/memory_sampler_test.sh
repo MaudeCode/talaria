@@ -111,7 +111,7 @@ expect_eq "$start" "$((before - 120))"
 expect_eq "$(gunzip -c "$evidence/1-system.log.gz")" "simctl spawn booted log show --start @$start --end @$end --style compact"
 # A restarted server's lifetime peak starts over, so its burst shows below the previous server's peak.
 fixture 33 0.00M 150M 734003200
-burst_sample 30
+burst_sample 31
 burst_sample 33
 expect_eq "$(windows)" 2
 # Further bursts are captured up to the limit, and a capture that fails still records the sample.
