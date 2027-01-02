@@ -82,15 +82,23 @@ final class DuoOuterLandscapeHostedTests: XCTestCase {
         for (name, insets) in Self.safeAreas {
             let context = "\(direction == .rightToLeft ? "RTL" : "LTR") \(name)"
             let window = try hostOuterLandscape(fixture.chat(session), insets: insets) { $0.layoutDirection = direction }
+            _ = try await requireElement(in: window, where: FixtureApp.isLoadedTranscriptRow)
+            let mounted = await awaitCondition { self.mountedTranscriptScrollView(in: window) != nil }
+            XCTAssertTrue(mounted, "\(context): the transcript scroll view never mounted")
+            let transcript = try XCTUnwrap(mountedTranscriptScrollView(in: window))
+            let settledLayout = await awaitQuiet { [
+                try? self.usableFrame(in: window),
+                self.composerFrame(in: window),
+                transcript.convert(transcript.bounds, to: window),
+            ] }
+            XCTAssertEqual(settledLayout?.allSatisfy { $0 != nil }, true, "\(context): the chat layout did not settle")
             let row = try await requireElement(in: window, where: FixtureApp.isLoadedTranscriptRow)
-            settle(0.3, window: window)
             XCTAssertNil(HostedAccessibility.splitViewController(under: window.rootViewController),
                          "\(context): a wide compact display must not take the split view")
             let usable = try usableFrame(in: window)
             let rowFrame = window.convert(row.accessibilityFrame, from: nil)
             XCTAssertGreaterThanOrEqual(rowFrame.minX, usable.minX - 1, "\(context): the transcript runs under the column")
             XCTAssertLessThanOrEqual(rowFrame.maxX, usable.maxX + 1, "\(context): the transcript runs under the column")
-            let transcript = try XCTUnwrap(mountedTranscriptScrollView(in: window))
             XCTAssertGreaterThan(transcript.convert(transcript.bounds, to: window).intersection(usable).height,
                                  ComposerCardSizing.minimumTranscriptHeight, "\(context): the transcript lost its height")
             for label in ["Composer options", "Message", "Send", "Select model"] {
@@ -137,12 +145,19 @@ final class DuoOuterLandscapeHostedTests: XCTestCase {
         }
         // The tall last reply fills the viewport, so the latest short row may not be on screen.
         _ = try await requireElement(in: window) { $0.accessibilityLabel?.hasPrefix("FixturePlainLead") == true }
-        settle(0.3, window: window)
+        let mounted = await awaitCondition { self.mountedTranscriptScrollView(in: window) != nil }
+        XCTAssertTrue(mounted, "AX5: the transcript scroll view never mounted")
+        let transcript = try XCTUnwrap(mountedTranscriptScrollView(in: window))
+        let settledLayout = await awaitQuiet { [
+            (try? self.usableFrame(in: window))?.minY ?? -1,
+            self.composerFrame(in: window)?.minY ?? -1,
+            transcript.contentSize.height,
+        ] }
+        XCTAssertNotNil(settledLayout, "AX5: the chat layout did not settle")
         let usable = try usableFrame(in: window)
         for label in ["Composer options", "Message", "Send"] {
             try await assertWithin(usable, label, in: window, "AX5")
         }
-        let transcript = try XCTUnwrap(mountedTranscriptScrollView(in: window))
         XCTAssertTrue(transcript.isScrollEnabled)
         XCTAssertGreaterThan(transcript.contentSize.height, transcript.bounds.height, "Earlier rows must stay reachable by scrolling")
         attachHostedScreenshot(window, name: "outer-landscape-ax5")
