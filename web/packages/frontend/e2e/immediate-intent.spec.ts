@@ -209,7 +209,7 @@ test('a queued message the server could not send says why and waits for Retry', 
   await notice.getByRole('button', { name: 'Retry' }).click()
   await expect(page.locator('[data-notice="queue"]')).toHaveCount(0)
   await expect(notice).toHaveCount(0)
-  expect(waiting.requests).toEqual(['retry'])
+  await expect.poll(() => waiting.requests).toEqual(['retry'])
   expect(starts).toBe(0)
 })
 

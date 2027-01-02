@@ -50,14 +50,14 @@ test('consents to one exact bounded replay, cancels it, and keeps its results', 
   await shot('replay-consent')
   await dialog.getByRole('button', { name: 'Replay', exact: true }).click()
   await expect(region.getByRole('region', { name: 'Replay results' })).toContainText('Running')
-  expect(starts).toEqual([{ request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown, name: 'demo', baseline: plan.revisions[0]!.id, candidate: plan.revisions[1]!.id, case_ids: plan.cases.map((row) => row.id), route: plan.route, max_cost_usd: 0.5 }])
+  await expect.poll(() => starts).toEqual([{ request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown, name: 'demo', baseline: plan.revisions[0]!.id, candidate: plan.revisions[1]!.id, case_ids: plan.cases.map((row) => row.id), route: plan.route, max_cost_usd: 0.5 }])
   await expect(region.getByRole('button', { name: 'Replay saved checks' })).toBeDisabled()
   await region.getByRole('region', { name: 'Replay results' }).scrollIntoViewIfNeeded()
   await shot('replay-running')
   jobs = [{ ...running, state: 'cancelling', can_cancel: false }]
   await region.getByRole('button', { name: 'Cancel replay' }).click()
   await expect(region.getByRole('region', { name: 'Replay results' })).toContainText('Cancelling')
-  expect(cancels).toEqual([{ id: finished.id }])
+  await expect.poll(() => cancels).toEqual([{ id: finished.id }])
   jobs = [cancelled]
   await expect(region.getByRole('region', { name: 'Replay results' })).toContainText('Cancelled', { timeout: 15_000 })
   await expect(region.getByRole('region', { name: 'Replay results' })).toContainText('Skipped')

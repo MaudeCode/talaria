@@ -300,7 +300,7 @@ test('older Stable releases fold behind one node and install by version (TAL-946
   await page.screenshot({ path: testInfo.outputPath('versions-expanded.png'), fullPage: true })
   await agent.getByRole('button', { name: 'Install v0.21.6', exact: true }).click()
   await closeUpdating(page, 'Hermes Agent', 'Synthetic update complete')
-  expect(applied).toEqual([{ target: 'agent', agent_channel: 'stable', version: 'v0.21.6', tab_id: expect.any(String) }])
+  await expect.poll(() => applied).toEqual([{ target: 'agent', agent_channel: 'stable', version: 'v0.21.6', tab_id: expect.any(String) }])
   // The newest release is unchecked, so its Update opens the existing confirmation.
   await agent.getByRole('button', { name: 'Update Agent', exact: true }).click()
   const confirm = page.getByRole('alertdialog')
@@ -364,7 +364,7 @@ test('a Web update that drops the installed Agent names the range, offers the ne
   await page.screenshot({ path: testInfo.outputPath('agent-boundary-confirm.png') })
   await confirm.getByRole('button', { name: 'Update anyway', exact: true }).click()
   await closeUpdating(page, 'Talaria Web', 'Synthetic update complete')
-  expect(bodies).toEqual([
+  await expect.poll(() => bodies).toEqual([
     { target: 'webui', channel: 'stable', version: '1.18.0', tab_id: expect.any(String) },
     { target: 'webui', channel: 'stable', tab_id: expect.any(String) },
     { target: 'webui', channel: 'stable', confirmed_web_version: '1.19.0', tab_id: expect.any(String) },

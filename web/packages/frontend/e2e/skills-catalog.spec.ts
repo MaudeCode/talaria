@@ -34,7 +34,7 @@ test('resolved duplicate skills render separately and send the selected identity
   await page.getByRole('switch', { name: /^a\/one$/ }).click()
   await expect(page.getByRole('switch', { name: /^a\/one$/ })).not.toBeChecked()
   await expect(page.getByRole('switch', { name: /^b\/two$/ })).toBeChecked()
-  expect(toggles).toEqual([{ name: 'a/one', enabled: false }])
+  await expect.poll(() => toggles).toEqual([{ name: 'a/one', enabled: false }])
   await page.screenshot({ path: testInfo.outputPath('skills-after.png') })
   await page.getByRole('button', { name: /b\/two/ }).click()
   await expect(page.getByLabel('Skill content')).toHaveValue('Second copy')

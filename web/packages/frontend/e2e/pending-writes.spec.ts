@@ -47,5 +47,5 @@ test('staged writes show on the Skills and Memory pages and leave once approved 
   await memories.getByRole('button', { name: 'Reject' }).click()
   await expect(memories).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('memory-after.png') })
-  expect(reviews).toEqual([{ verb: 'approve', kind: 'skills', writes: [{ id: (skill as { id: string }).id, revision: (skill as { revision: string }).revision }] }, { verb: 'reject', kind: 'memory', writes: [{ id: 'f00dcafe', revision: 'b'.repeat(64) }] }])
+  await expect.poll(() => reviews).toEqual([{ verb: 'approve', kind: 'skills', writes: [{ id: (skill as { id: string }).id, revision: (skill as { revision: string }).revision }] }, { verb: 'reject', kind: 'memory', writes: [{ id: 'f00dcafe', revision: 'b'.repeat(64) }] }])
 })

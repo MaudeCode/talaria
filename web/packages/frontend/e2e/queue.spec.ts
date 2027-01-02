@@ -80,9 +80,9 @@ test('queued messages can be edited, deleted and reordered, and a page reloaded 
   await expect(rows(page)).toHaveText(['First', 'Third, edited'])
   await page.keyboard.press('ArrowDown')
   await expect(rows(page)).toHaveText(['Third, edited', 'First'])
-  await expect.poll(run.waiting.texts).toEqual(['Third, edited', 'First'])
   // The drag sent the one move it ended on.
-  expect(run.waiting.requests).toEqual(['add', 'add', 'add', 'remove', 'edit', 'move', 'move', 'move'])
+  await expect.poll(() => run.waiting.requests).toEqual(['add', 'add', 'add', 'remove', 'edit', 'move', 'move', 'move'])
+  expect(run.waiting.texts()).toEqual(['Third, edited', 'First'])
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(chip(page).getByRole('button')).toBeFocused()

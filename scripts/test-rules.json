@@ -212,6 +212,16 @@
       ],
       "message": "test-audit snapshot: await the confirmed Create Backup action before checking cancellation text or counting the request (docs/testing.md)"
     },
+    "snapshot-recorded-request": {
+      "paths": [
+        "web/packages/frontend/e2e/"
+      ],
+      "patterns": [],
+      "multilinePatterns": [
+        "^[^\\n]*\\.(?:click|press|tap|check|uncheck|fill|dragTo|selectOption|setInputFiles)\\([^\\n]*\\n(?:(?![^\\n]*\\bpoll\\(|[ \\t]*\\})[^\\n]*\\n){0,2}?[ \\t]*expect\\([\\w$.]+\\)\\.toEqual\\(\\[(?!\\])"
+      ],
+      "message": "test-audit snapshot: wait for a request a route handler records, await expect.poll(() => writes).toEqual([...]); an optimistic change shows before its request reaches the handler (docs/testing.md)"
+    },
     "snapshot-agent-restore-confirmation": {
       "paths": [
         "web/packages/server/src/api/agent-backup.test.ts"

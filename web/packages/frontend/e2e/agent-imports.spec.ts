@@ -31,6 +31,6 @@ test('TAL-1826: a Grok Bot export previews through the file input and an unavail
   await dialog.getByLabel('Export file').setInputFiles({ name: 'grok-bot-export-account-health.json', mimeType: 'application/json', buffer: Buffer.from('{"format":"grok-bot-export"}') })
   await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
   await expect(dialog.getByText('Routine (paused task)', { exact: true })).toBeVisible()
-  expect(calls).toEqual([{ agent: 'grok-bot', export_text: '{"format":"grok-bot-export"}' }])
+  await expect.poll(() => calls).toEqual([{ agent: 'grok-bot', export_text: '{"format":"grok-bot-export"}' }])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

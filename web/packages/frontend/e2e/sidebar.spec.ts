@@ -1,6 +1,6 @@
 import type { SettingsSectionId } from '@maudecode/talaria-web-contracts'
 import type { Page } from '@playwright/test'
-import { DUO_VIEWPORTS, SETTINGS_MENU, expect, openSidebar, settle, test } from './fixtures'
+import { DUO_VIEWPORTS, SETTINGS_MENU, expect, hold, openSidebar, settle, test } from './fixtures'
 import { routeProviders } from './providers'
 
 /** TAL-1867: one left column on every page, expanded or as an icon rail, tiled from 641px and a drawer below. */
@@ -500,16 +500,16 @@ test('A provider page pins from the server projection, shows a choice at once an
   await expect(picker.getByRole('switch')).toHaveCount(4)
   try {
     // The choice shows while the write is still held, before the server has answered.
-    let release!: () => void
+    const pinning = hold()
     await page.route('**/api/settings', async (route) => {
-      if (route.request().method() === 'POST') await new Promise<void>((resolve) => { release = resolve })
+      if (route.request().method() === 'POST') await pinning.gate
       await route.fallback()
     })
     await source('Claude').click()
     await expect(source('Claude')).toBeChecked()
     projection = { sidebar_source_ids: ['qsrc_weekly'], sidebar_can_pin: true }
     const read = reread()
-    release()
+    pinning.release()
     await expect.poll(async () => (await (await page.request.get('/api/settings')).json() as { sidebar_quota_sources: string[] }).sidebar_quota_sources).toEqual(['qsrc_weekly'])
     await read
     await page.unroute('**/api/settings')
