@@ -1280,14 +1280,17 @@ final class SettingsPlacementHostedTests: XCTestCase {
         _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "auxiliary-edit-model" }
         XCTAssertNotNil(HostedAccessibility.toolbarItem("Cancel", in: window))
         _ = try await requireElement(in: window) { HostedAccessibility.identifier(of: $0) == "auxiliary-edit-reasoning" }
-        settle(0.3)
+        let saveReady = await awaitCondition {
+            navigation.viewControllers.count == 3 && HostedAccessibility.toolbarAction("Save", in: window) != nil
+        }
+        XCTAssertTrue(saveReady, "The task editor must settle with Save before capturing and saving")
         attachHostedScreenshot(window, name: "settings-auxiliary-task-draft")
         let save = try XCTUnwrap(HostedAccessibility.toolbarAction("Save", in: window))
         XCTAssertTrue(HostedAccessibility.activate(save))
         let returned = await awaitCondition { navigation.viewControllers.count == 2 }
         XCTAssertTrue(returned, "Save returns from the task editor to the task list")
         _ = try await requireElement(in: window) { $0.accessibilityLabel?.hasPrefix("Vision") == true && $0.accessibilityLabel?.contains("fixture-model") == true }
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "settings-auxiliary-model-saved")
     }
 
