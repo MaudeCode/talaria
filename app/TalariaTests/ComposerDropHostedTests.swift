@@ -176,10 +176,13 @@ final class ComposerDropHostedTests: XCTestCase {
         // Files hands over the file itself rather than its URL, so text contents still make an attachment.
         operation = try await drop([try filesProvider(try temporaryFile(named: "dropped-report.txt"))], in: window)
         XCTAssertEqual(operation, .copy)
-        _ = try await requireElement(in: window, label: "Remove attachment dropped-report.txt", "The file from Files was not staged")
+        let report = try await requireElement(in: window, label: "Remove attachment dropped-report.txt", "The file from Files was not staged")
+        let quietReportFrame = await awaitQuiet {
+            window.convert(report.accessibilityFrame, from: window.screen.coordinateSpace)
+        }
+        XCTAssertNotNil(quietReportFrame, "The staged attachment strip did not settle")
 
         XCTAssertEqual(composerDraftText(in: window), "Hello dropped worldhttps://example.com/page ", "An attachment drop changed the draft")
-        settle(1)
         attachHostedScreenshot(window, name: "composer-drops-\(Int(size.width))x\(Int(size.height))")
     }
 
@@ -213,7 +216,7 @@ final class ComposerDropHostedTests: XCTestCase {
         let operation = delegate.dropInteraction?(interaction, sessionDidUpdate: session).operation ?? .cancel
         settle()
         if let hoverScreenshot {
-            settle(0.3)
+            commitDisplay(of: window)
             attachHostedScreenshot(window, name: hoverScreenshot)
         }
         if operation == .copy || operation == .move {
