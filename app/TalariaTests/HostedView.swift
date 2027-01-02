@@ -57,33 +57,69 @@ struct HostedVariant {
 /// is sized for instead, whatever the device's posture (TAL-1547).
 @MainActor
 enum HostedScene {
-    /// Set once the host's scene could not be brought back to the foreground: every later hosted test skips at once
-    /// instead of failing the same way after its own wait.
-    private static var lostForeground = false
+    /// Tracks whether the host lost the foreground, and whether a running test already reported that failure.
+    enum ForegroundLoss: Equatable {
+        case none
+        case outsideTest
+        case reportedByTest
+    }
+
+    /// Set once the host's scene could not be brought back to the foreground. A failure outside any test (bundle or
+    /// class warm-up) bails out remaining warm-up calls without waiting again, while the first hosted test still fails
+    /// by name with the scene states; every later hosted test then skips at once (TAL-2347, TAL-3659).
+    static var foregroundLoss: ForegroundLoss = .none
+
+    /// Identity of the test case XCTest is currently running, maintained by `HostedTestBundle` via `XCTestObservation`.
+    static var activeTestCaseID: ObjectIdentifier?
 
     /// The host's scene once it is in the foreground; a test can start before the scene connects. A simulator
     /// SpringBoard that restarts mid-run leaves the host running in the background, where no hosted window draws, and
     /// nothing else brings it back, so a backgrounded host is opened again (TAL-2347).
-    static func current(file: StaticString = #filePath, line: UInt = #line) throws -> UIWindowScene {
+    static func current(
+        connectedScenes: @MainActor () -> [UIScene] = { Array(UIApplication.shared.connectedScenes) },
+        reopen: @MainActor () -> Bool = { reopenHost() },
+        timeout: TimeInterval = 10,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws -> UIWindowScene {
         func scene() -> UIWindowScene? {
-            UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }
+            connectedScenes().lazy.compactMap { $0 as? UIWindowScene }
                 .first { $0.activationState == .foregroundActive }
         }
-        if let scene = scene() { return scene }
-        if lostForeground { throw XCTSkip("An earlier hosted test failed because the test host left the foreground") }
+        if let scene = scene() {
+            foregroundLoss = .none
+            return scene
+        }
+        let inTest = activeTestCaseID != nil
+        switch foregroundLoss {
+        case .reportedByTest:
+            throw XCTSkip("An earlier hosted test failed because the test host left the foreground")
+        case .outsideTest where !inTest:
+            throw XCTSkip("The test host left the foreground during warm-up")
+        case .none, .outsideTest:
+            break
+        }
         var reopened = false
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(timeout)
         while scene() == nil, Date() < deadline {
             // A host leaving for another app passes through inactive first, so watch for the background throughout.
-            if !reopened, UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .background }) {
+            if !reopened, connectedScenes().contains(where: { $0.activationState == .background }) {
                 reopened = true
-                print("The test host's scene was in the background; reopened: \(reopenHost())")
+                print("The test host's scene was in the background; reopened: \(reopen())")
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
-        lostForeground = scene() == nil
-        let states = UIApplication.shared.connectedScenes.map { "\($0.activationState.rawValue)" }
-        return try XCTUnwrap(scene(), "The test host's scene never reached the foreground; scene states \(states)",
+        let found = scene()
+        if found != nil {
+            foregroundLoss = .none
+        } else {
+            foregroundLoss = inTest ? .reportedByTest : .outsideTest
+        }
+        let states = connectedScenes().map { "\($0.activationState.rawValue)" }
+        if !inTest, found == nil {
+            throw XCTSkip("The test host's scene never reached the foreground; scene states \(states)")
+        }
+        return try XCTUnwrap(found, "The test host's scene never reached the foreground; scene states \(states)",
                              file: file, line: line)
     }
 
@@ -843,6 +879,79 @@ final class HostedWindowTests: XCTestCase {
         let backgrounded = await awaitCondition { scene.activationState == .background }
         XCTAssertTrue(backgrounded, "Suspending left the host's scene \(scene.activationState.rawValue)")
         XCTAssertTrue(try HostedScene.current() === scene)
+    }
+
+    /// Losing the foreground during bundle or class warm-up (outside any test) must not mark the failure as reported:
+    /// the first hosted test still fails by name with the scene states, and later hosted tests skip (TAL-3659).
+    func testALostForegroundOutsideATestStillFailsTheFirstHostedTest() throws {
+        XCTAssertEqual(HostedScene.activeTestCaseID, ObjectIdentifier(self),
+                       "HostedTestBundle must track the running test case")
+        // Verify the real host is in the foreground before replacing process-wide state so an unrecovered real
+        // foreground loss fails this test rather than skipping under the simulated `.reportedByTest` marker.
+        let liveScene = try HostedScene.current()
+        let savedLoss = HostedScene.foregroundLoss
+        let savedTest = HostedScene.activeTestCaseID
+        defer {
+            HostedScene.foregroundLoss = savedLoss
+            HostedScene.activeTestCaseID = savedTest
+        }
+
+        // 1. Warm-up (outside any test) fails to find a foreground scene; a second warm-up call bails out immediately.
+        HostedScene.foregroundLoss = .none
+        HostedScene.activeTestCaseID = nil
+        XCTAssertThrowsError(try HostedScene.current(connectedScenes: { [] }, reopen: { false }, timeout: 0))
+        XCTAssertEqual(HostedScene.foregroundLoss, .outsideTest)
+        var secondWarmupReads = 0
+        XCTAssertThrowsError(try HostedScene.current(connectedScenes: {
+            secondWarmupReads += 1
+            return []
+        }, reopen: { false }, timeout: 0)) { error in
+            XCTAssertTrue(error is XCTSkip, "A second warm-up call after foreground loss must skip at once; got \(error)")
+        }
+        XCTAssertEqual(secondWarmupReads, 1, "Remaining warm-up calls must bail out after checking for a recovered scene")
+
+        // 2. First hosted test starts while the host is still out of the foreground: it fails by name, not with XCTSkip.
+        HostedScene.activeTestCaseID = ObjectIdentifier(self)
+        var reported: [String] = []
+        let expectForegroundFailure: (String) -> Void = { context in
+            let options = XCTExpectedFailure.Options()
+            options.isStrict = true
+            options.issueMatcher = { issue in
+                reported.append(issue.compactDescription)
+                return issue.compactDescription.contains("The test host's scene never reached the foreground; scene states []")
+            }
+            XCTExpectFailure(context, options: options) {
+                do {
+                    _ = try HostedScene.current(connectedScenes: { [] }, reopen: { false }, timeout: 0)
+                    XCTFail("Expected HostedScene.current to fail when no scene is in the foreground")
+                } catch let skip as XCTSkip {
+                    XCTFail("\(context) skipped instead of failing: \(skip.localizedDescription)")
+                } catch {
+                    // Expected XCTUnwrap failure error.
+                }
+            }
+        }
+        expectForegroundFailure("The first hosted test after a warm-up foreground loss")
+        XCTAssertEqual(HostedScene.foregroundLoss, .reportedByTest)
+        XCTAssertTrue(reported.last?.contains("The test host's scene never reached the foreground; scene states []") == true)
+
+        // 3. Subsequent hosted tests skip immediately once a test has reported the lost foreground.
+        XCTAssertThrowsError(try HostedScene.current(connectedScenes: { [] }, reopen: { false }, timeout: 0)) { error in
+            XCTAssertEqual((error as? XCTSkip)?.message,
+                           "An earlier hosted test failed because the test host left the foreground")
+        }
+
+        // 4. Returning to the foreground clears the lost-foreground state.
+        XCTAssertTrue(try HostedScene.current(connectedScenes: { [liveScene] }, reopen: { false }, timeout: 0) === liveScene)
+        XCTAssertEqual(HostedScene.foregroundLoss, .none)
+
+        // 5. Losing the foreground during a test still fails that test once and skips the rest.
+        expectForegroundFailure("A hosted test that loses the foreground mid-run")
+        XCTAssertEqual(HostedScene.foregroundLoss, .reportedByTest)
+        XCTAssertThrowsError(try HostedScene.current(connectedScenes: { [] }, reopen: { false }, timeout: 0)) { error in
+            XCTAssertEqual((error as? XCTSkip)?.message,
+                           "An earlier hosted test failed because the test host left the foreground")
+        }
     }
 }
 
