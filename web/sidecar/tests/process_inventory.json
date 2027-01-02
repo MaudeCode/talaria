@@ -1803,15 +1803,27 @@
     },
     "tests/test_gateway_sessions.py::test_real_owner_diagnostic_execution_modes": {
       "layer": "compatibility",
-      "reason": "Real disposable owners with a loopback provider and an audit hook in every managed worker. The two restart cases overlap the replacement's imports, then start it after the first owner exits. [controls] proves normal sessions read the whole profile. [ignore-config] proves ignore_config drops only its config. [restart-config] proves an ignore_config session's frozen policy survives an owner restart; [restart-safe] proves the same for a safe session. [safe] proves a safe turn runs in a fresh private worker that reads, imports and launches nothing from the profile, beside an ordinary session on the same owner, across cancel and interrupt. [safe-sibling] proves a sibling profile's own owner keeps its profile, environment and credential while a safe turn runs. [safe-error] proves the turn after a provider failure is still safe. Only the installed owner's creation policy and managed worker prove this.",
+      "reason": "One shared disposable owner with a loopback provider and an audit hook in every managed worker. [controls] proves normal sessions read the whole profile. [ignore-config] proves ignore_config drops only its config. [safe] proves a safe turn runs in a fresh private worker that reads, imports and launches nothing from the profile, beside an ordinary session on the same owner, across cancel and interrupt. [safe-error] proves the turn after a provider failure is still safe. Only the installed owner's creation policy and managed worker prove this.",
       "cases": [
         "[controls]",
         "[ignore-config]",
-        "[restart-config]",
-        "[restart-safe]",
         "[safe]",
-        "[safe-sibling]",
         "[safe-error]"
+      ]
+    },
+    "tests/test_gateway_sessions.py::test_real_owner_diagnostic_execution_modes_after_restart": {
+      "layer": "compatibility",
+      "reason": "One disposable owner seeds both frozen diagnostic policies, exits, and hands off to a pre-imported successor. [restart-safe] proves a safe session's frozen policy survives the restart; [restart-config] proves the same for ignore_config. Only the installed owner's restart recovery and managed worker prove this.",
+      "cases": [
+        "[restart-safe]",
+        "[restart-config]"
+      ]
+    },
+    "tests/test_gateway_sessions.py::test_real_owner_diagnostic_execution_modes_with_sibling": {
+      "layer": "compatibility",
+      "reason": "Two disposable sibling standalone profile owners with a loopback provider and a managed-worker audit hook prove a sibling profile's own owner keeps its profile, environment and credential while a safe turn runs.",
+      "cases": [
+        ""
       ]
     },
     "tests/test_goals_dispatch.py::test_goal_without_a_configured_budget_uses_the_agents_default": {

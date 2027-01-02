@@ -1,0 +1,1 @@
+{"skip": "Sidecar plugin-admission and diagnostic execution-mode tests share the warmed baseline venv and served owners to stay under the 25 s budget. No user-visible changes."}

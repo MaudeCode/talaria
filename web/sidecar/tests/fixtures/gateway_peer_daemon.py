@@ -13,7 +13,12 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--successor"]:
         # Only imports overlap the previous owner. Run the ordinary entry point
         # after the parent has reaped that owner, never on a closed pipe.
-        # The entry point loads the web server only as it starts. Load it here instead, beside the previous owner.
+        # The entry point loads the web server and session handlers lazily as it starts and accepts its first RPC.
+        # Load them here instead, beside the previous owner.
+        import gateway.session_authority  # noqa: F401
+        import gateway.session_controls  # noqa: F401
+        import gateway.session_local  # noqa: F401
+        import gateway.session_managed_worker  # noqa: F401
         import hermes_cli.web_server  # noqa: F401
         sys.argv.pop()
         if sys.stdin.buffer.read(1) != b"1":

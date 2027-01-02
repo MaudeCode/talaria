@@ -335,25 +335,44 @@ def test_selectors_stay_serial(project):
 
 @pytest.mark.parametrize('source', ['provisioned', 'installed', None])
 def test_the_pm_store_is_warmed_once_only_for_a_marked_case_and_reaches_every_worker(project, source):
-    # The provisioned PM tools seed the store; without them the Agent interpreter installs them once. It records each call.
+    # The provisioned PM home seeds the store (tools, uv cache and baseline install); without it the Agent interpreter
+    # installs them once. It records each call.
     calls = project / 'warm-calls'
     python = project / 'agent-python'
     python.write_text(f'#!/bin/sh\necho "$(cd "$HERMES_HOME" && pwd -P) $*" >> {calls}\n')
     python.chmod(0o755)
-    provisioned = project / 'agent.pm/tools'
+    pm_home = project / 'agent.pm'
+    provisioned = pm_home / 'tools'
     provisioned.mkdir(parents=True)
     (provisioned / 'facts.json').write_text('{"uv": "provisioned"}')
+    install = pm_home / 'installs/abc123'
+    (install / 'environments/gen1/venv').mkdir(parents=True)
+    (install / 'environments/gen1/venv/pyvenv.cfg').write_text('home = /bin\n')
+    (install / 'facts.json').write_text(json.dumps({
+        'packages': {'venv': {'environment': str(pm_home.resolve() / 'installs/abc123/environments/gen1/venv')}},
+    }))
     seen = project / 'seen'
     seen.mkdir()
     (project / 'tests/test_store.py').write_text(
-        "import os, pathlib, pytest\n"
+        "import json, os, pathlib, pytest\n"
+        "from suite_runner import link_pm_store\n"
         + "".join(f"{'@pytest.mark.pm_store' if source and n == 0 else ''}\n"
-                  f"def test_{n}():\n"
+                  f"def test_{n}(tmp_path):\n"
                   f"    store = os.environ.get('TALARIA_PM_STORE', '')\n"
                   f"    pathlib.Path({str(seen)!r}, '{n}').write_text(store)\n"
                   f"    tools = pathlib.Path(store, 'tools', 'facts.json')\n"
                   f"    if store and tools.exists(): pathlib.Path({str(seen)!r}, 'tools').write_text(tools.read_text())\n"
                   f"    if store: assert not pathlib.Path(store, 'tools').is_symlink()\n"
+                  f"    if store and {n == 0!r}:\n"
+                  f"        home = tmp_path / 'case-home'\n"
+                  f"        link_pm_store(home, pathlib.Path(store))\n"
+                  f"        facts = home / 'installs/abc123/facts.json'\n"
+                  f"        if facts.is_file():\n"
+                  f"            env_path = json.loads(facts.read_text())['packages']['venv']['environment']\n"
+                  f"            assert env_path == str(home.resolve() / 'installs/abc123/environments/gen1/venv')\n"
+                  f"            assert pathlib.Path(env_path, 'pyvenv.cfg').is_file()\n"
+                  f"            assert not pathlib.Path(env_path).is_symlink()\n"
+                  f"            pathlib.Path({str(seen)!r}, 'seeded').write_text('yes')\n"
                   for n in range(3)))
     (project / 'tests/test_other.py').write_text("def test_other(): pass\n")
     result = subprocess.run([str(project / 'scripts/test.sh')], capture_output=True, text=True, timeout=EVENT_CEILING, env={
@@ -366,11 +385,12 @@ def test_the_pm_store_is_warmed_once_only_for_a_marked_case_and_reaches_every_wo
         assert not calls.exists(), 'a provisioned Agent must not install the PM tools again'
         # Each worker saw a copy (asserted in the case), so no case writes the Agent cache.
         assert (seen / 'tools').read_text() == '{"uv": "provisioned"}'
+        assert (seen / 'seeded').read_text() == 'yes'
     elif source == 'installed':
         [warmed] = calls.read_text().splitlines()
         [store] = stores
         assert Path(store).name == 'pm-store', store
-        assert warmed == os.path.realpath(store) + ' -m pm.cli install uv python', 'the install must fill the store the workers are given'
+        assert warmed == os.path.realpath(store) + ' -m pm.cli install uv python venv', 'the install must fill the store the workers are given'
     else:
         assert not calls.exists() and stores == {''}
 
