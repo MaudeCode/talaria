@@ -841,9 +841,9 @@ final class TranscriptHostedTests: XCTestCase {
         let settledDetail = try Self.subagentDetail("settled")
         UITestFixtureURLProtocol.sessionDetail.withLock { $0 = settledDetail }
         _ = try await requireElement(in: window, label: "All fixed.", "The settled scene never replaced the running one")
+        commitDisplay(of: window)
         XCTAssertEqual(HostedAccessibility.element(in: window, label: "Worked for 12s")?.accessibilityHint, "Double tap to expand details.",
                        "The reread reopened the turn the reader collapsed")
-        settle(0.3)
         attachHostedScreenshot(window, name: "running-subagent-settled")
     }
 
@@ -859,7 +859,7 @@ final class TranscriptHostedTests: XCTestCase {
         // The web search is its own group of one call, shown inline after the prose rather than folded into the first group.
         let search = await awaitElement(in: window) { $0.accessibilityLabel?.contains("swift concurrency") == true }
         XCTAssertNotNil(search, "The second group's call is not shown on its own")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "activity-groups-collapsed")
         HostedAccessibility.activate(first)
         let merged = try await requireElement(in: window, label: "Read files", "The merged reads are not one row")
@@ -867,12 +867,12 @@ final class TranscriptHostedTests: XCTestCase {
         let shell = await awaitCondition { labels().contains { $0.contains("ls -la") } }
         XCTAssertTrue(shell, "The command is not its own row in the group")
         XCTAssertFalse(labels().contains { $0.contains("beta.swift") }, "The merged reads are not folded into their row")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "activity-groups-merged-folded")
         HostedAccessibility.activate(merged)
         let opened = await awaitCondition { ["alpha.swift", "beta.swift", "gamma.swift"].allSatisfy { target in labels().contains { $0.contains(target) } } }
         XCTAssertTrue(opened, "The merged row does not open to each call: \(labels())")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "activity-groups-merged-open")
     }
 
@@ -928,7 +928,7 @@ final class TranscriptHostedTests: XCTestCase {
         let call = try await requireElement(in: window, "The question's row is missing") {
             $0.accessibilityLabel?.contains("Asked") == true && $0.accessibilityHint == "Double tap to expand details."
         }
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "answered-question-settled")
         HostedAccessibility.activate(call)
         let opened = await awaitCondition { HostedAccessibility.elements(in: window).contains { $0.accessibilityHint == "Double tap to collapse details." } }
@@ -960,7 +960,7 @@ final class TranscriptHostedTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(control.accessibilityFrame.height.rounded(), 44, "The control is not an activity row's height")
         XCTAssertEqual(control.accessibilityFrame.minX, row.accessibilityFrame.minX, accuracy: 0.5, "The control does not share the activity row's leading edge")
         XCTAssertEqual(HostedAccessibility.identifier(of: control), "transcript-earlier-steps")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "earlier-steps")
 
         HostedAccessibility.activate(control)
@@ -998,13 +998,13 @@ final class TranscriptHostedTests: XCTestCase {
         XCTAssertTrue(loading.accessibilityTraits.contains(.notEnabled), "The loading control still takes taps")
         let held = await awaitCondition { UITestFixtureHold.shared.pendingCount == 1 }
         XCTAssertTrue(held, "The page read was not held")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "earlier-steps-loading")
         fixture.releaseHeldLoads()
 
         let retry = try await control("Retry")
         XCTAssertFalse(retry.accessibilityTraits.contains(.notEnabled), "Retry does not take taps")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "earlier-steps-retry")
 
         UITestFixtureURLProtocol.anchorScenePageStatus.withLock { $0 = 200 }
@@ -1017,7 +1017,7 @@ final class TranscriptHostedTests: XCTestCase {
         XCTAssertTrue(loaded, "Retry did not load the earlier rows")
         let remaining = HostedAccessibility.elements(in: window).filter { HostedAccessibility.identifier(of: $0) == "transcript-earlier-steps" }
         XCTAssertEqual(remaining.map(\.accessibilityLabel), ["Earlier steps (2)"], "The other turn no longer offers its untouched steps")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "earlier-steps-loaded")
     }
 
@@ -1779,7 +1779,10 @@ extension TranscriptHostedTests {
         }
         let mounted = await awaitCondition { blocks().count == 2 && blocks().allSatisfy { $0.contentSize.width > 0 } }
         XCTAssertTrue(mounted, "The code blocks never mounted")
-        settle(0.2)
+        let settled = await awaitQuiet {
+            blocks().map { [$0.convert($0.bounds, to: window).width, $0.convert($0.bounds, to: window).midX, $0.contentSize.width] }
+        }
+        XCTAssertNotNil(settled, "The code blocks kept resizing")
         return (window, blocks())
     }
 
