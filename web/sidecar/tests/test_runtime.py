@@ -12,7 +12,7 @@ import json
 import pytest
 
 from agent_fork import ForkedProcess, supported
-from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent, run_agent, stub_agent_cli
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, patch_subprocess_run, requires_agent, run_agent, stub_agent_cli
 from talaria_sidecar import SIDECAR_RPC_VERSION
 from talaria_sidecar.runtime import read_pin
 
@@ -367,7 +367,7 @@ def test_runtime_refusal_only_reports_verified_source_changes(tmp_path, monkeypa
             result = subprocess.CompletedProcess([], 0, str(runtime.agent_dir) if result == 'root' else result, '')
         results.append(result)
     monkeypatch.setattr(module, 'git_executable', lambda: 'git')  # the scripted runs answer Git alone
-    monkeypatch.setattr(subprocess, 'run', Mock(side_effect=results))
+    patch_subprocess_run(monkeypatch, module, Mock(side_effect=results))
     if not changed and not diagnostic:
         runtime.ensure_current()
         assert not caplog.records

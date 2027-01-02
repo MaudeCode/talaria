@@ -496,6 +496,18 @@
       "file": "web/sidecar/tests/agent_fork.py",
       "count": 1,
       "reason": "No verdict waits on it: a helper that does not load or answer in time is replaced by an ordinary start."
+    },
+    {
+      "rule": "leak-global-subprocess-run",
+      "file": "web/sidecar/tests/test_suite_runner.py",
+      "count": 1,
+      "reason": "The synthetic standalone pytest file string verifies that a mocked subprocess.run does not trigger the suite runner's process launch audit hook."
+    },
+    {
+      "rule": "leak-global-subprocess-run",
+      "file": "web/sidecar/tests/fixtures/gateway_shell_policy.py",
+      "count": 1,
+      "reason": "Runs in an isolated child Agent interpreter without pytest or conftest.py as a process-wide subprocess.run tripwire around gateway.session_shell."
     }
   ]
 }

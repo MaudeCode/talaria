@@ -13,9 +13,21 @@ from contextlib import contextmanager
 
 import pytest
 
-from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, process_snapshot, run_agent, start_agent, wait_for
-from suite_runner import EVENT_CEILING
+from conftest import AGENT_DIR, AGENT_PYTHON, SidecarProcess, fake_module, patch_subprocess_run, process_snapshot, run_agent, start_agent, wait_for
+from suite_runner import EVENT_CEILING, case_layer
 from test_agent_mutation import agent_lifetime, native_agent, rpc, wait_for_agent_exit, supervised_inventory
+
+
+@pytest.fixture(autouse=True)
+def isolated_fast_git_executable(request):
+    """Fast-layer Agent update tests fake Git and never depend on host PATH or macOS xcode-select."""
+    if case_layer(request.node.nodeid) != 'fast':
+        yield
+        return
+    from talaria_sidecar import agent_mutation as mutation
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(mutation, 'git_executable', lambda *args, **kwargs: 'git')
+        yield
 
 
 def test_snapshot_excludes_an_unreaped_dead_child_with_a_readable_birth(supervised_inventory, monkeypatch):
@@ -35,7 +47,7 @@ def test_a_busy_host_lists_its_processes_slowly_and_custody_still_reads_them(mon
             raise subprocess.TimeoutExpired(argv, timeout)
         return subprocess.CompletedProcess(argv, 0, '41002 41001\n', '')
 
-    monkeypatch.setattr(subprocess, 'run', slow)
+    patch_subprocess_run(monkeypatch, services, slow)
     assert services._process_table() == {41002: 41001}
 
 
@@ -146,7 +158,7 @@ def test_snapshot_refuses_unsafe_identity_evidence(supervised_inventory, monkeyp
 @pytest.mark.parametrize('output', ['', 'unreadable', '41001 x\n'])
 def test_snapshot_refuses_unreadable_or_empty_inventory(supervised_inventory, monkeypatch, output):
     from talaria_sidecar import agent_services as services
-    monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: subprocess.CompletedProcess(a, 0, output, ''))
+    patch_subprocess_run(monkeypatch, services, lambda *a, **kw: subprocess.CompletedProcess(a, 0, output, ''))
     with pytest.raises(RuntimeError, match='inventory is empty|inventory is unreadable'):
         services.snapshot(dict(pid=41002, service_pid=41001))
 
@@ -1907,7 +1919,7 @@ os.execv({real_git!r},[{real_git!r},*sys.argv[1:]])
 @pytest.mark.parametrize('eviction_first', [True, False], ids=['spliced', 'bound-later'])
 def test_native_source_repair_evaluates_a_spliced_launch_repair_from_the_baseline(tmp_path, monkeypatch, eviction_first):
     """Agent v1.0.5 builds _CLOSURE_REPAIR as literal + _MODULE_EVICTION + literal; only earlier string bindings splice in."""
-    from talaria_sidecar.agent_mutation import _native_source_repair
+    from talaria_sidecar import agent_mutation as mutation
     base = 'a' * 40
     eviction = '_MODULE_EVICTION = """\'evicted\', """\n'
     closure = '_CLOSURE_REPAIR = """\ndef _hermes_closure_repair():\n    raise LookupError((""" + _MODULE_EVICTION + """__MARKER__, __CLOSURE__, __ROOT__))\n"""\n'
@@ -1922,14 +1934,14 @@ def test_native_source_repair_evaluates_a_spliced_launch_repair_from_the_baselin
     def git(argv, **kwargs):
         verb, arg = argv[-2:]
         return subprocess.CompletedProcess(argv, 0, base if verb == 'rev-parse' else files[arg.removeprefix(base + ':')], '')
-    monkeypatch.setattr(subprocess, 'run', git)
+    patch_subprocess_run(monkeypatch, mutation, git)
     if eviction_first:
         with pytest.raises(LookupError) as repaired:
-            _native_source_repair(tmp_path)
+            mutation._native_source_repair(tmp_path)
         assert repaired.value.args[0] == ('evicted', 'hermes-update-pull', ('hermes_cli/_early_recovery.py',), str(tmp_path))
     else:
         with pytest.raises(RuntimeError, match='no complete native launch-repair procedure'):
-            _native_source_repair(tmp_path)
+            mutation._native_source_repair(tmp_path)
 
 
 def test_loaded_runtime_acknowledgement_is_required_before_repair_intent_is_cleared(tmp_path):
@@ -1970,7 +1982,7 @@ def test_loaded_service_is_never_booted_out_or_bootstrapped_again(supervised_inv
     entry['config_stamp'] = services._config_stamp(entry)
     calls = []
     monkeypatch.setattr(services, '_service_pid', lambda entry: (True, 41003))
-    monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: (calls.append(argv), subprocess.CompletedProcess(argv, 0, '', ''))[1])
+    patch_subprocess_run(monkeypatch, services, lambda argv, **kwargs: (calls.append(argv), subprocess.CompletedProcess(argv, 0, '', ''))[1])
     services._start(entry, pause)
     assert calls == [['launchctl', 'kickstart', 'gui/12345/synthetic.dashboard']]
 
@@ -2921,7 +2933,7 @@ def test_start_accepts_only_the_launch_file_the_agent_regenerated(gateway_succes
     else:
         assert recovery.refresh_launch_files(refresh) == ''
     monkeypatch.setattr(services, '_service_pid', lambda entry: (False, None))
-    monkeypatch.setattr(subprocess, 'run', lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, '', ''))
+    patch_subprocess_run(monkeypatch, services, lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, '', ''))
     # edited-before: the refresh overwrote the edit with the Agent's own definition, which is what starts.
     if case in {'agent', 'edited-before', 'crash', 'unmarked-agent', 'unit-retires-replace-dropin'}:
         services._start(entry, pause)
@@ -3013,7 +3025,7 @@ def backend_stop(supervised_inventory, monkeypatch):
         subprocess.CompletedProcess(argv, 0, model['configuration'], '') if 'cat' in argv else spawn()))
     fake_module(monkeypatch, 'hermes_cli.update_cmd_fleet_unit_budget', UNIT_JOB_STILL_RUNNING=124,
                 run_unit_job=lambda manage, scope, verb, unit, *, timeout: spawn())
-    original_run = subprocess.run
+    original_run = services.subprocess.run
 
     def command(argv, **kwargs):
         if argv[:1] == ['launchctl']:
@@ -3021,7 +3033,7 @@ def backend_stop(supervised_inventory, monkeypatch):
             return subprocess.CompletedProcess(argv, 0, '', '')
         return original_run(argv, **kwargs)
 
-    monkeypatch.setattr(subprocess, 'run', command)
+    patch_subprocess_run(monkeypatch, services, command)
 
     def request(candidate, action=None, permit=None):
         events.append(action or 'identity')
@@ -3290,7 +3302,7 @@ def test_worker_lets_an_acknowledged_gateway_finish_past_the_former_cutoff(mutat
     pause._alive = lambda pid, ct: pid in parents
     pause._ask_to_drain = lambda e: events.append('gateway-drain') or True
     pause._drain_budget = lambda: NATIVE_BUDGET
-    backend_run = subprocess.run
+    backend_run = services.subprocess.run
     def supervisor(argv, **kwargs):
         if argv[:2] == ['launchctl', 'kickstart'] and argv[2].endswith('/synthetic.gateway'):
             events.append('gateway-start')
@@ -3298,7 +3310,7 @@ def test_worker_lets_an_acknowledged_gateway_finish_past_the_former_cutoff(mutat
             parents.update({44001: 1, 44002: 44001, 44005: 44002})
             return subprocess.CompletedProcess(argv, 0, '', '')
         return backend_run(argv, **kwargs)
-    monkeypatch.setattr(subprocess, 'run', supervisor)
+    patch_subprocess_run(monkeypatch, services, supervisor)
     home_matches = services._gateway_home_matches
     readiness_probes = 0
     def home_check(home, runtime, owner):
@@ -4139,3 +4151,35 @@ def test_systemd_backend_scope_fallback_and_fail_closed(supervised_inventory, mo
         with pytest.raises(RuntimeError, match=r'hermes-dashboard\.service scope/management authority is unverified\.'):
             services.backend_entry(row, {home}, pause, identity)
         assert observed_cmds == []
+
+
+@pytest.mark.parametrize('surface', ['worker', 'native-source-repair'])
+def test_fast_agent_update_tests_never_probe_macos_xcode_select(request, tmp_path, monkeypatch, surface):
+    """TAL-3359: fast Agent update tests stay off host PATH and xcode-select, including on Linux CI."""
+    from talaria_sidecar import agent_mutation as mutation, git
+    apple_bin = tmp_path / 'apple-bin'
+    apple_bin.mkdir()
+    apple_git = apple_bin / 'git'
+    apple_git.write_text('#!/bin/sh\n')
+    apple_git.chmod(0o755)
+    monkeypatch.setattr(git, 'PLATFORM', 'darwin')
+    monkeypatch.setattr(git, 'APPLE_GIT', str(apple_git))
+    monkeypatch.setattr(git, '_selected', None)
+    monkeypatch.setenv('PATH', str(apple_bin))
+    monkeypatch.delenv('DEVELOPER_DIR', raising=False)
+    monkeypatch.setitem(sys.modules, 'hermes_platform.resolver.git', None)
+
+    if surface == 'worker':
+        run, model, _, _, _, _, _ = request.getfixturevalue('mutation_worker')
+        replies = run([{'action': 'git', 'args': ['merge', '--ff-only', model['target']]}, {'action': 'sync'}])
+        assert all(reply['ok'] for reply in replies), replies
+        assert model['head'] == model['target']
+        return
+
+    base = 'a' * 40
+    repo = tmp_path / 'repair-repo'
+    (repo / '.git').mkdir(parents=True)
+    (repo / '.git/hermes-update-pull').write_text(f'pre={base}\ntarget={base}\npid=1\n')
+    patch_subprocess_run(monkeypatch, mutation, lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, base if argv[-2] == 'rev-parse' else '', ''))
+    with pytest.raises(RuntimeError, match='no complete native launch-repair procedure'):
+        mutation._native_source_repair(repo)

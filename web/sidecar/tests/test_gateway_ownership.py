@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import fake_module
+from conftest import fake_module, patch_subprocess_run
 from talaria_sidecar import agent_services as services
 from talaria_sidecar.methods import gateway
 
@@ -130,7 +130,7 @@ def test_listener_state_reads_the_darwin_socket_inventory(monkeypatch: pytest.Mo
         calls.append(cmd)
         return subprocess.CompletedProcess(cmd, returncode, stdout, "")
 
-    monkeypatch.setattr(subprocess, "run", run)
+    patch_subprocess_run(monkeypatch, services, run)
     assert services.listener_state(4242, 8642) == expected
     assert calls == [["/usr/sbin/lsof", "-nP", "-iTCP:8642", "-sTCP:LISTEN", "-Fp"]]
     # The update path keeps requiring sole ownership.

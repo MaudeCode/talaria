@@ -504,6 +504,26 @@ def fake_module(monkeypatch: pytest.MonkeyPatch, name: str, /, **attrs) -> types
     return module
 
 
+class _SubprocessProxy:
+    """Module-scoped view of ``subprocess`` with only ``run`` replaced."""
+
+    def __init__(self, wrapped, run):
+        self._wrapped = wrapped
+        self.run = run
+
+    def __getattr__(self, name: str):
+        return getattr(self._wrapped, name)
+
+
+def patch_subprocess_run(monkeypatch: pytest.MonkeyPatch, module: types.ModuleType, run) -> None:
+    """Replace ``module.subprocess.run`` without mutating the process-wide ``subprocess`` module.
+
+    Other modules (such as ``talaria_sidecar.git``) keep the real ``subprocess.run``, so an unrelated
+    launch cannot leak into this module's fake and is caught by the fast-layer process guard.
+    """
+    monkeypatch.setattr(module, "subprocess", _SubprocessProxy(module.subprocess, run))
+
+
 def stub_agent_cli(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stand in for the ``hermes_cli`` package and the native model catalog ``AgentRuntime.load`` imports before run_agent."""
     fake_module(monkeypatch, "hermes_cli.models")

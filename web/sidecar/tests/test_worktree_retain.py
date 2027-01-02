@@ -10,6 +10,7 @@ import sys
 
 import pytest
 
+from conftest import patch_subprocess_run
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import worktree
 from talaria_sidecar.methods.worktree import _admin_dir, _take_lock, retain_all
@@ -108,7 +109,7 @@ def test_an_agent_that_cannot_neutralize_repo_filters_refuses_a_repo_that_config
     # Security, fail closed: an older Agent still loads with only a warning, and its checkout would run these programs.
     monkeypatch.setitem(sys.modules, "hermes_cli._subprocess_compat", None)  # the v0.21.6 neutralizer is missing
     monkeypatch.setattr(worktree, "git_executable", lambda: "git")  # the scripted run answers Git alone
-    monkeypatch.setattr(worktree.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, code, stdout, ""))
+    patch_subprocess_run(monkeypatch, worktree, lambda *args, **kwargs: subprocess.CompletedProcess(args, code, stdout, ""))
     if refused:
         with pytest.raises(RpcError) as refusal:
             worktree._refuse_unneutralized_repo_filters("/synthetic/repo")

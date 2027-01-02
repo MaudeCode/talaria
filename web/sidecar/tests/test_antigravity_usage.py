@@ -8,6 +8,7 @@ import subprocess
 
 import pytest
 
+from conftest import patch_subprocess_run
 from talaria_sidecar import antigravity_usage as agy
 
 # `agy usage --json` 1.5.22 output, as recorded by T3 Code (descriptions trimmed), plus a non-window bucket.
@@ -54,7 +55,7 @@ def home(tmp_path, monkeypatch):
 
 
 def _run(monkeypatch, fake: FakeAgy) -> dict:
-    monkeypatch.setattr(agy.subprocess, "run", fake)
+    patch_subprocess_run(monkeypatch, agy, fake)
     return agy.account()
 
 
@@ -83,7 +84,7 @@ def test_one_read_answers_every_poll_for_five_minutes(home, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(agy.time, "monotonic", lambda: clock[0])
     fake = FakeAgy(stdout=json.dumps(USAGE_OUTPUT))
-    monkeypatch.setattr(agy.subprocess, "run", fake)
+    patch_subprocess_run(monkeypatch, agy, fake)
 
     first = agy.account()
     first["windows"].clear()  # a caller's edit never reaches the cached reading
