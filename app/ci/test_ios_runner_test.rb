@@ -307,6 +307,14 @@ class TestIOSRunnerTest < Minitest::Test
             cat "$INVENTORY"
             jq 'with_entries(select(.value.deleting | not))' "$INVENTORY" > "$INVENTORY.next" && mv "$INVENTORY.next" "$INVENTORY" ;;
           'simctl runtime list -v') jq -r 'keys[]' "$INVENTORY" ;;
+          # Once the other runtimes are gone, DUO is missing from the next listings, as many as `duo_missing` (run 53257327517).
+          'simctl list devices available -j')
+            missing=$(cat "$INVENTORY.missing")
+            if jq -e 'any(.[]; .platformIdentifier != "com.apple.platform.iphonesimulator")' "$INVENTORY" > /dev/null; then missing=0; fi
+            [ "$missing" = 0 ] || echo $((missing - 1)) > "$INVENTORY.missing"
+            jq -n --argjson missing "$missing" '{devices: {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [{udid: "PHONE"}],
+              "com.apple.CoreSimulator.SimRuntime.iOS-27-1": (if $missing > 0 then [] else [{udid: "DUO"}] end)}}' ;;
+          'simctl list devices') echo "DUO (unavailable, runtime profile not found)" ;;
           "simctl runtime delete $4")
             case " $REFUSE " in *" $4 "*) [ "$SUDO" = 1 ] || { echo "refused $4" >&2; exit 1; } ;; esac
             jq --arg id "$4" 'if $id == "TV" and .TV.state == "Ready"
@@ -317,15 +325,16 @@ class TestIOSRunnerTest < Minitest::Test
         esac
       SH
       %w[sudo sleep xcrun].each { |name| File.chmod(0o755, File.join(root, name)) }
-      run = lambda do |refuse, sudo_works = true|
+      run = lambda do |refuse, sudo_works: true, duo_missing: 0|
         File.write(File.join(root, "sudo"), "#!/bin/sh\nexit 1\n") unless sudo_works
         File.write(inventory, JSON.generate([runtime.call("IOS-A", "iphonesimulator"), runtime.call("WATCH", "watchsimulator"),
                                              runtime.call("TV", "appletvsimulator"), runtime.call("IOS-B", "iphonesimulator"),
                                              runtime.call("XR", "xrsimulator")].reduce(:merge)))
         File.write(summary, "")
+        File.write("#{inventory}.missing", duo_missing)
         Dir.mktmpdir("runner", root) do |temp|
           env = fake_tool_env(root).merge("INVENTORY" => inventory, "REFUSE" => refuse, "RUNNER_TEMP" => temp,
-                                          "TALARIA_RUNTIME_READS" => "5")
+                                          "TALARIA_RUNTIME_READS" => "9")
           # A step's summary is collected as it returns. Only the wait step can publish the finished inventory.
           app = File.expand_path("..", __dir__)
           log, error, launched = Open3.capture3(env.merge("GITHUB_STEP_SUMMARY" => File.join(temp, "start")),
@@ -338,8 +347,17 @@ class TestIOSRunnerTest < Minitest::Test
       assert(status.success?, "#{output}\n#{errors}")
       assert_equal(%w[IOS-A IOS-B], JSON.parse(File.read(inventory)).keys.sort)
       assert_equal("### Simulator runtimes\n```\nIOS-A\nIOS-B\n```\n", File.read(summary))
+      # CoreSimulator can drop an iOS runtime's devices while it finishes the deletions, and the boot action reads the
+      # list once: the step returns only when every device listed before the deletions is back.
+      output, errors, status = run.call("", duo_missing: 1)
+      assert(status.success?, "#{output}\n#{errors}")
+      assert_equal("0", File.read("#{inventory}.missing").strip, "The boot would find no iPhone Duo")
+      output, _, status = run.call("", duo_missing: 99)
+      refute(status.success?, "A device that never returns must fail before the boot")
+      assert_includes(output, "::error::iOS simulators did not return after the runtime deletion: DUO")
+      assert_includes(output, "DUO (unavailable, runtime profile not found)")
       # A runtime that stays even through sudo fails the job before the boot.
-      output, _, status = run.call("WATCH TV", false)
+      output, _, status = run.call("WATCH TV", sudo_works: false)
       refute(status.success?)
       assert_includes(output, "::error::Non-iOS simulator runtimes remain: WATCH WATCH-27 Ready; TV TV-27 Ready")
     end

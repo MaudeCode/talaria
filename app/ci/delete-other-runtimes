@@ -4,19 +4,38 @@ others() {
   xcrun simctl runtime list -j | jq -r '.[] | select(.platformIdentifier != "com.apple.platform.iphonesimulator")
     | "\(.identifier) \(.runtimeIdentifier) \(.state)"'
 }
+ios_devices() {
+  xcrun simctl list devices available -j | jq -r '.devices | to_entries[]
+    | select(.key | startswith("com.apple.CoreSimulator.SimRuntime.iOS-")) | .value[].udid' | sort
+}
 # simctl returns before the deletion finishes, and the system mounted a fresh copy of the tvOS and watchOS 27.0
 # runtimes under a new identifier after the first deletion (runs 45059253953, 45060232951). So the list is
 # read again, 2 s apart and at most 90 times, until it holds no other platform's runtime, and each identifier
 # is deleted once in each state it shows: an original whose fresh copy mounted mid-deletion stayed listed
 # "Unusable" until deleted again (run 49223628422). The log records every change of the list. A refusal shows
 # in the check below.
+# CoreSimulator can also drop an iOS runtime's devices as the deletions finish: run 53257327517 picked its iPhone Duo
+# and no longer found it under a second after the last deletion, and the boot action reads the list only once. So the
+# loop ends after two reads in a row that list every iOS device available before the first deletion.
+before=$(ios_devices)
 deleted=" "
 listed=""
+missing=""
+complete=0
 for _ in $(seq "${TALARIA_RUNTIME_READS:-90}"); do
   remaining=$(others)
   [[ "${remaining}" == "${listed}" ]] || echo "Non-iOS runtimes at ${SECONDS}s: ${remaining:-none}" | paste -sd ';' -
   listed=${remaining}
-  [[ -n "${remaining}" ]] || break
+  if [[ -z "${remaining}" ]]; then
+    absent=$(comm -23 <(echo "${before}") <(ios_devices))
+    [[ "${absent}" == "${missing}" ]] || echo "Missing iOS simulators at ${SECONDS}s: ${absent:-none}" | paste -sd ' ' -
+    missing=${absent}
+    [[ -z "${missing}" ]] && complete=$((complete + 1)) || complete=0
+    [[ "${complete}" -lt 2 ]] || break
+    sleep 2
+    continue
+  fi
+  complete=0
   while read -r runtime _ state; do
     [[ "${deleted}" != *" ${runtime}:${state} "* ]] || continue
     deleted+="${runtime}:${state} "
@@ -26,3 +45,9 @@ for _ in $(seq "${TALARIA_RUNTIME_READS:-90}"); do
 done
 { echo "### Simulator runtimes"; echo '```'; xcrun simctl runtime list -v; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
 [[ -z "${remaining}" ]] || { echo "::error::Non-iOS simulator runtimes remain: ${remaining//$'\n'/; }"; exit 1; }
+[[ -z "${missing}" ]] || {
+  xcrun simctl runtime list -v
+  xcrun simctl list devices
+  echo "::error::iOS simulators did not return after the runtime deletion: ${missing//$'\n'/ }"
+  exit 1
+}
