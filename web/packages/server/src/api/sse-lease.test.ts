@@ -67,7 +67,7 @@ describe('every feed with no natural end stops at its lease', () => {
     const started = await s.get('/api/terminal/start', { method: 'POST', body: JSON.stringify({ session_id: sid }), headers: { 'content-type': 'application/json' } })
     expect(started.status).toBe(200)
   })
-  afterAll(async () => { s.deps.terminals.closeAll({ immediate: true }); s.deps.gatewayWatchers.stopAll(); await s.close() })
+  afterAll(async () => { s.deps.terminals.closeAll({ immediate: true }); await s.close() })
 
   it.each([
     { feed: 'session channel', path: () => sessionUrl(sid), close: false },

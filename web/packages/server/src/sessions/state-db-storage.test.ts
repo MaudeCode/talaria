@@ -44,7 +44,7 @@ describe('degraded Agent session storage (TAL-785)', () => {
     dbPath = join(s.state, 'state.db')
     await s.deps.settings.save({ show_cli_sessions: true })
   })
-  afterAll(async () => { s.deps.gatewayWatchers.stopAll(); await s.close() })
+  afterAll(async () => { await s.close() })
   beforeEach(() => { s.deps.cliSessions.invalidate(); s.logs.length = 0 })
 
   const list = async (): Promise<Json> => (await (await s.get('/api/sessions')).json()) as Json

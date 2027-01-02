@@ -12,12 +12,17 @@
   },
   "dependencies": {
     "@convex-dev/workpool": "0.4.10",
-    "convex": "1.45.0"
+    "convex": "1.48.0"
   },
   "devDependencies": {
     "@types/node": "22.20.1",
     "convex-test": "0.0.56",
     "typescript": "7.0.2",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
+  },
+  "pnpm": {
+    "overrides": {
+      "ws": "8.23.4"
+    }
   }
 }

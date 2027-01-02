@@ -345,7 +345,7 @@ describe('state.db projection', () => {
     dbPath = join(s.state, 'state.db')
     db = createStateDb(dbPath)
   })
-  afterAll(async () => { db.close(); s.deps.gatewayWatchers.stopAll(); await s.close() })
+  afterAll(async () => { db.close(); await s.close() })
   beforeEach(() => {
     // Existing rows are settled; writes made by a case still exercise fresh signatures.
     for (const file of [dbPath, `${dbPath}-wal`]) if (existsSync(file)) utimesSync(file, 1, 1)
@@ -2078,7 +2078,6 @@ describe('gateway session feeds under person isolation (TAL-48)', () => {
       expect(liveRows).not.toContain('tg-shared')
     } finally {
       db.close()
-      s.deps.gatewayWatchers.stopAll()
       await s.close()
     }
   })
@@ -2124,7 +2123,6 @@ describe('lineage continuations under person isolation (TAL-48)', () => {
       expect((await s.get('/api/session?session_id=alicetip0001', { headers: olive })).status).toBe(404)
     } finally {
       db.close()
-      s.deps.gatewayWatchers.stopAll()
       await s.close()
     }
   })
@@ -2174,7 +2172,6 @@ describe('delegated subagents under person isolation (TAL-48)', () => {
       for (const sid of ['aliceparent', 'subalice', 'subalicenested']) expect(oliveRows).not.toContain(sid)
     } finally {
       db.close()
-      s.deps.gatewayWatchers.stopAll()
       await s.close()
     }
   })
