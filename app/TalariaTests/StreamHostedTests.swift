@@ -11,13 +11,17 @@ final class StreamHostedTests: XCTestCase {
     func testIdleNativeNoticesRefreshThroughTheViewedSessionStream() async throws {
         let window = try await hostFixtureChat([UITestFixtureURLProtocol.nativeNoticesArgument])
         _ = try await requireElement(in: window, label: "Project plugins were skipped")
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "native-notices-before")
         let attached = await awaitCondition { !UITestFixtureURLProtocol.nativeNoticeStreams.withLock { $0.isEmpty } }
         XCTAssertTrue(attached)
         UITestFixtureURLProtocol.advanceNativeNotices()
         _ = try await requireElement(in: window, label: "Plugin finished")
-        settle(0.5)
+        let settledFrames = await awaitQuiet { [
+            HostedAccessibility.element(in: window, label: "Project plugins were skipped")?.accessibilityFrame,
+            HostedAccessibility.element(in: window, label: "Plugin finished")?.accessibilityFrame,
+        ] }
+        XCTAssertNotNil(settledFrames, "Native notices never settled")
         let warningFrame = try await requireElement(in: window, label: "Project plugins were skipped").accessibilityFrame
         let pluginFrame = try await requireElement(in: window, label: "Plugin finished").accessibilityFrame
         XCTAssertFalse(warningFrame.intersects(pluginFrame), "Native notices overlap after settling")
@@ -27,7 +31,7 @@ final class StreamHostedTests: XCTestCase {
         let cleared = await awaitNoElement(in: window) { $0.accessibilityLabel == "Plugin finished" }
         XCTAssertTrue(cleared)
         _ = try await requireElement(in: window, label: "Project plugins were skipped")
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "native-notices-cleared")
         window.isHidden = true
         window.rootViewController = nil
@@ -40,7 +44,7 @@ final class StreamHostedTests: XCTestCase {
             let window = try await hostFixtureChat(["--ui-test-chat-controls"], size: size)
             _ = try await startControlsRun(in: window)
             _ = try await requireElement(in: window, label: "Hermes is working on the response")
-            settle(0.5)
+            commitDisplay(of: window)
             attachHostedScreenshot(window, name: "legacy-working-\(name)")
             HostedAccessibility.activate(try await requireElement(in: window, label: "Stop response"))
             _ = try await requireElement(in: window, label: "Stopped")
@@ -61,17 +65,17 @@ final class StreamHostedTests: XCTestCase {
         try await sendFromComposer("Read the local model prompt", in: window)
         let reading = try await requireElement(in: window) { $0.accessibilityLabel == "Hermes is reading the prompt, 42%" }
         XCTAssertTrue(window.bounds.contains(window.convert(reading.accessibilityFrame, from: nil)), "Progress is clipped")
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "prompt-reading-42-\(name)")
         try await sendFromComposer("Keep the fixture concise", in: window)
         _ = try await requireElement(in: window, label: "Hermes is reading the prompt")
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "prompt-reading-unknown-\(name)")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Stop response"))
         let cleared = await awaitNoElement(in: window) { $0.accessibilityLabel?.contains("is reading the prompt") == true }
         XCTAssertTrue(cleared, "Stop left prompt-reading progress visible")
         _ = try await requireElement(in: window, label: "Stopped")
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "prompt-reading-stopped-\(name)")
     }
 
@@ -187,25 +191,26 @@ final class StreamHostedTests: XCTestCase {
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Resize connection area"), "The panel is the clarification's, with its grip")
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Gmail, Waiting for authorization"))
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Runs: npx -y mcp-linear --api-key=***"))
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "connection-panel-open")
 
         HostedAccessibility.activate(try await requireElement(in: window, label: "Skip Gmail"))
         _ = try await requireElement(in: window, label: "Gmail, Skipped")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Try again Notion"))
         _ = try await requireElement(in: window, label: "Notion, Connected")
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "connection-panel-mixed")
 
         let field = try XCTUnwrap(secureFields(in: window).first, "The install asks for its masked key")
         field.becomeFirstResponder()
         field.insertText("synthetic-secret")
-        settle(0.5)
-        attachHostedScreenshot(window, name: "connection-panel-secret-entry")
         let approve = await awaitElement(in: window) {
             $0.accessibilityLabel == "Approve Linear" && !$0.accessibilityTraits.contains(.notEnabled)
         }
-        HostedAccessibility.activate(try XCTUnwrap(approve, "Approve never enabled after typing"))
+        let enabledApprove = try XCTUnwrap(approve, "Approve never enabled after typing")
+        commitDisplay(of: window)
+        attachHostedScreenshot(window, name: "connection-panel-secret-entry")
+        HostedAccessibility.activate(enabledApprove)
 
         // The continuation joins the reply's text, so it reads alone only while nothing precedes it in the reply; on CI
         // it rendered as "Fixture finished.Agent continued" (TAL-2552).
@@ -216,7 +221,7 @@ final class StreamHostedTests: XCTestCase {
         XCTAssertEqual(state.answers.map { $0["action"] }, ["skip", "retry", "approve"])
         XCTAssertEqual(state.env, ["LINEAR_API_KEY": "synthetic-secret"])
         _ = try await requireElement(in: window, label: "Not Connected")
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "connection-panel-result")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Close connection result"))
         let closed = await awaitNoElement(in: window) { $0.accessibilityLabel == "Not Connected" }
