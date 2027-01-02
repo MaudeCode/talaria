@@ -15,7 +15,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-from conftest import AGENT_DIR, EVENT_CEILING, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, owner_plugins, requires_agent, run_agent, start_agent, wait_for
+from conftest import AGENT_DIR, EVENT_CEILING, OneToolCallModel, SidecarProcess, isolated_env, ledger_row, listed_running, owner_plugins, requires_agent, run_agent, start_agent, wait_for
 from fixtures.peer_phases import setup_owner_env, warm_sidecar
 
 
@@ -271,7 +271,7 @@ def test_stopped_manual_run_books_cancelled_without_a_failure_notice(owner, via)
         run_agent(["-c", AGENT_CANCEL, job["id"], "first reason"], cwd=AGENT_DIR, env=isolated_env(home), check=True, capture_output=True, text=True)
     # The cancel crosses the same exact-owner path as a Web disconnect: the gateway latches it and the run ends.
     model.wait_cancelled(admission)
-    [listed] = sidecar.result("cron.list", {"profile_home": str(home)})["jobs"]
+    listed = listed_running(sidecar, home, job["id"])
     assert listed["live_execution"]["stopping"] is True, listed
     model.release.set()
     model.terminal_release.touch()

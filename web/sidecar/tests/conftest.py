@@ -277,6 +277,21 @@ def ledger_row(home: pathlib.Path, job_id: str) -> dict:
         return dict(db.execute("select * from executions where job_id=? order by rowid desc limit 1", (job_id,)).fetchone())
 
 
+def listed_running(sidecar: SidecarProcess, home: pathlib.Path, job_id: str) -> dict:
+    """The only job's listed row while its run is live. Read once: a listing that leaves out a live run hides Stop, so it
+    fails here, with what the ledger and the sidecar's log say about the run."""
+    listing = sidecar.result("cron.list", {"profile_home": str(home)})
+    [listed] = listing["jobs"]
+    if listed["live_execution"] is None:
+        try:
+            row = ledger_row(home, job_id)
+        except (TypeError, sqlite3.Error) as error:  # no row, or an unreadable ledger
+            row = repr(error)
+        pytest.fail("\n".join(["cron.list shows no live_execution for a running job", f"listing: {listing}", f"ledger row: {row}",
+                               "sidecar stderr:", *sidecar.stderr_lines[-40:]]))
+    return listed
+
+
 class SidecarProcess:
     """Drive one sidecar over stdio from a test."""
 
