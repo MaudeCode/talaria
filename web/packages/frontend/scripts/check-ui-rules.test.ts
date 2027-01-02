@@ -228,6 +228,12 @@ it.each<[rule: string, file: string, defect: string, line: number, clean: string
   ['hosted-layout-loop over a list of cases', hosted,
     '        for (typed, moved) in [\n            ("a", false),\n            ("b", true),\n        ] {\n            let fixture = try FixtureApp([], for: self)\n        }\n', 1,
     '        for (typed, moved) in [\n            ("a", false),\n        ] {\n            check(typed, moved)\n        }\n        let fixture = try FixtureApp([], for: self)\n'],
+  ['fake-session-done-stream-id', spec,
+    "emit('/api/sessions/events', 'sessions_changed', { reason: 'session_done', session_id: sid })\n", 1,
+    "emit('/api/sessions/events', 'sessions_changed', { reason: 'session_done', session_id: sid, stream_id: run })\nemit('/api/sessions/events', 'sessions_changed', { reason: 'title', session_id: sid })\n"],
+  ['fake-session-done-stream-id across lines', component,
+    "changed({\n  reason: 'session_done',\n  session_id: 'terminal',\n})\n", 1,
+    "changed({\n  reason: 'session_done',\n  session_id: 'terminal',\n  stream_id: 'terminal-run',\n})\n"],
 ])('test rule %s fires on its defect and passes clean code', (name, file, defect, line, clean) => {
   const rule = name.split(' ')[0]!
   expect(testRuleLines(rule, file, defect)).toEqual([line])

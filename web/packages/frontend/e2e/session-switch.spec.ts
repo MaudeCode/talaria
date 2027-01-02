@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, hold, sseFrame, test } from './fixtures'
+import { expect, hold, serverQueue, sseFrame, test } from './fixtures'
 
 test.use({ serviceWorkers: 'block', video: 'on' })
 
@@ -46,6 +46,7 @@ test('a message queued in one session never sends into the next', async ({ page,
   await page.route('**/api/session/draft', (route) => route.fulfill({ json: { ok: true } }))
   const starts: unknown[] = []
   await page.route('**/api/chat/start', async (route) => { starts.push(route.request().postDataJSON()); await route.fulfill({ json: { status: 'suppressed' } }) })
+  await serverQueue(page, 'switch-queue-a')
   await page.goto('/session/switch-queue-a')
   await expect.poll(() => live.requests.some(run('switch-queue-a-run'))).toBe(true)
   await page.locator('#msg').fill('/queue Follow up in A')

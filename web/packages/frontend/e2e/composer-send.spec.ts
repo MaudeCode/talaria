@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures'
+import { expect, serverQueue, test } from './fixtures'
 
 // Browser ownership: CSS motion, reduced motion, focusability, and the phone layout use real styles.
 test.use({ video: 'on', reducedMotion: 'no-preference' })
@@ -17,6 +17,7 @@ test.describe('composer send motion (TAL-1796)', () => {
     await page.route('**/api/chat/stream/status?**', (route) => route.fulfill({ json: { active, stream_id: streamId, replay_available: false } }))
     const live = await liveStream(page, { open: () => `id: ${streamId}:1\nevent: token\ndata: {"text":"Checking the release."}\n\n` })
     await page.route('**/api/chat/start', (route) => { active = true; return route.fulfill({ json: { status: 'streaming', stream_id: streamId, turn_id: 'send-motion-turn' } }) })
+    await serverQueue(page, sid)
     try {
       await page.goto(`/session/${sid}`)
       const input = page.locator('#msg')

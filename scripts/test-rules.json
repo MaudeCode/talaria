@@ -824,6 +824,16 @@
         "func test\\w*(?:Tolerant|Tolerate|Tolerates|Tolerating|Malformed)\\w*\\("
       ],
       "message": "test-audit fake: build a decode test's payload from the contract's own types; a value of another type than the field declares proves tolerance no validated server needs. Prove tolerance only where the contract leaves the field loose (Json, a union, an undeclared key) (docs/testing.md)"
+    },
+    "fake-session-done-stream-id": {
+      "paths": [
+        "web/packages/frontend/e2e/",
+        "web/packages/frontend/src/"
+      ],
+      "multilinePatterns": [
+        "\\{(?!(?:[^{}]|\\{[^{}]*\\})*\\bstream_id\\b)(?:[^{}]|\\{[^{}]*\\})*['\"]?\\breason\\b['\"]?\\s*:\\s*['\"]session_done['\"](?:[^{}]|\\{[^{}]*\\})*\\}"
+      ],
+      "message": "test-audit fake: include stream_id in stubbed session_done notices; the real server sends it so holdsSettledRun skips only the settled run (docs/testing.md)"
     }
   }
 }
