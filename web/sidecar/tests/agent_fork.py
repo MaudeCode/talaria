@@ -34,7 +34,8 @@ import types
 PRELOAD = ("tools.connectors.mcp_oauth", "openai", "persistence_assembly", "agent.terminal_env_provider", "approval.detection.remote_vcs",
            "fastapi", "aiohttp", "agent.subagents.background", "speech.voice.grok_live_client", "tools.skill_manager_scan", "tools.mcp.transport",
            "hermes_cli.plugins_dispatch", "tools.gateway_skills", "gateway.platform_registry", "pm.install", "hermes_cli.profiles",
-           "hermes_cli.goals", "hermes_cli.env_loader", "agent.transports.chat_completions", "agent.status_output")
+           "hermes_cli.goals", "hermes_cli.env_loader", "agent.transports.chat_completions", "agent.status_output",
+           "websockets.asyncio.client", "uvicorn", "hermes_cli.gateway_client", "agent.redact")
 HOMES = ("HOME", "HERMES_HOME")
 PACKET = 65536
 CEILING = 60  # seconds the helper may take to load or to answer a request

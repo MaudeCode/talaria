@@ -57,38 +57,97 @@ DURATIONS = Path(__file__).resolve().parents[1] / 'tests/case_durations.json'
 # Shard 1 sets up Node and builds contracts and server for cases marked requires_server, so each of its workers starts
 # about this much later than a Node-less shard's (TAL-3642).
 SERVER_BUILD_SECONDS = 30.0
-# A case marked pm_store reaches a real PM admission or venv sync. PM keeps its toolchain and uv cache machine-scoped under
-# the default Hermes root, shared by every profile; a disposable root would fill them again in each case.
+# A case marked pm_store reaches a real PM admission or venv sync. PM keeps its toolchain, uv cache and baseline
+# dependency install machine-scoped under the default Hermes root, shared by every profile; a disposable root would
+# rebuild pm-runtime and an 88-package baseline venv in each case (TAL-3638).
 # The runner seeds one store before workers start and names it in PM_STORE; conftest.share_pm_store links a case's root
-# into it (TAL-2493) and runs the case offline. The store's tools come from the Agent's provisioned PM tools
-# (PM_TOOLS_SOURCE), so no case downloads uv or Python from GitHub (TAL-1985).
+# into it (TAL-2493) and hardlinks the baseline install into the case's own installs/ dir so every case stays isolated
+# and runs offline. The store's tools and baseline install come from the Agent's provisioned PM home
+# (PM_TOOLS_SOURCE), so no case downloads uv, Python or wheels (TAL-1985, TAL-3638).
 PM_STORE = 'TALARIA_PM_STORE'
 PM_TOOLS_SOURCE = 'TALARIA_WEB_PM_TOOLS'
 PM_SHARED = ('tools', 'cache/uv', 'cache/partials')
-# The Agent's own PM install of the pinned tools a plugin venv sync needs.
-PM_TOOLS = ['-m', 'pm.cli', 'install', 'uv', 'python']
+# The Agent's own PM install of the pinned tools and baseline venv a plugin admission needs.
+PM_TOOLS = ['-m', 'pm.cli', 'install', 'uv', 'python', 'venv']
 
 
 def install_pm_tools(python, agent, home, env):
-    """Install the Agent's pinned PM tools into the Hermes home ``home``; its ``tools`` holds them."""
+    """Install the Agent's pinned PM tools and baseline venv into the Hermes home ``home``."""
     subprocess.run([str(python), *PM_TOOLS], cwd=agent, env={**env, 'HERMES_HOME': str(home)}, check=True, timeout=600)
 
 
+def _copy_or_link(source, destination):
+    """Hardlink immutable files on the same filesystem; copy lock/metadata files so a test never writes the cache."""
+    name = Path(source).name
+    if name.endswith('.lock') or name.endswith('.json') or name == '.seeded':
+        return shutil.copy2(source, destination)
+    try:
+        os.link(source, destination)
+    except OSError:
+        return shutil.copy2(source, destination)
+    return destination
+
+
+def _rewrite_root_paths(text, source_root, destination_root):
+    """Replace ``source_root`` (both canonical and as-spelled) with canonical ``destination_root`` in a PM facts file."""
+    target = str(destination_root.resolve())
+    for spelling in dict.fromkeys((str(source_root.resolve()), str(source_root))):
+        text = text.replace(spelling, target)
+    return text
+
+
+def _seed_pm_installs(destination, source_root, destination_root):
+    """Seed each install key's read-only generation trees into ``destination/installs/`` using hardlinks, giving the
+    destination its own locks, leases and facts.json pointing inside its own root (TAL-3638)."""
+    source_installs = source_root / 'installs'
+    if not source_installs.is_dir():
+        return
+    for key_dir in source_installs.iterdir():
+        if not key_dir.is_dir():
+            continue
+        target_key = destination / 'installs' / key_dir.name
+        target_key.mkdir(parents=True, exist_ok=True)
+        runtime = key_dir / 'pm-runtime'
+        if (runtime / 'selected.json').is_file():
+            target_runtime = target_key / 'pm-runtime'
+            target_runtime.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(runtime / 'selected.json', target_runtime / 'selected.json')
+            if (runtime / 'generations').is_dir():
+                shutil.copytree(runtime / 'generations', target_runtime / 'generations',
+                                symlinks=True, copy_function=_copy_or_link)
+        facts = key_dir / 'facts.json'
+        if facts.is_file():
+            if (key_dir / 'environments').is_dir():
+                shutil.copytree(key_dir / 'environments', target_key / 'environments',
+                                symlinks=True, copy_function=_copy_or_link)
+            rewritten = _rewrite_root_paths(facts.read_text(encoding='utf-8'), source_root, destination_root)
+            (target_key / 'facts.json').write_text(rewritten, encoding='utf-8')
+
+
 def link_pm_store(root, store):
-    """Point a Hermes root's machine-scoped PM toolchain and uv cache at ``store``."""
+    """Point a Hermes root's machine-scoped PM toolchain and uv cache at ``store``, and seed its baseline install."""
+    root.mkdir(parents=True, exist_ok=True)
     for name in PM_SHARED:
         (store / name).mkdir(parents=True, exist_ok=True)
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).symlink_to(store / name, target_is_directory=True)
+    _seed_pm_installs(root, store, root)
 
 
 def warm_pm_store(state):
-    """Seed ``state/pm-store`` with the provisioned PM tools, copied so no case writes the Agent cache. An Agent checkout
-    the compatibility checker did not provision gets them installed here once, before any case's timeout runs."""
+    """Seed ``state/pm-store`` with the provisioned PM tools, uv cache and baseline install, copied/hardlinked so no
+    case writes the Agent cache. An Agent checkout the compatibility checker did not provision gets them installed here
+    once, before any case's timeout runs."""
     store = state / 'pm-store'
     store.mkdir()
-    if os.environ.get(PM_TOOLS_SOURCE):
-        shutil.copytree(os.environ[PM_TOOLS_SOURCE], store / 'tools', symlinks=True)
+    if source := os.environ.get(PM_TOOLS_SOURCE):
+        source_tools = Path(source)
+        shutil.copytree(source_tools, store / 'tools', symlinks=True)
+        pm_root = source_tools.parent
+        if (pm_root / 'cache/uv').is_dir():
+            (store / 'cache').mkdir(parents=True, exist_ok=True)
+            shutil.copytree(pm_root / 'cache/uv', store / 'cache/uv', symlinks=True, copy_function=_copy_or_link)
+        _seed_pm_installs(store, pm_root, store)
     else:
         env = {key: os.environ[key] for key in ('PATH', 'LD_LIBRARY_PATH') if key in os.environ}
         env.update(HOME=str(state / 'pm-warm'), TMPDIR=str(state / 'pm-warm'))
@@ -391,14 +450,31 @@ def shard_argument(args):
     return remaining, shard
 
 
+def tight_cases(nodeids, weights, starts):
+    """Cases that run in a shard's 2-worker phase: any case of TIGHT_SECONDS or more, and every case of a shared
+    module fixture whose first case pays TIGHT_SECONDS or more (its start plus a case) or that holds a tight case, so
+    worker_plan never splits one fixture across phases (TAL-3638)."""
+    tight = {node for node in nodeids if weights[node] >= TIGHT_SECONDS}
+    by_fixture = defaultdict(list)
+    for node in nodeids:
+        if node in starts:
+            by_fixture[starts[node]].append(node)
+    for (_, start), group in by_fixture.items():
+        if any(node in tight or start + weights[node] >= TIGHT_SECONDS for node in group):
+            tight.update(group)
+    return tight
+
+
 def shard_cases(nodeids, layers, weights, starts, index, count, workers, pinned=()):
     """Each layer's cases, dealt by recorded duration to the workers of every shard at once: every shard computes the
     same split from the same collection, committed record and worker count, so each case runs in exactly one. The
     ``pinned`` cases run in shard 1, whose workers wait for the server build. A tight case also costs the slot that
     worker_plan leaves empty beside it."""
     chosen = []
-    weights = {node: seconds * max(1, workers / TIGHT_WORKERS) if seconds >= TIGHT_SECONDS else seconds
-               for node, seconds in weights.items()}
+    tight = tight_cases(nodeids, weights, starts)
+    scale = max(1, workers / TIGHT_WORKERS)
+    weights = {node: seconds * scale if node in tight else seconds for node, seconds in weights.items()}
+    starts = {node: (name, seconds * scale) if node in tight else (name, seconds) for node, (name, seconds) in starts.items()}
     for layer in dict.fromkeys(layers[node] for node in nodeids):
         cases = [node for node in nodeids if layers[node] == layer]
         first = 0 if set(pinned).isdisjoint(cases) else workers
@@ -412,7 +488,7 @@ def shard_cases(nodeids, layers, weights, starts, index, count, workers, pinned=
 def worker_plan(nodeids, layers, weights, starts, count, shard):
     """Every layer's balanced (tight, estimated seconds, layer, cases) groups, longest first. They share one pool of
     ``count`` workers. In a shard, the tight cases form groups of their own that run before the others."""
-    tight = {node for node in nodeids if shard and weights[node] >= TIGHT_SECONDS}
+    tight = tight_cases(nodeids, weights, starts) if shard else set()
     groups = []
     for layer in dict.fromkeys(layers[node] for node in nodeids):
         cases = [node for node in nodeids if layers[node] == layer]

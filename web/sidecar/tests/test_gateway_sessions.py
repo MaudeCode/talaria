@@ -49,18 +49,17 @@ def run_owner_peer(request, tmp_path, script, modes):
     account_for(request, modes, result.stdout + result.stderr, result.returncode != 0)
 
 
-@pytest.fixture(scope="module")
-def shared_owner(tmp_path_factory):
-    """One served owner for every mode that needs no owner state of its own, so the modes run as separate tests yet
-    repeat neither its boot nor its first-turn warmup (TAL-1780, TAL-2493). Each mode runs on its own sessions."""
-    peer = start_agent([str(Path(__file__).parent / "fixtures/gateway_session_peer.py"), "--serve"],
-                       env=peer_env(tmp_path_factory.mktemp("shared-owner")), stdin=subprocess.PIPE,
+def _served_owner(tmp_path_factory, prefix, script, flag="--serve"):
+    """One served peer process for scenarios that share a booted owner, so they run as separate tests yet repeat
+    neither its boot nor its first-turn warmup (TAL-1780, TAL-2493, TAL-3638)."""
+    peer = start_agent([str(Path(__file__).parent / "fixtures" / script), flag],
+                       env=peer_env(tmp_path_factory.mktemp(prefix)), stdin=subprocess.PIPE,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     lines = queue.Queue()
     threading.Thread(target=lambda: [*map(lines.put, peer.stdout), lines.put(None)], daemon=True).start()
 
     def run(request, mode):
-        assert peer.poll() is None, f"the shared owner exited with {peer.returncode}"
+        assert peer.poll() is None, f"the shared owner ({prefix}) exited with {peer.returncode}"
         peer.stdin.write(mode + "\n")
         peer.stdin.flush()
         output, deadline = [], time.monotonic() + EVENT_CEILING
@@ -69,8 +68,8 @@ def shared_owner(tmp_path_factory):
                 line = lines.get(timeout=max(0, deadline - time.monotonic()))
             except queue.Empty:
                 peer.kill()
-                pytest.fail(f"{mode} outlived {EVENT_CEILING:g} s on the shared owner:\n{''.join(output)}")
-            assert line is not None, f"the shared owner exited during {mode}:\n{''.join(output)}"
+                pytest.fail(f"{mode} outlived {EVENT_CEILING:g} s on the shared owner ({prefix}):\n{''.join(output)}")
+            assert line is not None, f"the shared owner ({prefix}) exited during {mode}:\n{''.join(output)}"
             output.append(line)
         account_for(request, [mode], "".join(output), json.loads(output[-1].removeprefix("MODES "))["failed"] is not None)
 
@@ -83,6 +82,24 @@ def shared_owner(tmp_path_factory):
         except subprocess.TimeoutExpired:
             peer.kill()
             peer.wait()
+
+
+@pytest.fixture(scope="module")
+def shared_owner(tmp_path_factory):
+    """One served owner for every mode that needs no owner state of its own. Each mode runs on its own sessions."""
+    yield from _served_owner(tmp_path_factory, "shared-owner", "gateway_session_peer.py")
+
+
+@pytest.fixture(scope="module")
+def diagnostic_owner(tmp_path_factory):
+    """One served owner for the non-restarting diagnostic execution scenarios (TAL-3638)."""
+    yield from _served_owner(tmp_path_factory, "diagnostic-owner", "gateway_execution_peer.py")
+
+
+@pytest.fixture(scope="module")
+def restarted_diagnostic_owner(tmp_path_factory):
+    """One restarted owner holding both frozen diagnostic policies across a real restart (TAL-3638)."""
+    yield from _served_owner(tmp_path_factory, "diagnostic-restart-owner", "gateway_execution_peer.py", "--serve-restart")
 
 
 @requires_agent
@@ -141,9 +158,21 @@ def test_owner_boot_failure_stops_the_sibling():
 
 
 @requires_agent
-@pytest.mark.parametrize("scenario", ["controls", "ignore-config", "restart-config", "restart-safe", "safe", "safe-sibling", "safe-error"])
-def test_real_owner_diagnostic_execution_modes(request, tmp_path, scenario):
-    run_owner_peer(request, tmp_path, "gateway_execution_peer.py", [scenario])
+# The first scenario in a worker also waits for the owner's boot, so the shortest leads (TAL-3638).
+@pytest.mark.parametrize("scenario", ["controls", "ignore-config", "safe", "safe-error"])
+def test_real_owner_diagnostic_execution_modes(request, diagnostic_owner, scenario):
+    diagnostic_owner(request, scenario)
+
+
+@requires_agent
+@pytest.mark.parametrize("scenario", ["restart-safe", "restart-config"])
+def test_real_owner_diagnostic_execution_modes_after_restart(request, restarted_diagnostic_owner, scenario):
+    restarted_diagnostic_owner(request, scenario)
+
+
+@requires_agent
+def test_real_owner_diagnostic_execution_modes_with_sibling(request, tmp_path):
+    run_owner_peer(request, tmp_path, "gateway_execution_peer.py", ["safe-sibling"])
 
 
 @pytest.mark.parametrize("owner_lacks,probe,outcome", [
