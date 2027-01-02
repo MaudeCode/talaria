@@ -450,14 +450,31 @@ def shard_argument(args):
     return remaining, shard
 
 
+def tight_cases(nodeids, weights, starts):
+    """Cases that run in a shard's 2-worker phase: any case of TIGHT_SECONDS or more, and every case of a shared
+    module fixture whose first case pays TIGHT_SECONDS or more (its start plus a case) or that holds a tight case, so
+    worker_plan never splits one fixture across phases (TAL-3638)."""
+    tight = {node for node in nodeids if weights[node] >= TIGHT_SECONDS}
+    by_fixture = defaultdict(list)
+    for node in nodeids:
+        if node in starts:
+            by_fixture[starts[node]].append(node)
+    for (_, start), group in by_fixture.items():
+        if any(node in tight or start + weights[node] >= TIGHT_SECONDS for node in group):
+            tight.update(group)
+    return tight
+
+
 def shard_cases(nodeids, layers, weights, starts, index, count, workers, pinned=()):
     """Each layer's cases, dealt by recorded duration to the workers of every shard at once: every shard computes the
     same split from the same collection, committed record and worker count, so each case runs in exactly one. The
     ``pinned`` cases run in shard 1, whose workers wait for the server build. A tight case also costs the slot that
     worker_plan leaves empty beside it."""
     chosen = []
-    weights = {node: seconds * max(1, workers / TIGHT_WORKERS) if seconds >= TIGHT_SECONDS else seconds
-               for node, seconds in weights.items()}
+    tight = tight_cases(nodeids, weights, starts)
+    scale = max(1, workers / TIGHT_WORKERS)
+    weights = {node: seconds * scale if node in tight else seconds for node, seconds in weights.items()}
+    starts = {node: (name, seconds * scale) if node in tight else (name, seconds) for node, (name, seconds) in starts.items()}
     for layer in dict.fromkeys(layers[node] for node in nodeids):
         cases = [node for node in nodeids if layers[node] == layer]
         first = 0 if set(pinned).isdisjoint(cases) else workers
@@ -471,7 +488,7 @@ def shard_cases(nodeids, layers, weights, starts, index, count, workers, pinned=
 def worker_plan(nodeids, layers, weights, starts, count, shard):
     """Every layer's balanced (tight, estimated seconds, layer, cases) groups, longest first. They share one pool of
     ``count`` workers. In a shard, the tight cases form groups of their own that run before the others."""
-    tight = {node for node in nodeids if shard and weights[node] >= TIGHT_SECONDS}
+    tight = tight_cases(nodeids, weights, starts) if shard else set()
     groups = []
     for layer in dict.fromkeys(layers[node] for node in nodeids):
         cases = [node for node in nodeids if layers[node] == layer]

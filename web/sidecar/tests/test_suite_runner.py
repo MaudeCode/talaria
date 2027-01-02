@@ -879,6 +879,17 @@ def test_a_shard_runs_its_tight_cases_two_at_a_time_before_the_rest():
     assert not runner.has_room(plan[:1], 1)
     # A run without --shard keeps every slot busy.
     assert len(runner.worker_plan(nodes, layers, weights, {}, 3, None)) == 3
+    # A shared module fixture whose first case pays TIGHT_SECONDS or more (start + case) runs tight without splitting
+    # across tight and non-tight pools, while a fast fixture stays non-tight.
+    slow_fx, fast_fx = [f'tests/test_b.py::test_slow[{n}]' for n in range(2)], [f'tests/test_c.py::test_fast[{n}]' for n in range(2)]
+    fx_nodes = [*slow_fx, *fast_fx, 'tests/test_d.py::test_tight_peer', 'tests/test_d.py::test_plain']
+    fx_layers = dict.fromkeys(fx_nodes, 'compatibility')
+    fx_weights = {**dict.fromkeys(slow_fx, 7.0), **dict.fromkeys(fast_fx, 1.0),
+                  'tests/test_d.py::test_tight_peer': 24.0, 'tests/test_d.py::test_plain': 2.0}
+    fx_starts = {**dict.fromkeys(slow_fx, (OWNER, 10.0)), **dict.fromkeys(fast_fx, ('tests/test_c.py::fast', 1.0))}
+    fx_plan = runner.worker_plan(fx_nodes, fx_layers, fx_weights, fx_starts, 3, (1, 5))
+    assert [(is_tight, sorted(group)) for is_tight, _, _, group in fx_plan if set(group) & set(slow_fx)] == [(True, sorted(slow_fx))]
+    assert all(not is_tight for is_tight, _, _, group in fx_plan if set(group) & set(fast_fx))
 
 
 def test_a_shard_imports_the_agent_before_its_first_case(project, monkeypatch):

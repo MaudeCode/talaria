@@ -75,13 +75,13 @@ def stop_owner(proc):
 
 
 @contextmanager
-def owner_daemon(agent, home, env, *, barrier, fixture="local_recovery_daemon.py"):
+def owner_daemon(agent, home, env, *, barrier, fixture="local_recovery_daemon.py", command=None):
     """The Agent's ``local_recovery_probe.daemon``, with the gateway started by ``start_agent``."""
     from local_recovery_probe import seed_offline_models_dev
     from tests.waiting import wait_until
 
     seed_offline_models_dev(env.get("HERMES_HOME", home))
-    command = [agent / "tests/gateway/fixtures" / fixture] if barrier else ["-m", "gateway.run"]
+    command = list(command) if command is not None else ([agent / "tests/gateway/fixtures" / fixture] if barrier else ["-m", "gateway.run"])
     path = home / ("first.log" if barrier else "restart.log")
     with path.open("w") as log:
         proc = start_agent(command, cwd=agent, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)

@@ -25,7 +25,7 @@ STARTED = time.monotonic()
 agent = Path(os.environ["TALARIA_WEB_AGENT_DIR"])
 sys.path[:0] = [str(agent), str(agent / "tests/gateway/fixtures"), str(Path(__file__).resolve().parents[1])]
 sys.path.append(os.environ["TEST_PACKAGES"])
-from peer_phases import POLL_SECONDS, Phases, held_request, report_modes, setup_owner_env
+from peer_phases import PEER_DAEMON, POLL_SECONDS, Phases, held_request, report_modes, setup_owner_env
 
 SHARED_SCENARIOS = ("controls", "ignore-config", "safe", "safe-error")
 RESTART_SCENARIOS = ("restart-safe", "restart-config")
@@ -40,7 +40,7 @@ PHASES = Phases(STARTED)
 
 
 def daemon(home, env, *, warm_sidecars=()):
-    return PHASES.daemon(agent, home, env, barrier=False, warm_sidecars=warm_sidecars)
+    return PHASES.daemon(agent, home, env, barrier=False, command=[PEER_DAEMON, "--run"], warm_sidecars=warm_sidecars)
 
 
 WITNESS_HOOK = '''
@@ -527,10 +527,11 @@ def main():
         alpha.mkdir(parents=True)
         write_profile(alpha, workspace, peer.url, witness, "ALPHA_", mcp=False)
     env = child_env()
-    env.update(HOME=os.environ["HOME"], HERMES_HOME=str(home), PYTHONPATH=f"{hooks}{os.pathsep}{agent}",
+    env.update(HOME=os.environ["HOME"], HERMES_HOME=str(home), PYTHONPATH=str(agent),
                OPENAI_API_KEY="loopback-only", OPENAI_BASE_URL=peer.url, HERMES_STATE_DB_GUARD_BYPASS="1",
                HERMES_DISABLE_LAZY_INSTALLS="1", PYTEST_CURRENT_TEST="talaria execution mode fixture", TIRITH_ENABLED="0",
-               AWS_EC2_METADATA_DISABLED="true", TALARIA_WITNESS_LOG=str(witness / "audit.jsonl"),
+               AWS_EC2_METADATA_DISABLED="true", TALARIA_WITNESS_HOOKS=str(hooks),
+               TALARIA_WITNESS_LOG=str(witness / "audit.jsonl"),
                TALARIA_WITNESS_ROOTS=os.pathsep.join([str(home), str(workspace)]))
     if serve_mode:
         try:
