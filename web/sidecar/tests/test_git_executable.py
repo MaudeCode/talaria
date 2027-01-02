@@ -12,6 +12,7 @@ import types
 
 import pytest
 
+from conftest import patch_subprocess_run
 from talaria_sidecar import agent_mutation, git, runtime
 from talaria_sidecar.methods import worktree
 
@@ -57,7 +58,7 @@ def test_agent_update_and_native_source_repair_answer_missing_git_on_a_stub_only
     """TAL-3259: every Agent update Git launch goes through ``_command``; the repair reads the pull receipt's Git."""
     monkeypatch.setenv("PATH", str(mac / "stub"))
     launch = lambda argv, **_: pytest.fail(f"launched {argv[0]}")
-    monkeypatch.setattr(subprocess, "run", launch)
+    patch_subprocess_run(monkeypatch, agent_mutation, launch)
     _pull_receipt(mac / "agent", f"git={git.APPLE_GIT}\n" if receipt_git else "")
 
     with pytest.raises(FileNotFoundError):
@@ -92,7 +93,7 @@ def test_native_source_repair_and_its_receipt_name_one_usable_git(
     _torn_agent_resolver(mac, monkeypatch, torn)
     monkeypatch.setenv("PATH", f"{mac / 'stub'}:{mac / 'real'}")
     launched = []
-    monkeypatch.setattr(subprocess, "run", lambda argv, **_: launched.append(argv[0]) or subprocess.CompletedProcess(argv, 0, "a" * 40, ""))
+    patch_subprocess_run(monkeypatch, agent_mutation, lambda argv, **_: launched.append(argv[0]) or subprocess.CompletedProcess(argv, 0, "a" * 40, ""))
     _pull_receipt(mac / "agent", f"git={named}\n" if named else "")
     receipt = mac / "agent" / ".git" / "hermes-update-pull"
     os.utime(receipt, ns=(0, 1_000_000_000))  # a stale receipt: the Agent hands a fresh one to a live updater

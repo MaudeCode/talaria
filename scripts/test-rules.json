@@ -483,6 +483,16 @@
       },
       "message": "test-audit leak: the Agent's launch-file paths follow pwd's account home, not HOME; run a launch-file proof under launch_file_env(...), which points pwd at the disposable home in every process (docs/testing.md)"
     },
+    "leak-global-subprocess-run": {
+      "paths": [
+        "web/sidecar/tests/"
+      ],
+      "patterns": [
+        "\\b(?:setattr|patch\\.object)\\(\\s*(?:[\\w.]+\\.)?subprocess\\s*,\\s*['\"]run['\"]",
+        "\\b(?:setattr|patch)\\(\\s*['\"](?:[\\w.]+\\.)?subprocess\\.run['\"]"
+      ],
+      "message": "test-audit leak: never replace subprocess.run for the whole process (including mod.subprocess, which is the same module); scope the fake to the module under test with patch_subprocess_run(monkeypatch, module, run) from conftest.py (docs/testing.md)"
+    },
     "host-fake-tool-path": {
       "paths": [
         "app/scripts/",

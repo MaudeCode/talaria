@@ -11,7 +11,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, requires_agent, process_snapshot, wait_for
+from conftest import AGENT_DIR, SidecarProcess, assert_matches, fake_module, patch_subprocess_run, requires_agent, process_snapshot, wait_for
 from suite_runner import EVENT_CEILING, reap_state
 
 
@@ -319,7 +319,7 @@ def rpc(sidecar, root, action, **params):
 @pytest.fixture
 def supervised_inventory(tmp_path, monkeypatch):
     """Native discovery boundaries; synthetic PIDs never reach a signal or real supervisor."""
-    from talaria_sidecar import agent_mutation
+    from talaria_sidecar import agent_mutation, agent_services
     home = tmp_path / 'home'
     home.mkdir()
     rows = []
@@ -353,12 +353,12 @@ def supervised_inventory(tmp_path, monkeypatch):
     modules['hermes_cli.dashboard_procs']._pid_environ = lambda pid: {}
     modules['hermes_cli.update_receipt']._profile_homes = lambda: [('default', home)]
     modules['hermes_cli.update_inventory']._is_desktop_ssh_ledger_entry = lambda row: False
-    original_run = subprocess.run
+    original_run = agent_services.subprocess.run
     def run(argv, **kwargs):
         if argv[:1] == ['ps']:
             return subprocess.CompletedProcess(argv, 0, ''.join(f'{pid} {ppid}\n' for pid, ppid in parent.items()), '')
         return original_run(argv, **kwargs)
-    monkeypatch.setattr(subprocess, 'run', run)
+    patch_subprocess_run(monkeypatch, agent_services, run)
     monkeypatch.setattr(agent_mutation, '_writer_ledger', lambda root, identity: [(r, True) for r in rows])
     service = {'kind': 'launchd', 'domain': 'gui/12345', 'label': 'synthetic.gateway',
                'plist': str(tmp_path / 'synthetic.gateway.plist'), 'pid': 41001, 'home': str(home)}

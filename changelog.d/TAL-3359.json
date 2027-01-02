@@ -1,0 +1,1 @@
+{"skip": "Test-only fix isolating fast sidecar Agent update tests from host Git and process-wide subprocess.run patches."}

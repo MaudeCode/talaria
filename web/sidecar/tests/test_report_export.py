@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from conftest import SidecarProcess, fake_module, requires_agent
+from conftest import SidecarProcess, fake_module, patch_subprocess_run, requires_agent
 from talaria_sidecar.errors import RpcError
 from talaria_sidecar.methods import report_export
 
@@ -16,7 +16,7 @@ def test_an_agent_without_the_helper_is_unsupported_and_runs_nothing(monkeypatch
     """Agent v1.0.4 and older bundle no ``report_export.py``: preflight says so and no process starts."""
     fake_module(monkeypatch, "hermes_constants", get_bundled_skills_dir=lambda default: tmp_path / "skills")
     fake_module(monkeypatch, "hermes_cli._startup_fast", project_root_str=lambda: str(tmp_path))
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("no helper process may start"))
+    patch_subprocess_run(monkeypatch, report_export, lambda *a, **k: pytest.fail("no helper process may start"))
     assert report_export.preflight(None, {}) == {"supported": False, "unavailable_codes": {}}
     with pytest.raises(RpcError) as refused:
         report_export.plan(None, {"report": str(tmp_path / "r.md"), "base_dir": str(tmp_path), "formats": ["md"]})
