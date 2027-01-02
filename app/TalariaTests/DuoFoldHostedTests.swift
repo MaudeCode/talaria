@@ -809,12 +809,16 @@ extension XCTestCase {
     /// alone never brings the inner display's split view.
     @MainActor
     func rotateDuoOuter(_ window: UIWindow, landscape: Bool) {
-        let targetSize = landscape ? HostedSize.duoOuterLandscape : HostedSize.duoOuter
-        window.frame = CGRect(origin: .zero, size: targetSize)
-        window.traitOverrides.verticalSizeClass = landscape ? .compact : .regular
+        let targetVerticalSizeClass: UIUserInterfaceSizeClass = landscape ? .compact : .regular
+        window.frame = CGRect(origin: .zero, size: landscape ? HostedSize.duoOuterLandscape : HostedSize.duoOuter)
+        window.traitOverrides.verticalSizeClass = targetVerticalSizeClass
         window.layoutIfNeeded()
+        // On a native closed Duo simulator whose portrait scene is `duoOuter`, UIKit snaps a landscape `duoOuterLandscape`
+        // frame back to the scene's portrait bounds while still applying `traitOverrides`, so wait on the traits rather
+        // than `window.bounds.size`.
         let settled = waitUntil {
-            window.bounds.size == targetSize && window.traitCollection.verticalSizeClass == (landscape ? .compact : .regular)
+            window.traitCollection.verticalSizeClass == targetVerticalSizeClass
+                && window.traitCollection.horizontalSizeClass == .compact
         }
         XCTAssertTrue(settled)
         commitDisplay(of: window)
