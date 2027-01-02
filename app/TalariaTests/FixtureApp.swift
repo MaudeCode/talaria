@@ -280,6 +280,20 @@ final class HostedTestBundle: NSObject, XCTestObservation {
         XCTestObservationCenter.shared.addTestObserver(self)
     }
 
+    func testCaseWillStart(_ testCase: XCTestCase) {
+        let id = ObjectIdentifier(testCase)
+        MainActor.assumeIsolated { HostedScene.activeTestCaseID = id }
+    }
+
+    func testCaseDidFinish(_ testCase: XCTestCase) {
+        let id = ObjectIdentifier(testCase)
+        MainActor.assumeIsolated {
+            if HostedScene.activeTestCaseID == id {
+                HostedScene.activeTestCaseID = nil
+            }
+        }
+    }
+
     func testBundleWillStart(_ testBundle: Bundle) {
         MainActor.assumeIsolated {
             let content = try? String(contentsOf: Self.warmupScopesMarkerURL, encoding: .utf8)
