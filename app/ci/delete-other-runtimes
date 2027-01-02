@@ -45,9 +45,9 @@ for _ in $(seq "${TALARIA_RUNTIME_READS:-90}"); do
 done
 { echo "### Simulator runtimes"; echo '```'; xcrun simctl runtime list -v; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
 [[ -z "${remaining}" ]] || { echo "::error::Non-iOS simulator runtimes remain: ${remaining//$'\n'/; }"; exit 1; }
-[[ -z "${missing}" ]] || {
+[[ "${complete}" -ge 2 ]] || {
   xcrun simctl runtime list -v
   xcrun simctl list devices
-  echo "::error::iOS simulators did not return after the runtime deletion: ${missing//$'\n'/ }"
+  echo "::error::iOS simulators did not stay available after the runtime deletion, missing at the last read: ${missing:-none}" | paste -sd ' ' -
   exit 1
 }

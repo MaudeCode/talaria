@@ -307,13 +307,16 @@ class TestIOSRunnerTest < Minitest::Test
             cat "$INVENTORY"
             jq 'with_entries(select(.value.deleting | not))' "$INVENTORY" > "$INVENTORY.next" && mv "$INVENTORY.next" "$INVENTORY" ;;
           'simctl runtime list -v') jq -r 'keys[]' "$INVENTORY" ;;
-          # Once the other runtimes are gone, DUO is missing from the next listings, as many as `duo_missing` (run 53257327517).
+          # Once the other runtimes are gone, each listing takes one line of the sequence: whether DUO is in it. It is
+          # in every listing after the last line (run 53257327517 lost it right after the deletions).
           'simctl list devices available -j')
-            missing=$(cat "$INVENTORY.missing")
-            if jq -e 'any(.[]; .platformIdentifier != "com.apple.platform.iphonesimulator")' "$INVENTORY" > /dev/null; then missing=0; fi
-            [ "$missing" = 0 ] || echo $((missing - 1)) > "$INVENTORY.missing"
-            jq -n --argjson missing "$missing" '{devices: {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [{udid: "PHONE"}],
-              "com.apple.CoreSimulator.SimRuntime.iOS-27-1": (if $missing > 0 then [] else [{udid: "DUO"}] end)}}' ;;
+            duo=true
+            if jq -e 'all(.[]; .platformIdentifier == "com.apple.platform.iphonesimulator")' "$INVENTORY" > /dev/null && [ -s "$INVENTORY.duo" ]; then
+              duo=$(head -n 1 "$INVENTORY.duo")
+              sed 1d "$INVENTORY.duo" > "$INVENTORY.next" && mv "$INVENTORY.next" "$INVENTORY.duo"
+            fi
+            jq -n --argjson duo "$duo" '{devices: {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [{udid: "PHONE"}],
+              "com.apple.CoreSimulator.SimRuntime.iOS-27-1": (if $duo then [{udid: "DUO"}] else [] end)}}' ;;
           'simctl list devices') echo "DUO (unavailable, runtime profile not found)" ;;
           "simctl runtime delete $4")
             case " $REFUSE " in *" $4 "*) [ "$SUDO" = 1 ] || { echo "refused $4" >&2; exit 1; } ;; esac
@@ -325,13 +328,13 @@ class TestIOSRunnerTest < Minitest::Test
         esac
       SH
       %w[sudo sleep xcrun].each { |name| File.chmod(0o755, File.join(root, name)) }
-      run = lambda do |refuse, sudo_works: true, duo_missing: 0|
+      run = lambda do |refuse, sudo_works: true, duo_listed: []|
         File.write(File.join(root, "sudo"), "#!/bin/sh\nexit 1\n") unless sudo_works
         File.write(inventory, JSON.generate([runtime.call("IOS-A", "iphonesimulator"), runtime.call("WATCH", "watchsimulator"),
                                              runtime.call("TV", "appletvsimulator"), runtime.call("IOS-B", "iphonesimulator"),
                                              runtime.call("XR", "xrsimulator")].reduce(:merge)))
         File.write(summary, "")
-        File.write("#{inventory}.missing", duo_missing)
+        File.write("#{inventory}.duo", duo_listed.map { |listed| "#{listed}\n" }.join)
         Dir.mktmpdir("runner", root) do |temp|
           env = fake_tool_env(root).merge("INVENTORY" => inventory, "REFUSE" => refuse, "RUNNER_TEMP" => temp,
                                           "TALARIA_RUNTIME_READS" => "9")
@@ -348,14 +351,19 @@ class TestIOSRunnerTest < Minitest::Test
       assert_equal(%w[IOS-A IOS-B], JSON.parse(File.read(inventory)).keys.sort)
       assert_equal("### Simulator runtimes\n```\nIOS-A\nIOS-B\n```\n", File.read(summary))
       # CoreSimulator can drop an iOS runtime's devices while it finishes the deletions, and the boot action reads the
-      # list once: the step returns only when every device listed before the deletions is back.
-      output, errors, status = run.call("", duo_missing: 1)
+      # list once. One good listing can still precede the loss, so the step returns only after two in a row hold every
+      # device listed before the deletions.
+      output, errors, status = run.call("", duo_listed: [true, false, true, true])
       assert(status.success?, "#{output}\n#{errors}")
-      assert_equal("0", File.read("#{inventory}.missing").strip, "The boot would find no iPhone Duo")
-      output, _, status = run.call("", duo_missing: 99)
+      assert_empty(File.read("#{inventory}.duo"), "The step returned before the iPhone Duo was back in two listings in a row")
+      output, _, status = run.call("", duo_listed: [false] * 99)
       refute(status.success?, "A device that never returns must fail before the boot")
-      assert_includes(output, "::error::iOS simulators did not return after the runtime deletion: DUO")
+      assert_includes(output, "::error::iOS simulators did not stay available after the runtime deletion, missing at the last read: DUO")
       assert_includes(output, "DUO (unavailable, runtime profile not found)")
+      # Nor does one good listing at the read limit stand for two.
+      output, _, status = run.call("", duo_listed: [false, true] * 99)
+      refute(status.success?, "A device that comes and goes must fail before the boot")
+      assert_includes(output, "missing at the last read: none")
       # A runtime that stays even through sudo fails the job before the boot.
       output, _, status = run.call("WATCH TV", sudo_works: false)
       refute(status.success?)
