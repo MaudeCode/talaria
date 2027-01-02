@@ -137,7 +137,7 @@ test('catalog consent dialog displays host capability descriptions and forwards 
   await page.screenshot({ path: testInfo.outputPath('capabilities-consent.png') })
   await dialog.getByRole('button', { name: 'Install disabled', exact: true }).click()
   await expect(catalog.getByText('Installed', { exact: true })).toBeVisible()
-  expect(calls).toEqual([
+  await expect.poll(() => calls).toEqual([
     { name: 'calendar-probe' },
     { name: 'calendar-probe', consent_token: 'synthetic-cap-preview', grant_capabilities: true },
   ])

@@ -84,7 +84,7 @@ test('auxiliary models page, inline picker and reasoning fit', async ({ page }, 
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(list.getByRole('row', { name: /Title generation/ })).toContainText('Claude Haiku 4.5 · High')
   // An effort-only write keeps the route: it names neither model nor provider.
-  expect(writes).toEqual([{ scope: 'auxiliary', task: 'title_generation', reasoning_effort: 'high' }])
+  await expect.poll(() => writes).toEqual([{ scope: 'auxiliary', task: 'title_generation', reasoning_effort: 'high' }])
   await editor.getByRole('searchbox').fill('gemini')
   await expect(editor.getByRole('button', { name: 'Gemini 2.5 Flash' })).toBeVisible()
   await expect(editor.getByRole('region', { name: 'Anthropic' })).toHaveCount(0)
@@ -138,7 +138,7 @@ test('the main model headline opens the model picker and saves the pick (TAL-213
   await picker.getByRole('option', { name: 'Claude Opus 4.7' }).click()
   await expect(picker).toHaveCount(0)
   await expect(headline).toContainText('Claude Opus 4.7')
-  expect(writes).toEqual([{ model: 'claude-opus-4-7' }])
+  await expect.poll(() => writes).toEqual([{ model: 'claude-opus-4-7' }])
 })
 
 /** The Delegation editor, over a stand-in server that starts on `fixture` and follows each write. */
@@ -161,6 +161,8 @@ async function openDelegation(page: Page, fixture: 'missing' | 'default' | 'read
   if (fixture === 'readonly') await expect(page.getByRole('button', { name: 'Reset all to auto' })).toBeDisabled()
   await taskTable(page).getByRole('button', { name: /Delegation/ }).click()
 }
+/** Resolves once the page has read a save back; until then it shows the save and refuses the next one as busy. */
+const savedAndRead = (page: Page) => page.waitForResponse((response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/model/auxiliary')
 const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
 
 test('a saved delegation mode that is missing says so and Restore Default recovers it', async ({ page }, testInfo) => {
@@ -190,8 +192,10 @@ test('named model routes switch on, rename and delete a route', async ({ page },
   await expect(page.getByRole('switch', { name: 'Daybreak' })).toBeChecked()
   await page.getByRole('button', { name: 'Save', exact: true }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath(`delegation-edit-actions-${testInfo.project.name}.png`) })
+  const renamed = savedAndRead(page)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Edit Deep research' })).toBeVisible()
+  await renamed
   await page.getByRole('button', { name: 'Delete Deep research' }).click()
   await expect(page.getByRole('button', { name: 'Edit Deep research' })).toHaveCount(0)
   expect(await fits(page)).toBe(true)

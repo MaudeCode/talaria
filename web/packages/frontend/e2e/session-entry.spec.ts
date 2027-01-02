@@ -32,9 +32,6 @@ const still = (page: Page) => page.locator('#messages').evaluate((pane) => new P
 }))
 const withoutContainment = 'html.without-containment .msg-row{content-visibility:visible!important;contain:none!important}html.without-containment .messages-inner{display:flex!important;flex-direction:column}html.without-containment .messages-inner > .msg-row[data-role="user"]{width:auto;margin-inline-start:0}'
 
-/** Retain native entries as well as their count so batching cannot hide task duration. */
-interface LongTaskProbe { longTasks: PerformanceEntry[]; observer: PerformanceObserver }
-
 test('off-screen rows stay searchable and reveal their measured content', async ({ page }, testInfo) => {
   const sid = 'contained-search'
   await page.route('**/api/settings', (route) => route.fulfill({ json: { virtualize_transcript: false } }))
@@ -161,26 +158,23 @@ test('long history beside a live run renders on a slow CPU', async ({ page, live
   }
 })
 
-// In the baseline most tokens are their own long task (51 for 50 tokens on CI, 14-20 for 20 locally) and the contained
-// run has at most one, so 20 tokens keep the paired comparison; 50 took 21 s on a loaded main runner (TAL-2687) and 200
-// took 47-52 s (TAL-2405).
+// The baseline puts the history back in the uncontained flex column it once was, which sizes every row again for each
+// token. That off-screen rows are skipped at all is the search test's own check above.
 const STREAM_TOKENS = 20
 
-test(`off-screen history halves long tasks during a ${STREAM_TOKENS}-token stream`, async ({ page, liveStream }, testInfo) => {
+test(`a ${STREAM_TOKENS}-token stream does not lay out its long history again`, async ({ page, liveStream }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'paired CPU measurements use one fixed viewport')
   test.setTimeout(180_000)
   const history = await liveHistory(page, liveStream), { sid } = history
   const cpu = await page.context().newCDPSession(page)
   await cpu.send('Performance.enable')
-  const readTimings = async () => {
-    const result = await cpu.send('Performance.getMetrics')
-    return Object.fromEntries((result.metrics as { name: string; value: number }[]).map((metric) => [metric.name, metric.value]))
+  /** Seconds this page has spent on layout: both phases run on one host, so its speed cancels out of their ratio. */
+  const layoutSeconds = async () => {
+    const { metrics } = await cpu.send('Performance.getMetrics')
+    return metrics.find((metric) => metric.name === 'LayoutDuration')!.value
   }
   try {
-    const samples: number[] = []
-    const timings: Record<string, number>[] = []
-    const taskTimings: Record<string, number>[] = []
-    // Each token renders as its own frame, so the counts are steady; one paired run measures both modes.
+    const layout: number[] = []
     for (const baseline of [true, false]) {
       history.live.end()
       const runs = history.runs()
@@ -199,15 +193,7 @@ test(`off-screen history halves long tasks during a ${STREAM_TOKENS}-token strea
       await page.locator('#messages').evaluate((el) => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll', { bubbles: true })) })
       await expect.poll(() => distance(page)).toBeLessThan(2)
       await expect(page.locator('.scroll-to-bottom-btn')).toHaveCount(0)
-      // Keep the disabled-containment baseline above the long-task threshold on fast hosts.
-      await cpu.send('Emulation.setCPUThrottlingRate', { rate: 10 })
-      const before = await readTimings()
-      await page.evaluate(() => {
-        const w = window as unknown as LongTaskProbe
-        w.longTasks = []
-        w.observer = new PerformanceObserver((list) => { w.longTasks.push(...list.getEntries()) })
-        w.observer.observe({ type: 'longtask' })
-      })
+      const before = await layoutSeconds()
       for (let token = 0; token < STREAM_TOKENS; token++) {
         history.live.send(sseFrame('token', { text: 'word ' }))
         // Each token renders before the next is sent, so tokens arrive as separate frames rather than one coalesced chunk.
@@ -215,27 +201,12 @@ test(`off-screen history halves long tasks during a ${STREAM_TOKENS}-token strea
       }
       await expect(page.locator('.live-turn .msg-body')).toContainText('word '.repeat(STREAM_TOKENS).trim())
       await expect.poll(() => distance(page)).toBeLessThan(2)
-      const tasks = await page.evaluate(async () => {
-        // A frame painted after the last token's render: its long task has ended and is recorded.
-        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-        const w = window as unknown as LongTaskProbe
-        w.longTasks.push(...w.observer.takeRecords())
-        w.observer.disconnect()
-        return w.longTasks.map((entry) => entry.duration)
-      })
-      samples.push(tasks.length)
-      taskTimings.push({ totalMs: tasks.reduce((sum, duration) => sum + duration, 0), blockingMs: tasks.reduce((sum, duration) => sum + Math.max(0, duration - 50), 0), maxMs: Math.max(0, ...tasks) })
-      const after = await readTimings()
-      timings.push(Object.fromEntries(['TaskDuration', 'ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration', 'LayoutCount', 'RecalcStyleCount'].map((name) => [name, (after[name] ?? 0) - (before[name] ?? 0)])))
-      await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+      layout.push(await layoutSeconds() - before)
     }
-    const [baseline, contained] = samples as [number, number]
-    console.info('Long-task samples', { baseline, contained, samples, tokens: STREAM_TOKENS, timings, taskTimings })
-    await testInfo.attach('long-task-counts', { body: JSON.stringify({ baseline, contained, samples, tokens: STREAM_TOKENS, timings, taskTimings }), contentType: 'application/json' })
-    expect(baseline, 'baseline must exercise long tasks').toBeGreaterThan(0)
-    expect(contained, 'contained long tasks must be at most half the baseline').toBeLessThanOrEqual(baseline / 2)
+    const [baseline, contained] = layout as [number, number]
+    console.info('Layout seconds', { baseline, contained, tokens: STREAM_TOKENS })
+    expect(contained, 'layout time must be under half the baseline').toBeLessThan(baseline / 2)
   } finally {
-    await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 })
     await cpu.detach()
     await page.goto('about:blank')
   }

@@ -43,5 +43,5 @@ test('native terminal requires Run, displays captured output, and never opens a 
   await expect(panel.getByRole('button', { name: 'Restart', exact: true })).toHaveCount(0)
   await panel.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(panel).toHaveCount(0)
-  expect(calls).toEqual(['/api/terminal/start', '/api/terminal/exec'])
+  await expect.poll(() => calls).toEqual(['/api/terminal/start', '/api/terminal/exec'])
 })

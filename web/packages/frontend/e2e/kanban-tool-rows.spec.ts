@@ -48,7 +48,7 @@ test('a Kanban call shows its verb and tasks, and a task row opens that task at 
   await expect(page).toHaveURL(/\/kanban\?board=ops&task=t_9$/)
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('Write release notes')
-  expect(switched).toHaveLength(1)
+  await expect.poll(() => switched).toHaveLength(1)
   await shot('kanban-task-address')
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()

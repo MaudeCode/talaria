@@ -30,7 +30,8 @@ async function standIn(page: Page) {
     if (route.request().method() !== 'POST') return route.fulfill({ json: view })
     const body = route.request().postDataJSON() as Partial<SpeechVoice>
     writes.push(body)
-    if (refuse) { await refuse; return route.fulfill({ status: 503, json: { error: 'The sidecar is unavailable', condition: 'sidecar_unavailable' } }) }
+    // A refusal belongs to the next write, which may arrive after the test releases it.
+    if (refuse) { const held = refuse; refuse = null; await held; return route.fulfill({ status: 503, json: { error: 'The sidecar is unavailable', condition: 'sidecar_unavailable' } }) }
     view = { ...view, ...body }
     return route.fulfill({ json: view })
   })
@@ -48,7 +49,7 @@ async function standIn(page: Page) {
   await page.route('https://cdn.example/**', (route) => route.fulfill({ contentType: 'audio/mpeg', body: WAV }))
   await page.route('**/api/tts', (route) => { spoken.push(route.request().postDataJSON()); return route.fulfill({ contentType: 'audio/wav', body: WAV }) })
   const played = () => page.evaluate(() => (window as unknown as { played: string[] }).played)
-  return { writes, searches, spoken, played, holdRefusal: () => { const held = Promise.withResolvers<undefined>(); refuse = held.promise; return () => { held.resolve(undefined); refuse = null } } }
+  return { writes, searches, spoken, played, holdRefusal: () => { const held = Promise.withResolvers<undefined>(); refuse = held.promise; return () => held.resolve(undefined) } }
 }
 
 test('the assistant voice applies at once, rolls back a refusal, keeps the key hidden, and picks a voice', async ({ page, errors }, testInfo) => {
@@ -95,7 +96,7 @@ test('the assistant voice applies at once, rolls back a refusal, keeps the key h
   await picker.getByRole('button', { name: /^Voice v3/, pressed: false }).click()
   await expect(picker).toBeHidden()
   await expect(group.getByText('Voice v3')).toBeVisible()
-  expect(api.writes).toEqual([{ model_id: 'eleven_v4_turbo' }, { key: KEY }, { voice_id: 'v3', voice_name: 'Voice v3' }])
+  await expect.poll(() => api.writes).toEqual([{ model_id: 'eleven_v4_turbo' }, { key: KEY }, { voice_id: 'v3', voice_name: 'Voice v3' }])
   await expect(page.getByText(KEY)).toHaveCount(0)
 })
 

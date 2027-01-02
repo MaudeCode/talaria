@@ -37,7 +37,7 @@ test('a chat picks its own speed from the effort chip and keeps it across a relo
   await page.getByRole('menuitemradio', { name: 'Ultrafast' }).click()
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Reasoning effort: High, Speed: Ultrafast', exact: true }).first()).toBeAttached()
-  expect(writes).toEqual([{ service_tier: 'ultrafast', session_id: sid }])
+  await expect.poll(() => writes).toEqual([{ service_tier: 'ultrafast', session_id: sid }])
   await page.reload()
   await settle(page)
   await open('Reasoning effort: High, Speed: Ultrafast')

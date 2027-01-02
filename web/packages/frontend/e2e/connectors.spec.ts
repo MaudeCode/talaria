@@ -323,7 +323,8 @@ test('a canonical owner\'s connection card restores on attach and answers throug
   await page.screenshot({ path: testInfo.outputPath(`native-card-${testInfo.project.name}-moved.png`) })
   await card.getByRole('button', { name: 'Continue' }).click()
   await expect(card).toHaveCount(0)
-  expect(moves).toEqual([
+  // The card goes at the click, before its request reaches the route.
+  await expect.poll(() => moves).toEqual([
     { session_id: sid, authority_epoch: 1, action: 'skip', target: 'gmail' },
     { session_id: sid, authority_epoch: 1, action: 'continue' },
   ])

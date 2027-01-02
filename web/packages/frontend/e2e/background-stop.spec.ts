@@ -5,7 +5,7 @@ test.use({ serviceWorkers: 'block', video: 'on' })
 // The boundary fixtures supply server-owned permissions; the real built UI performs the request and refresh.
 test('Stop uses the shared action in Background work and Agents and waits for completion', async ({ page }, testInfo) => {
   const sid = 'background-stop'
-  let requested = ''
+  const stops: unknown[] = []
   let completed = false
   const row = (id: string, kind: string, title: string) => ({
     task_id: id, kind, title, status: completed ? 'cancelled' : 'running', can_stop: !completed,
@@ -22,7 +22,7 @@ test('Stop uses the shared action in Background work and Agents and waits for co
     return route.fulfill({ json: { session_id: sid, agent_available: true, agents_working: !completed, tasks: shown, pinned_count: shown.filter((t) => t.pinned).length } })
   })
   await page.route('**/api/background/stop', async (route) => {
-    expect(route.request().postDataJSON()).toEqual({ session_id: sid, task_id: requested })
+    stops.push(route.request().postDataJSON())
     await route.fulfill({ json: { outcome: 'stopped' } })
   })
   await page.route('**/api/git-info?**', (route) => route.fulfill({ json: { git: { is_git: false } } }))
@@ -31,8 +31,8 @@ test('Stop uses the shared action in Background work and Agents and waits for co
   await page.locator('[data-notice="background"]').getByRole('button').click()
   const card = page.getByRole('dialog', { name: 'Background work' })
   await expect(card.getByText('Run the tests', { exact: false })).toBeVisible()
-  requested = 'proc_1'
   await card.locator('[data-task-id="proc_1"]').getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect.poll(() => stops).toEqual([{ session_id: sid, task_id: 'proc_1' }])
   await expect(card.locator('[data-task-id="proc_1"]')).toHaveAttribute('data-status', 'running')
   await page.keyboard.press('Escape')
   if (testInfo.project.name === 'mobile') await page.locator('#btnTitlebarSidePanel').click()
@@ -40,8 +40,8 @@ test('Stop uses the shared action in Background work and Agents and waits for co
   await page.getByRole('tab', { name: 'Agents', exact: true }).click()
   const agents = page.getByRole('list', { name: 'Agents' })
   await expect(agents).toContainText('Review the logs')
-  requested = 'd1'
   await agents.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect.poll(() => stops).toEqual([{ session_id: sid, task_id: 'proc_1' }, { session_id: sid, task_id: 'd1' }])
   await expect(agents.locator('[data-task-id="d1"]')).toHaveAttribute('data-status', 'running')
   completed = true
   await page.reload()
