@@ -109,7 +109,8 @@ final class DuoFoldHostedTests: XCTestCase {
         } during: {
             fixture.pendingSessionID = UITestFixtureURLProtocol.forkSessionID
             _ = try await requireElement(in: window, label: "Fork fixture reply")
-            settle(0.2)
+            _ = await awaitRenderedQuiet(in: window) { recorder.counts }
+            commitDisplay(of: window)
         }
         XCTAssertGreaterThan(recorder.counts["toolbar.vertical", default: 0], 0)
         XCTAssertEqual(recorder.counts["toolbar.horizontal", default: 0], 0,
@@ -284,7 +285,7 @@ final class DuoFoldHostedTests: XCTestCase {
         })
         let restored = await awaitCondition { self.composerDraftText(in: window) == "Queued across folding" }
         XCTAssertTrue(restored, "Returning showed \(composerDraftText(in: window) ?? "no composer"), not the queued message")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "queued-message-restored-as-draft")
         XCTAssertNil(HostedAccessibility.element(in: window, label: "1 queued"))
         _ = await awaitRenderedQuiet(in: window) { starts() }
@@ -512,9 +513,8 @@ final class DuoFoldHostedTests: XCTestCase {
         XCTAssertTrue(reopened, "A new Files tap must reopen the inspector")
         // UIKit can refuse that first presentation over a column it has not hidden yet and show it for a moment
         // again; the tap must still leave Files open once the layout settles (TAL-1670).
-        settle(0.3)
-        let stays = await awaitCondition { self.showsFiles(in: window) }
-        XCTAssertTrue(stays, "Files closed again after the tap reopened it")
+        let stays = await awaitQuiet { self.showsFiles(in: window) }
+        XCTAssertEqual(stays, true, "Files closed again after the tap reopened it")
     }
 
     private func showsFiles(in window: UIWindow) -> Bool {
@@ -541,9 +541,10 @@ final class DuoFoldHostedTests: XCTestCase {
         let folding = try await openChatOnInnerDisplay()
         let window = folding.window
         _ = try await requireElement(in: window, "The transcript never loaded", where: FixtureApp.isLoadedTranscriptRow)
-        settle(0.5)
         let scroll = try transcriptScrollView(in: window)
         let coordinator = try XCTUnwrap(window.firstView(ofType: ChatScrollObserver.ObserverView.self)?.coordinator)
+        let controller = try XCTUnwrap(coordinator.scrollPositionController)
+        try await awaitSettledTranscript(scroll, controller)
         let reading = try await dragTranscript(scroll, coordinator: coordinator, in: window, to: max(0, scroll.contentSize.height / 2))
         // The finger is still down: the drag's frames report it, and no `.userScrollEnd` comes before the Duo closes.
         // A raw offset is not a drag to UIKit, so the frame is sent as the observer sends one.
@@ -737,7 +738,6 @@ extension XCTestCase {
     @MainActor
     func scrollReaderToMiddle(in window: UIWindow) async throws -> String {
         _ = try await requireElement(in: window, "The transcript never loaded", where: FixtureApp.isLoadedTranscriptRow)
-        settle(0.5)
         var mounted: UIScrollView?
         waitUntil(timeout: 10) {
             mounted = self.mountedTranscriptScrollView(in: window)
@@ -745,6 +745,8 @@ extension XCTestCase {
         }
         let scroll = try XCTUnwrap(mounted, "The transcript's native scroll handler did not attach")
         let coordinator = try XCTUnwrap(window.firstView(ofType: ChatScrollObserver.ObserverView.self)?.coordinator)
+        let controller = try XCTUnwrap(coordinator.scrollPositionController)
+        try await awaitSettledTranscript(scroll, controller)
         let reading = try await dragTranscript(scroll, coordinator: coordinator, in: window, to: max(0, scroll.contentSize.height / 2))
         coordinator.onFollowEvent(.userScrollEnd(isAtBottom: false))
         return reading
@@ -789,13 +791,17 @@ extension XCTestCase {
     /// the same window takes the other display's size and size class.
     @MainActor
     func foldDuo(_ window: UIWindow, display: HostedDuoDisplay, inner: CGSize, closed: Bool) {
-        window.frame = CGRect(origin: .zero, size: closed ? HostedSize.duoOuter : inner)
+        let targetSize = closed ? HostedSize.duoOuter : inner
+        window.frame = CGRect(origin: .zero, size: targetSize)
         window.traitOverrides.horizontalSizeClass = closed ? .compact : .regular
         display.sizeClass = closed ? .compact : .regular
         window.layoutIfNeeded()
-        settle(0.3)
-        let showsSplit = HostedAccessibility.splitViewController(under: window.rootViewController) != nil
-        XCTAssertEqual(showsSplit, !closed, closed ? "Closing the Duo kept the split view" : "Opening the Duo kept the stack")
+        let settled = waitUntil {
+            window.bounds.size == targetSize
+                && (HostedAccessibility.splitViewController(under: window.rootViewController) != nil) == !closed
+        }
+        commitDisplay(of: window)
+        XCTAssertTrue(settled, closed ? "Closing the Duo kept the split view" : "Opening the Duo kept the stack")
     }
 
     /// Turns the closed Duo's outer display between portrait and landscape, as the device does: the same window takes
@@ -803,10 +809,15 @@ extension XCTestCase {
     /// alone never brings the inner display's split view.
     @MainActor
     func rotateDuoOuter(_ window: UIWindow, landscape: Bool) {
-        window.frame = CGRect(origin: .zero, size: landscape ? HostedSize.duoOuterLandscape : HostedSize.duoOuter)
+        let targetSize = landscape ? HostedSize.duoOuterLandscape : HostedSize.duoOuter
+        window.frame = CGRect(origin: .zero, size: targetSize)
         window.traitOverrides.verticalSizeClass = landscape ? .compact : .regular
         window.layoutIfNeeded()
-        settle(0.3)
+        let settled = waitUntil {
+            window.bounds.size == targetSize && window.traitCollection.verticalSizeClass == (landscape ? .compact : .regular)
+        }
+        XCTAssertTrue(settled)
+        commitDisplay(of: window)
         XCTAssertEqual(window.traitCollection.horizontalSizeClass, .compact)
         XCTAssertNil(HostedAccessibility.splitViewController(under: window.rootViewController),
                      "Turning the outer display to \(landscape ? "landscape" : "portrait") took the split view")
