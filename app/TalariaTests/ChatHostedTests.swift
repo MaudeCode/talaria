@@ -459,7 +459,9 @@ final class ChatHostedTests: XCTestCase {
         let loaded = await list.load(modelContext: fixture.cache.mainContext)
         XCTAssertTrue(loaded)
         XCTAssertFalse(list.sessions.contains { $0.sessionId == "ui-fixture-session-17" })
-        settle(0.5)
+        let quiet = await awaitRenderedQuiet(in: window) { [evaluations.counts["chat", default: 0], retained.rows.realizationCount] }
+        XCTAssertTrue(quiet, "The window kept rendering after the list refresh")
+        commitDisplay(of: window)
         XCTAssertEqual(evaluations.counts["chat", default: 0], 0, "An unrelated list refresh evaluated ChatView.body")
         XCTAssertEqual(retained.rows.realizationCount, before, "An unrelated list refresh realized transcript rows")
     }
@@ -539,7 +541,7 @@ final class ChatHostedTests: XCTestCase {
         let initialFrame = editor.convert(editor.bounds, to: window)
         XCTAssertLessThan(initialFrame.minX, 430)
         XCTAssertTrue(editor.isFirstResponder)
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "composer-before-book-fold")
 
         HostedAccessibility.activate(try await requireElement(in: window, label: "Toggle fixture fold"))
@@ -553,7 +555,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(window.convert(send.accessibilityFrame, from: nil).minX, 470)
         let transcript = try transcriptScrollView(in: window)
         XCTAssertGreaterThan(transcript.bounds.width, 800, "The transcript must remain full width")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "composer-after-book-fold")
 
         HostedAccessibility.activate(try await requireElement(in: window, label: "Toggle fixture fold"))
@@ -641,7 +643,7 @@ final class ChatHostedTests: XCTestCase {
             let editor = try XCTUnwrap(loadedEditor)
             XCTAssertTrue(editor.isFirstResponder)
             guard vertical else {
-                settle(0.3)
+                commitDisplay(of: window)
                 XCTAssertNil(hideKeyboard(in: window), "A horizontal bar must not show Hide Keyboard")
                 window.isHidden = true
                 window.rootViewController = nil
@@ -687,8 +689,8 @@ final class ChatHostedTests: XCTestCase {
         let loadedEditor = await composerTextView(in: window)
         let editor = try XCTUnwrap(loadedEditor)
         editor.resignFirstResponder()
-        settle(0.5)
-        let flatHeight = editor.bounds.height
+        let settledFlatHeight = await awaitQuiet { editor.bounds.height }
+        let flatHeight = try XCTUnwrap(settledFlatHeight, "The flat draft editor kept resizing")
         let composerControls = Set(HostedAccessibility.elements(in: window).filter {
             $0.accessibilityTraits.contains(.button)
                 && window.convert($0.accessibilityFrame, from: nil).minY >= editor.convert(editor.bounds, to: window).minY
@@ -752,7 +754,7 @@ final class ChatHostedTests: XCTestCase {
         try await typeIntoComposer("Retained control-strip preference", in: window)
         let loadedEditor = await composerTextView(in: window)
         try XCTUnwrap(loadedEditor).resignFirstResponder()
-        settle(0.3)
+        commitDisplay(of: window)
         _ = try await requireElement(in: window, label: "Show composer controls")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Toggle fixture fold"))
         _ = try await requireElement(in: window, label: "Select model")
@@ -779,7 +781,7 @@ final class ChatHostedTests: XCTestCase {
         let window = try hostWindow(FoldHost(content: AnyView(fixture.chat(session))),
                                     size: CGSize(width: 900, height: 700))
         _ = try await requireElement(in: window, label: "Clarification Required")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "clarification-before-book-fold")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Toggle fixture fold"))
         let choice = try await requireElement(in: window, label: "Use the deterministic path")
@@ -788,7 +790,7 @@ final class ChatHostedTests: XCTestCase {
         let header = try await requireElement(in: window, label: "Clarification Required")
         XCTAssertGreaterThanOrEqual(window.convert(header.accessibilityFrame, from: nil).minX, 470)
         XCTAssertGreaterThan(try transcriptScrollView(in: window).bounds.width, 800)
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "clarification-after-book-fold")
     }
 
@@ -818,7 +820,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertLessThanOrEqual(window.convert(send.accessibilityFrame, from: nil).maxX, foldInWindow.minX)
         XCTAssertEqual(editor.text, "Retained RTL draft")
         XCTAssertGreaterThan(try transcriptScrollView(in: window).bounds.width, 800)
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "composer-off-center-rtl-book-fold")
     }
 
@@ -1045,7 +1047,7 @@ final class ChatHostedTests: XCTestCase {
             ChatView(session: SessionSummary(sessionId: "session-abc", title: "Model confirmation"), server: URL(string: "https://example.test")!,
                      onAPIError: { _ in }, loadsInitialMessages: false, viewModel: viewModel)
         }.environment(\.scenePhase, .active).modelContainer(fixture.cache))
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "model-before")
         _ = await viewModel.executeSlashCommand(try XCTUnwrap(SlashCommandCatalog.command(named: "model")), args: "contributor")
         let firstAlert = await presentedAlert(in: window)
@@ -1053,14 +1055,14 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertEqual(first.title, "Change Model?")
         XCTAssertEqual(first.message, "Data policy\n\nThis model may use your conversation for training.")
         XCTAssertEqual(viewModel.selectedModelID, "old-model")
-        settle(0.4)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "model-warning")
         await tapAlert("Cancel", in: first)
         let cancelled = await awaitCondition { window.rootViewController?.presentedViewController == nil }
         XCTAssertTrue(cancelled)
         XCTAssertEqual(updates, 1)
         XCTAssertEqual(viewModel.selectedModelID, "old-model")
-        settle(0.4)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "model-cancelled")
         _ = await viewModel.selectComposerModel(ModelCatalogOption(id: "contributor", displayName: "Contributor", providerID: "custom"))
         let secondAlert = await presentedAlert(in: window)
@@ -1089,7 +1091,7 @@ final class ChatHostedTests: XCTestCase {
         let applied = await awaitCondition { viewModel.selectedModelID == "contributor" }
         XCTAssertTrue(applied)
         XCTAssertEqual(updates, refusalCount + 1)
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "model-confirmed")
     }
 
@@ -1137,8 +1139,10 @@ final class ChatHostedTests: XCTestCase {
                 && !model.isLoading
         }
         XCTAssertTrue(reloaded, "The foreground sync must finish before measuring row realization")
-        settle(0.5)
-        XCTAssertEqual(retained.rows.realizationCount - before, 0, "Unchanged foreground sync reconstructed transcript rows")
+        let afterRealization = await awaitQuietRowRealization(retained.rows)
+        let afterCount = try XCTUnwrap(afterRealization, "Transcript row realization never settled after foreground sync")
+        commitDisplay(of: window)
+        XCTAssertEqual(afterCount - before, 0, "Unchanged foreground sync reconstructed transcript rows")
         let afterFrame = try await requireElement(in: window, label: "Fixture link request").accessibilityFrame
         XCTAssertEqual(afterFrame, beforeFrame, "The unchanged row moved after foreground sync")
     }
@@ -1158,8 +1162,9 @@ final class ChatHostedTests: XCTestCase {
         let row = try await requireElement(in: reopened) { $0.accessibilityLabel?.hasPrefix(UITestFixtureURLProtocol.sessionTitle) == true }
         XCTAssertTrue(HostedAccessibility.activate(row))
         _ = try await requireElement(in: reopened, label: "Syncing messages with the server")
-        settle(0.5)
         let scroll = try transcriptScrollView(in: reopened)
+        let controller = try XCTUnwrap(reopened.firstView(ofType: ChatScrollObserver.ObserverView.self)?.coordinator?.scrollPositionController)
+        try await awaitSettledTranscript(scroll, controller)
         let beforeOffset = scroll.contentOffset.y
         let beforeHeight = scroll.contentSize.height
         let beforeInset = scroll.adjustedContentInset.bottom
@@ -1170,7 +1175,7 @@ final class ChatHostedTests: XCTestCase {
         await releaseHeldRequest(of: fixture, endingTranscriptReloadHold: true)
         let synced = await awaitNoElement(in: reopened) { $0.accessibilityLabel == "Syncing messages with the server" }
         XCTAssertTrue(synced)
-        settle(0.5)
+        try await awaitSettledTranscript(scroll, controller)
         attachHostedScreenshot(reopened, name: "cached-reopen-after-sync")
         let afterAnchor = try await requireElement(in: reopened, label: "Fixture link request")
         let metrics = XCTAttachment(string: "offset: \(beforeOffset) -> \(scroll.contentOffset.y); height: \(beforeHeight) -> \(scroll.contentSize.height); bottom inset: \(beforeInset) -> \(scroll.adjustedContentInset.bottom); anchor Y: \(beforeAnchorY) -> \(afterAnchor.accessibilityFrame.minY)")
@@ -1188,22 +1193,29 @@ final class ChatHostedTests: XCTestCase {
         _ = try await requireElement(in: window) { $0.accessibilityLabel?.hasPrefix("Goal parked") == true }
         NotificationCenter.default.post(name: .talariaReauthenticated, object: UITestFixtureEnvironment.serverURL)
         _ = try await requireElement(in: window, label: "Syncing messages with the server")
-        settle(0.3)
         let scroll = try transcriptScrollView(in: window)
-        let withSyncing = scroll.adjustedContentInset.bottom
+        let settledWithSyncing = await awaitQuiet { scroll.adjustedContentInset.bottom }
+        let withSyncing = try XCTUnwrap(settledWithSyncing, "The transcript inset never settled with syncing shown")
         await releaseHeldRequest(of: fixture, endingTranscriptReloadHold: true)
         let cleared = await awaitNoElement(in: window) { $0.accessibilityLabel == "Syncing messages with the server" }
         XCTAssertTrue(cleared)
-        settle(0.3)
-        XCTAssertEqual(scroll.adjustedContentInset.bottom, withSyncing, accuracy: 1,
+        let settledWithoutSyncing = await awaitQuiet { scroll.adjustedContentInset.bottom }
+        let withoutSyncing = try XCTUnwrap(settledWithoutSyncing, "The transcript inset never settled after syncing cleared")
+        XCTAssertEqual(withoutSyncing, withSyncing, accuracy: 1,
                        "The non-reserving syncing segment changed the transcript inset beside a goal")
     }
 
     func testWorkingAndQueueShareOneRowWithIndependentActions() async throws {
         let window = try await hostChatWithTwoQueuedMessages()
+        _ = try await requireElement(in: window, label: "2 queued")
+        _ = try await requireElement(in: window) { $0.accessibilityLabel?.hasSuffix("is working on the response") == true }
+        let settledFrames = await awaitQuiet { [
+            HostedAccessibility.elements(in: window).first { $0.accessibilityLabel?.hasSuffix("is working on the response") == true }?.accessibilityFrame,
+            HostedAccessibility.element(in: window, label: "2 queued")?.accessibilityFrame,
+        ] }
+        XCTAssertEqual(settledFrames?.allSatisfy { $0 != nil }, true, "Working and queue frames never settled")
         let queue = try await requireElement(in: window, label: "2 queued")
         let status = try await requireElement(in: window) { $0.accessibilityLabel?.hasSuffix("is working on the response") == true }
-        settle(0.3)
         attachHostedScreenshot(window, name: "working-queue-phone")
         let frames = (status: status.accessibilityFrame, queue: queue.accessibilityFrame)
         try requireTrue(abs(frames.status.midY - frames.queue.midY) <= 1, "Working and the queue must be segments of one row: \(frames)")
@@ -1903,20 +1915,6 @@ final class ChatHostedTests: XCTestCase {
         try await checkTerminalExcerptTransfer(follows: true)
     }
 
-    /// Waits until the transcript has stopped resizing and moving while its position controller is idle. The controller
-    /// re-pins a resized transcript on a later main-actor turn, which a loaded runner delays past any fixed wait
-    /// (TAL-3283, TAL-3656).
-    private func awaitSettledTranscript(_ scroll: UIScrollView, _ controller: ChatScrollPositionController,
-                                        file: StaticString = #filePath, line: UInt = #line) async throws {
-        var busyReads: CGFloat = 0
-        let settled = await awaitQuiet {
-            if !controller.isIdle { busyReads += 1 }
-            return [scroll.contentSize.height, scroll.contentOffset.y, busyReads]
-        }
-        try requireTrue(settled != nil, "The transcript never settled: height \(scroll.contentSize.height), offset \(scroll.contentOffset.y), idle \(controller.isIdle)",
-                        file: file, line: line)
-    }
-
     private func checkTerminalExcerptTransfer(follows: Bool) async throws {
         let fixture = try FixtureApp(for: self)
         let stream = ScriptedSSEStreamingClient()
@@ -2089,7 +2087,11 @@ final class ChatHostedTests: XCTestCase {
         try await sendFromComposer("/queue First queued message", in: window)
         try await sendFromComposer("/queue Second queued message", in: window)
         _ = try await requireElement(in: window, label: "2 queued")
-        settle(0.3)
+        let badged = await awaitCondition {
+            HostedAccessibility.toolbarItem("Background tasks", in: window)?.badge?.stringValue == "1"
+                && HostedAccessibility.toolbarItem("Queued messages", in: window)?.badge?.stringValue == "2"
+        }
+        XCTAssertTrue(badged, "Work toolbar badges never settled")
         attachHostedScreenshot(window, name: size == HostedSize.phone ? "work-toolbar-phone" : "work-toolbar-pad")
 
         let background = try XCTUnwrap(HostedAccessibility.toolbarItem("Background tasks", in: window),
@@ -2121,7 +2123,10 @@ final class ChatHostedTests: XCTestCase {
         guard #available(iOS 26, *) else { throw XCTSkip("Requires toolbar badges") }
         let window = try await hostFixtureChat([UITestFixtureURLProtocol.ownerChatArgument])
         _ = try await requireElement(in: window, label: "Outcome unknown")
-        settle(0.3)
+        let badged = await awaitCondition {
+            HostedAccessibility.toolbarItem("Queued messages", in: window)?.badge?.stringValue == "2"
+        }
+        XCTAssertTrue(badged, "Missing Queued messages toolbar item for owner admissions")
         attachHostedScreenshot(window, name: "owner-queue-toolbar")
         let item = try XCTUnwrap(HostedAccessibility.toolbarItem("Queued messages", in: window),
                                  "Missing Queued messages toolbar item for owner admissions")
@@ -2209,7 +2214,7 @@ final class ChatHostedTests: XCTestCase {
             field.becomeFirstResponder()
             field.text = ""
             field.insertText(text)
-            settle(0.3)
+            commitDisplay(of: window)
             attachHostedScreenshot(window, name: "owner-work-steer-\(text.count)")
             try await tapAlert("Send", in: XCTUnwrap(alert()))
         }
@@ -2221,7 +2226,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertEqual(actions("npm run dev").map(\.name), ["Stop"])
         XCTAssertEqual(actions("Check the tests").map(\.name), [], "A rebuilt parent's child is read-only")
         XCTAssertNotNil(HostedAccessibility.elements(in: window).first { containing("Check the tests")($0) && containing("Running")($0) })
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "owner-work-sheet")
 
         try await steer("Look at stderr too")
@@ -2233,7 +2238,7 @@ final class ChatHostedTests: XCTestCase {
         try await steer("please refuse this")
         let refused = await awaitCondition { alert()?.title == "The agent didn’t take the message." }
         XCTAssertTrue(refused, "A refused steer did not say so")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "owner-work-steer-refused")
         try await tapAlert("OK", in: XCTUnwrap(alert()))
         _ = await awaitCondition { alert() == nil }
@@ -2248,7 +2253,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertTrue(stopped, "The owner's roster after Stop still pins the process")
         XCTAssertEqual(UITestFixtureURLProtocol.ownerWorkControls.withLock { $0 }.filter { $0.hasPrefix("stop:") }, ["stop:owner-work-server"])
         XCTAssertNotNil(HostedAccessibility.elements(in: window).first(where: containing("Read the logs")), "Stop reached other work")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "owner-work-after-stop")
     }
 
@@ -2269,7 +2274,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertTrue(emptied, "The unreadable owner's rows stayed")
         _ = try await requireElement(in: window, label: "The agent can’t report status right now.")
         XCTAssertNotNil(window.rootViewController?.presentedViewController, "The sheet closed without saying why")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "owner-work-unavailable-sheet")
 
         HostedAccessibility.activate(try await requireElement(in: window, label: "Done"))
@@ -2277,7 +2282,7 @@ final class ChatHostedTests: XCTestCase {
         XCTAssertTrue(closed)
         let notice = await awaitElement(in: window) { ($0 as? UIView)?.accessibilityIdentifier == "background-work-owner-notice-chip" || ($0.accessibilityLabel == "The agent can’t report status right now.") }
         XCTAssertNotNil(notice, "Nothing above the composer says the owner's work cannot be read")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "owner-work-unavailable-chip")
     }
 
@@ -2303,12 +2308,12 @@ final class ChatHostedTests: XCTestCase {
 
         let chip = try await requireElement(in: window, label: "1 running · 3 awaiting delivery", "Nothing pinned, and the summary has no way in")
         XCTAssertNil(HostedAccessibility.element(in: window, label: "Background tasks · 0"))
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "delegation-summary-chip-\(name)")
         HostedAccessibility.activate(chip)
         _ = try await requireElement(in: window, label: "1 running, 3 awaiting delivery", "The sheet does not read the summary")
-        settle(0.5)
-        XCTAssertNotNil(window.rootViewController?.presentedViewController, "The sheet closed although the server shows the summary")
+        let stayedPresented = await awaitQuiet { window.rootViewController?.presentedViewController != nil }
+        XCTAssertEqual(stayedPresented, true, "The sheet closed although the server shows the summary")
         attachHostedScreenshot(window, name: "delegation-summary-sheet-\(name)")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Done"))
         let closed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
@@ -2320,15 +2325,15 @@ final class ChatHostedTests: XCTestCase {
         UITestFixtureURLProtocol.backgroundDelegationStatus.withLock { $0 = empty }
         await model.refreshBackgroundTasks()
         _ = try await requireElement(in: window, label: "Nothing running or awaiting delivery")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "delegation-delivered-before-\(name)")
         let delivered = try JSONSerialization.data(withJSONObject: try XCTUnwrap(summary["available_zero"]))
         UITestFixtureURLProtocol.backgroundDelegationStatus.withLock { $0 = delivered }
         await model.refreshBackgroundTasks()
         let hidden = await awaitCondition { HostedAccessibility.element(in: window, label: "Nothing running or awaiting delivery") == nil }
         XCTAssertTrue(hidden)
-        settle(0.3)
-        XCTAssertNil(HostedAccessibility.toolbarItem("Background tasks", in: window), "The toolbar still exposes delivered work")
+        let toolbarCleared = await awaitCondition { HostedAccessibility.toolbarItem("Background tasks", in: window) == nil }
+        XCTAssertTrue(toolbarCleared, "The toolbar still exposes delivered work")
         attachHostedScreenshot(window, name: "delegation-delivered-\(name)")
         model.cleanupPollingTasks()
         window.isHidden = true
@@ -2492,11 +2497,12 @@ final class ChatHostedTests: XCTestCase {
         try requireTrue(reasoning.accessibilityTraits.contains(.notEnabled), "Reasoning remains with its owner")
         attachHostedScreenshot(window, name: "older-owner-effort-unavailable-\(name)")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Done"))
-        settle(0.3)
+        let modelPickerClosed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
+        try requireTrue(modelPickerClosed)
         attachHostedScreenshot(window, name: "owner-unknown-\(name)")
         HostedAccessibility.activate(workspacePicker)
         _ = try await requireElement(in: window, label: "Choose Workspace")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "owner-workspace-picker-\(name)")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Done"))
         let pickerClosed = await awaitCondition { window.rootViewController?.presentedViewController == nil }
@@ -2508,7 +2514,7 @@ final class ChatHostedTests: XCTestCase {
         try requireTrue(elements(named: "Retry", in: window).count == 1, "Only the unknown input offers Retry")
         try requireTrue(elements(named: "Discard", in: window).count == 1, "Only the unknown input offers Discard")
         try requireTrue(elements(named: "Cancel", in: window).count == 1, "Only the queued input offers Cancel")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "owner-inputs-\(name)")
 
         HostedAccessibility.activate(try XCTUnwrap(elements(named: "Retry", in: window).first))
@@ -2519,7 +2525,7 @@ final class ChatHostedTests: XCTestCase {
         try requireTrue(draft == UITestFixtureURLProtocol.ownerUnknownText, "Retry returns the text to review, unsent, observed \(draft ?? "no editor")")
         let unknownGone = await awaitNoElement(in: window) { $0.accessibilityLabel == "Retry or discard the unknown input first." }
         try requireTrue(unknownGone)
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "owner-retried-\(name)")
     }
 
@@ -2527,7 +2533,7 @@ final class ChatHostedTests: XCTestCase {
     func testAReadOnlyOwnerChatSaysWhy() async throws {
         let window = try await hostFixtureChat([UITestFixtureURLProtocol.ownerChatServedArgument])
         _ = try await requireElement(in: window, label: "This gateway's chats are read-only here.")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "owner-served-phone")
     }
 
@@ -2541,7 +2547,7 @@ final class ChatHostedTests: XCTestCase {
         for hidden in ["Allow session", "Always allow", "Skip all this session"] {
             XCTAssertNil(HostedAccessibility.element(in: window, label: hidden), "\(hidden) is not the owner's choice")
         }
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "owner-approval-phone")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Allow once"))
         _ = try await requireElement(in: window, label: "Clarification Required")
@@ -2571,7 +2577,8 @@ final class ChatHostedTests: XCTestCase {
     func testAPendingApprovalLeavesTheTranscriptUncoveredAndScrollable() async throws {
         let window = try await hostFixtureChat(["--ui-test-chat-full"])
         try await awaitFixtureApproval(in: window)
-        settle(0.3)
+        let settledApproval = await awaitQuiet { self.composerFrame(in: window) }
+        XCTAssertNotNil(settledApproval.flatMap { $0 }, "The approval slot never settled")
         attachHostedScreenshot(window, name: "approval-slot-phone")
         let transcript = try transcriptScrollView(in: window)
         XCTAssertTrue(transcript.isScrollEnabled)
@@ -2589,7 +2596,7 @@ final class ChatHostedTests: XCTestCase {
         let chip = try await requireElement(in: window, label: "Approval needed")
         let hidden = await awaitCondition { HostedAccessibility.element(in: window, label: "Allow once") == nil }
         XCTAssertTrue(hidden, "Collapsing must hide the approval's choices")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "approval-slot-collapsed")
         HostedAccessibility.activate(chip)
         _ = try await requireElement(in: window, label: "Allow once")
@@ -2638,7 +2645,7 @@ final class ChatHostedTests: XCTestCase {
             return lastFrame.height > 0 && lastFrame.minY >= viewport.minY && lastFrame.maxY <= viewport.maxY
                 && window.bounds.contains(lastFrame)
         }
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: name)
         XCTAssertTrue(revealed, "Skip all this session stays out of view: \(lastFrame) in the card's scroll view \(viewport)")
     }
@@ -2659,7 +2666,7 @@ final class ChatHostedTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(window.convert(button.accessibilityFrame, from: nil).minX, 470, "\(title) crosses the fold")
         }
         XCTAssertGreaterThan(try transcriptScrollView(in: window).bounds.width, 800)
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "approval-slot-book")
     }
 
@@ -2909,7 +2916,7 @@ final class ChatHostedTests: XCTestCase {
         let prompt = try await requireElement(in: window, label: promptText)
         let promptActions = try XCTUnwrap(try messageMenuHit(at: prompt, in: window), "The earlier prompt lost its menu").content.actions
         XCTAssertTrue(promptActions.contains { $0.title == "Edit Message" }, "The earlier prompt lost Edit")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "content-refused-phone")
     }
 
@@ -2951,7 +2958,7 @@ final class ChatHostedTests: XCTestCase {
             let actions = try XCTUnwrap(try messageMenuHit(at: bubble, in: window), "\(text) is not a user bubble").content.actions
             XCTAssertTrue(actions.contains { $0.title == "Edit Message" }, "\(text) lost Edit")
         }
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "deliveries-phone")
     }
 
@@ -3501,7 +3508,7 @@ final class ChatHostedTests: XCTestCase {
     }
 
     /// TAL-1241: a running tool's glow keeps sweeping while its content is evaluated once, not every display frame.
-    func testRunningToolGlowSweepsWithoutPerFrameEvaluation() throws {
+    func testRunningToolGlowSweepsWithoutPerFrameEvaluation() async throws {
         let evaluations = ChatBodyEvaluationRecorder()
         let calls = (1...3).map { ToolCall(id: "glow-\($0)", name: "terminal", preview: nil, args: nil) }
         let window = try hostWindow(
@@ -3510,6 +3517,7 @@ final class ChatHostedTests: XCTestCase {
                 .environment(\.chatBodyEvaluation, evaluations),
             animationsEnabled: true
         )
+        let scene = try XCTUnwrap(window.windowScene)
         func image() -> Data? {
             UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
                 window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
@@ -3517,10 +3525,20 @@ final class ChatHostedTests: XCTestCase {
         }
         evaluations.reset()
         let start = image()
-        settle(1)
+        var last = start
+        var changes = 0
+        let deadline = Date().addingTimeInterval(10)
+        while changes < 2, Date() < deadline {
+            await awaitDisplayUpdates(2, in: scene)
+            let current = image()
+            if current != last {
+                last = current
+                changes += 1
+            }
+        }
+        XCTAssertGreaterThanOrEqual(changes, 2, "A running tool's glow stood still")
         XCTAssertLessThanOrEqual(evaluations.counts["activityGlow", default: 0], calls.count,
                                  "A running tool's glow re-evaluated its content per frame")
-        XCTAssertNotEqual(image(), start, "A running tool's glow stood still")
     }
 
     /// Mounting a buffered target is not arrival; wait before interacting with it.

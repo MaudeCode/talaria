@@ -600,6 +600,21 @@ extension XCTestCase {
         return settled ? value : nil
     }
 
+    /// Waits until the transcript has stopped resizing and moving while its position controller is idle. The controller
+    /// re-pins a resized transcript on a later main-actor turn, which a loaded runner delays past any fixed wait
+    /// (TAL-3283, TAL-3656).
+    @MainActor
+    func awaitSettledTranscript(_ scroll: UIScrollView, _ controller: ChatScrollPositionController,
+                                file: StaticString = #filePath, line: UInt = #line) async throws {
+        var busyReads: CGFloat = 0
+        let settled = await awaitQuiet {
+            if !controller.isIdle { busyReads += 1 }
+            return [scroll.contentSize.height, scroll.contentOffset.y, busyReads]
+        }
+        try requireTrue(settled != nil, "The transcript never settled: height \(scroll.contentSize.height), offset \(scroll.contentOffset.y), idle \(controller.isIdle)",
+                        file: file, line: line)
+    }
+
     /// Waits until `recorder` has counted no chat work for 500 ms. Otherwise it fails naming `phase` and the work each
     /// of the last changes added, so a timeout says which view kept re-evaluating, and when (TAL-2273).
     @MainActor

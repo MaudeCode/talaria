@@ -79,14 +79,14 @@ extension ChatViewModelSendTests {
         // The hold runs on the test clock, never the wall clock: a delay read from real time would land elsewhere.
         XCTAssertEqual(showDeadline, started.addingTimeInterval(DelayedStatusVisibility.showDelay))
         clock.advance(to: showDeadline.addingTimeInterval(-0.01))
-        settle(0.05)
+        commitDisplay(of: window)
         XCTAssertNil(HostedAccessibility.element(in: window, label: "Syncing messages with the server"))
         clock.advance(to: showDeadline)
         _ = try await requireElement(in: window, label: "Syncing messages with the server")
         requests.request(at: 1).complete(withJSON: Self.hostedSyncTranscript)
         await reload.value
         XCTAssertFalse(viewModel.isSyncingTranscript)
-        settle(0.05)
+        commitDisplay(of: window)
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Syncing messages with the server"),
                         "Ordinary completion must honor the minimum-visible hold instead of flashing the sync pill.")
         let waitingToHide = await awaitCondition { clock.nextDeadline != nil }
@@ -96,7 +96,7 @@ extension ChatViewModelSendTests {
                        showDeadline.addingTimeInterval(DelayedStatusVisibility.minimumVisibleDuration).timeIntervalSinceReferenceDate,
                        accuracy: 0.0001)
         clock.advance(to: holdDeadline.addingTimeInterval(-0.01))
-        settle(0.05)
+        commitDisplay(of: window)
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Syncing messages with the server"))
         clock.advance(to: holdDeadline)
         let cleared = await awaitNoElement(in: window) { $0.accessibilityLabel == "Syncing messages with the server" }
@@ -104,8 +104,13 @@ extension ChatViewModelSendTests {
     }
 
     func testFastFailedSendDoesNotRestoreHeldSyncPresentation() async throws {
-        let (viewModel, _, window, requests) = try await makeHeldSyncChat(host: "fast-send-sync-hold.test")
+        let clock = DelayedStatusTestClock()
+        let (viewModel, _, window, requests) = try await makeHeldSyncChat(
+            host: "fast-send-sync-hold.test", timing: clock.timing)
         let reload = Task { await viewModel.loadMessages() }
+        let waitingToShow = await awaitCondition { clock.nextDeadline != nil }
+        XCTAssertTrue(waitingToShow)
+        clock.advance(to: try XCTUnwrap(clock.nextDeadline))
         _ = try await requireElement(in: window, label: "Syncing messages with the server")
         let send = Task { await viewModel.sendMessage("Failed question") }
         let started = await awaitCondition { requests.count == 3 }
@@ -115,14 +120,19 @@ extension ChatViewModelSendTests {
         XCTAssertFalse(sent)
         requests.request(at: 1).complete(withJSON: Self.hostedSyncTranscript)
         await reload.value
-        settle(0.05)
+        commitDisplay(of: window)
         XCTAssertNil(HostedAccessibility.element(in: window, label: "Syncing messages with the server"),
                      "A fast failed send must cancel the previous sync hold, not reveal it again.")
     }
 
     func testSendProgressNeverShowsSyncingDuringAHeldReload() async throws {
-        let (viewModel, stream, window, requests) = try await makeHeldSyncChat(host: "hosted-send-sync.test")
+        let clock = DelayedStatusTestClock()
+        let (viewModel, stream, window, requests) = try await makeHeldSyncChat(
+            host: "hosted-send-sync.test", timing: clock.timing)
         let reload = Task { await viewModel.loadMessages() }
+        let waitingToShow = await awaitCondition { clock.nextDeadline != nil }
+        XCTAssertTrue(waitingToShow)
+        clock.advance(to: try XCTUnwrap(clock.nextDeadline))
         _ = try await requireElement(in: window, label: "Syncing messages with the server")
         attachHostedScreenshot(window, name: "send-status-before-submission")
         let send = Task { await viewModel.sendMessage("Next question") }
@@ -133,7 +143,8 @@ extension ChatViewModelSendTests {
         let sent = await send.value
         XCTAssertTrue(sent)
         _ = try await requireElement(in: window) { $0.accessibilityLabel?.hasPrefix("Hermes is working on the response") == true }
-        settle(0.5)
+        clock.advance(to: clock.now.addingTimeInterval(DelayedStatusVisibility.showDelay + DelayedStatusVisibility.minimumVisibleDuration))
+        commitDisplay(of: window)
         XCTAssertNil(HostedAccessibility.element(in: window, label: "Syncing messages with the server"))
         attachHostedScreenshot(window, name: "send-status-response-with-held-reload")
         stream.emit(.token("Live answer"))

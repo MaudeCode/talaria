@@ -151,7 +151,7 @@ final class ToolbarPriorityHostedTests: XCTestCase {
         let titles = ["Background tasks", "Queued messages"]
         let ready = await awaitCondition { titles.allSatisfy { HostedAccessibility.toolbarItem($0, in: window) != nil } }
         XCTAssertTrue(ready)
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "narrow-horizontal-work-priorities")
         for title in titles {
             let item = try XCTUnwrap(HostedAccessibility.toolbarItem(title, in: window))
@@ -279,13 +279,13 @@ final class ToolbarPriorityHostedTests: XCTestCase {
         let stepped = await awaitNoElement(in: window) {
             $0.accessibilityLabel == "Background tasks · 1" || $0.accessibilityLabel == "2 queued"
         }
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "duo-work-items-without-chips")
         XCTAssertTrue(stepped, "The bar already shows background tasks and queued messages")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Message"))
         _ = try await requireElement(in: window, label: "Background tasks · 1")
         _ = try await requireElement(in: window, label: "2 queued")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "duo-work-chips-while-typing")
 
         // Delivery outlives pinned rows. The bar follows the server's summary, then disappears when delivery settles.
@@ -297,7 +297,7 @@ final class ToolbarPriorityHostedTests: XCTestCase {
         window.endEditing(true)
         let reachable = await awaitCondition { HostedAccessibility.toolbarItem("Background tasks", in: window) != nil }
         XCTAssertTrue(reachable)
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "duo-unpinned-awaiting-delivery")
         let delivered = try JSONSerialization.data(withJSONObject: try XCTUnwrap(summaries["available_zero"]))
         UITestFixtureURLProtocol.backgroundDelegationStatus.withLock { $0 = delivered }
@@ -305,7 +305,7 @@ final class ToolbarPriorityHostedTests: XCTestCase {
         let deliveredHidden = await awaitCondition { HostedAccessibility.toolbarItem("Background tasks", in: window) == nil }
         XCTAssertTrue(deliveredHidden, "Delivered work must leave the Duo bar")
         XCTAssertNil(HostedAccessibility.element(in: window, label: "1 awaiting delivery"))
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "duo-delivered-work-hidden")
         _ = await model.cancelActiveStream()
     }
@@ -600,7 +600,9 @@ final class SessionListHostedTests: XCTestCase {
         _ = try await requireElement(in: window) {
             HostedAccessibility.identifier(of: $0) == "settings-user-profile"
         }
-        settle(0.1)
+        let presented = await awaitCondition { window.rootViewController?.presentedViewController?.isBeingPresented == false }
+        XCTAssertTrue(presented)
+        commitDisplay(of: window)
         XCTAssertFalse(sidebar.accessibilityElementsHidden, "Settings must open over the drawer without closing it (TAL-2250)")
     }
 
@@ -629,7 +631,9 @@ final class SessionListHostedTests: XCTestCase {
         attachHostedScreenshot(window, name: "sidebar-feedback-\(name)")
         HostedAccessibility.activate(button)
         _ = try await requireElement(in: window, label: "Include diagnostics")
-        settle(0.1)
+        let presented = await awaitCondition { window.rootViewController?.presentedViewController?.isBeingPresented == false }
+        XCTAssertTrue(presented)
+        commitDisplay(of: window)
         XCTAssertEqual(drawerOpen(), opened, "Presenting feedback must leave the drawer open under the sheet")
         XCTAssertNotNil(HostedAccessibility.toolbarItem("Send", in: window))
         XCTAssertNil(HostedAccessibility.element(in: window, identifier: "settings-user-profile"))
@@ -828,23 +832,46 @@ final class SessionListHostedTests: XCTestCase {
         defer { UserDefaults.standard.removeObject(forKey: SectionVisibilitySettings.sidebarFeedbackKey) }
         let window = try hostWindow(fixture.sessionList(), animationsEnabled: true)
         try await openSidebar(in: window)
-        settle(0.6)
-        let feedback = try XCTUnwrap(HostedAccessibility.toolbarItem("Send feedback", in: window))
         let drawer = try XCTUnwrap(window.rootViewController?.firstDescendant(ofType: AppSidebarController.self))
+        let sidebarView = try XCTUnwrap(drawer.children.first?.view)
+        let openSettled = await awaitCondition {
+            sidebarView.layer.animationKeys()?.isEmpty != false
+                && HostedAccessibility.toolbarItem("Send feedback", in: window) != nil
+        }
+        XCTAssertTrue(openSettled, "The opening drawer never settled with its Send feedback item")
+        commitDisplay(of: window)
+        let feedback = try XCTUnwrap(HostedAccessibility.toolbarItem("Send feedback", in: window))
         let navigation = try XCTUnwrap(drawer.children.first?.firstDescendant(ofType: UINavigationController.self))
         let toolbar = try XCTUnwrap(navigation.toolbar)
         XCTAssertTrue(HostedAccessibility.toolbarItems(under: navigation).contains { $0 === feedback })
         let height = toolbar.bounds.height
         attachHostedScreenshot(window, name: "feedback-before-close")
 
-        HostedAccessibility.activate(try await requireElement(in: window, label: "Close navigation"))
-        settle(0.08)
-        XCTAssertTrue(HostedAccessibility.toolbarItems(under: navigation).contains { $0 === feedback },
-                      "Closing must retain the feedback item while the drawer is still animating")
-        XCTAssertEqual(toolbar.bounds.height, height, accuracy: 1,
-                       "Closing must not resize the sidebar toolbar during its slide")
-        attachHostedScreenshot(window, name: "feedback-during-close")
-        settle(0.6)
+        var droppedDuringSlide = false
+        var resizedDuringSlide = false
+        try await sampleCommittedLayouts(in: window) {
+            guard sidebarView.layer.animationKeys()?.isEmpty == false else { return }
+            if !HostedAccessibility.toolbarItems(under: navigation).contains(where: { $0 === feedback }) {
+                droppedDuringSlide = true
+            }
+            if abs(toolbar.bounds.height - height) > 1 {
+                resizedDuringSlide = true
+            }
+        } during: {
+            HostedAccessibility.activate(try await requireElement(in: window, label: "Close navigation"))
+            XCTAssertTrue(HostedAccessibility.toolbarItems(under: navigation).contains { $0 === feedback },
+                          "Closing must retain the feedback item while the drawer is still animating")
+            XCTAssertEqual(toolbar.bounds.height, height, accuracy: 1,
+                           "Closing must not resize the sidebar toolbar during its slide")
+            let closed = await awaitCondition {
+                sidebarView.layer.animationKeys()?.isEmpty != false
+                    && HostedAccessibility.element(in: window, identifier: "sidebar-send-feedback") == nil
+                    && !HostedAccessibility.toolbarItems(under: navigation).contains { $0 === feedback }
+            }
+            XCTAssertTrue(closed, "A fully closed sidebar must finish closing and drop its feedback action")
+        }
+        XCTAssertFalse(droppedDuringSlide, "Closing must retain the feedback item while the drawer is still animating")
+        XCTAssertFalse(resizedDuringSlide, "Closing must not resize the sidebar toolbar during its slide")
         XCTAssertNil(HostedAccessibility.element(in: window, identifier: "sidebar-send-feedback"),
                      "A fully closed sidebar must not expose its feedback action")
         try await openSidebar(in: window)
@@ -984,10 +1011,10 @@ final class SessionListHostedTests: XCTestCase {
         let split = try XCTUnwrap(HostedAccessibility.splitViewController(under: window.rootViewController))
         let original = split.displayMode
         scene.phase = .background
-        settle()
+        commitDisplay(of: window)
         scene.phase = .active
-        settle(0.5)
-        XCTAssertEqual(split.displayMode, original)
+        let settledMode = await awaitQuiet { split.displayMode }
+        XCTAssertEqual(settledMode, original)
         XCTAssertEqual(UserDefaults.standard.string(forKey: SessionSidebarDisclosureSettings.regularLandscapeVisibilityKey), isOpen ? "all" : "detailOnly")
     }
 
@@ -1235,7 +1262,11 @@ final class SessionListHostedTests: XCTestCase {
             XCTAssertTrue(held, "The deep link must read the linked chat")
             fixture.releaseHeldLoads()
             _ = try await requireElement(in: window, label: "Fork fixture reply")
-            settle(0.2)
+            let swapTitled = await awaitCondition {
+                HostedAccessibility.titleMenuController(in: window)?.navigationItem.title == "Fixture Session 01"
+            }
+            XCTAssertTrue(swapTitled)
+            commitDisplay(of: window)
         }
         XCTAssertGreaterThan(samples, 0, "The transition must sample committed run-loop layouts")
         XCTAssertTrue(gaps.isEmpty, "Root replacement lost: \(gaps.sorted())")
@@ -1886,7 +1917,7 @@ final class SessionListHostedTests: XCTestCase {
         let header = await awaitElement(in: window) { ($0.accessibilityLabel ?? "").contains("Safe Mode") }
         XCTAssertNotNil(header, "The header shows the mode the server froze")
         XCTAssertNil(HostedAccessibility.element(in: window, label: "This session is read-only."), "The attached owner takes input")
-        settle(0.3)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "safe-mode-new-chat-phone")
     }
 
@@ -2072,7 +2103,7 @@ final class SessionListHostedTests: XCTestCase {
         let starting = await awaitElement(in: window) { ($0.accessibilityLabel ?? "").hasSuffix("is starting a response") }
         XCTAssertNotNil(starting, "The run status chip shows the start")
         XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Select model"))
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "session-starting-phone")
         try await typeIntoComposer("Newer draft", in: window)
         let heldDraft = await fixture.environment.draftStore.draft(for: .newChat(server: UITestFixtureEnvironment.serverURL))
@@ -2082,7 +2113,7 @@ final class SessionListHostedTests: XCTestCase {
         let notice = await awaitElement(in: window, label: "Synthetic refusal")
         XCTAssertEqual(notice?.accessibilityValue, "Error", "The refusal shows as an error notice above the composer")
         XCTAssertNil(HostedAccessibility.element(in: window, label: "Retry"), "Send retries; the composer has no Retry strip")
-        settle(0.5)
+        commitDisplay(of: window)
         attachHostedScreenshot(window, name: "session-start-failed-phone")
         let restored = await awaitCondition { self.composerDraftText(in: window) == "Newer draft\n\n\(submittedDraft)" }
         XCTAssertTrue(restored)
@@ -2316,7 +2347,10 @@ final class RegularSplitHostedTests: XCTestCase {
         }
         let available = await awaitCondition { HostedAccessibility.toolbarItem("Sidebar", in: window) != nil }
         XCTAssertTrue(available, "The window has no Sidebar action")
-        settle(0.5)
+        let settledMode = await awaitQuiet {
+            HostedAccessibility.splitViewController(under: window.rootViewController)?.displayMode
+        }
+        XCTAssertNotNil(settledMode.flatMap { $0 }, "The split view never settled before pressing Sidebar")
         // Sent directly, because `activate` runs the turn the press queues.
         let press = try XCTUnwrap(HostedAccessibility.toolbarItem("Sidebar", in: window))
         UIApplication.shared.sendAction(try XCTUnwrap(press.action), to: press.target, from: press, for: nil)
@@ -2578,8 +2612,8 @@ extension RegularSplitHostedTests {
         }
         let inside = CGPoint(x: secondaryComposer.accessibilityFrame.midX, y: secondaryComposer.accessibilityFrame.midY)
         XCTAssertEqual(drag.hover(at: inside), .copy, "The shown chat's own composer must not take the chat drag (\(drag.targetDescription))")
-        settle(0.3)
-        XCTAssertEqual(transcriptLoads(), shownLoads, "Hovering inside the shown chat must not load it again")
+        let hoverLoads = await awaitQuiet(transcriptLoads)
+        XCTAssertEqual(hoverLoads, shownLoads, "Hovering inside the shown chat must not load it again")
         XCTAssertTrue(secondaryReplyShows("Fixture Session 01", in: window))
         drag.drop()
         _ = try await requireSplitAction("Make Primary", in: window)
@@ -2827,7 +2861,7 @@ extension RegularSplitHostedTests {
 
         UITestFixtureURLProtocol.advanceCompanionRun()
         _ = try await requireElement(in: window, "The run stopped") { $0.accessibilityLabel?.contains("Writing Beta.swift.") == true }
-        settle(0.5)
+        commitDisplay(of: window)
         XCTAssertNil(companionPage(in: window), "A new file reopened the hidden page")
     }
 
@@ -2840,7 +2874,7 @@ extension RegularSplitHostedTests {
         foldDuo(window, display: display, inner: HostedSize.duoInnerLandscape, closed: true)
         foldDuo(window, display: display, inner: HostedSize.duoInnerLandscape, closed: false)
         _ = try await requireElement(in: window, "Opening the Duo lost the chat") { $0.accessibilityLabel?.contains("Writing Alpha.swift.") == true }
-        settle(0.5)
+        commitDisplay(of: window)
         XCTAssertNil(companionPage(in: window), "Folding reopened the hidden page")
 
         try await pressCompanionPageButton(in: window)
@@ -3225,8 +3259,10 @@ extension RegularSplitHostedTests {
             if let composer = self.composerFrame(in: window), composer.minX < -0.5 { clipped.append(composer) }
         } during: {
             try await sendFromComposer("Write the demo files", in: window)
+            _ = await companionTitle("Alpha.swift", in: window)
+            _ = await awaitQuiet { self.composerFrame(in: window) }
             page = frame(await companionTitle("Alpha.swift", in: window))
-            settle(0.3)
+            commitDisplay(of: window)
         }
         XCTAssertFalse(page.isEmpty, "The companion page never showed")
         XCTAssertGreaterThan(samples, 0, "The page's insertion must sample committed layouts")
@@ -4631,7 +4667,11 @@ extension RegularSplitHostedTests {
         window.traitOverrides.horizontalSizeClass = .regular
         window.traitOverrides.verticalSizeClass = .compact
         display.sizeClass = .regular
-        settle(0.3)
+        let traitsApplied = await awaitCondition {
+            window.traitCollection.horizontalSizeClass == .regular && window.traitCollection.verticalSizeClass == .compact
+        }
+        XCTAssertTrue(traitsApplied)
+        commitDisplay(of: window)
         window.frame = CGRect(origin: .zero, size: HostedSize.duoOuterLandscape)
         window.layoutIfNeeded()
         let landscapeSize = await awaitQuiet { window.bounds.size }

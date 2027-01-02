@@ -203,8 +203,6 @@ it.each<[rule: string, file: string, defect: string, line: number, clean: string
   ['leak-global-subprocess-run direct setattr', sidecarTest, "monkeypatch.setattr(subprocess, 'run', fake)\n", 1, 'patch_subprocess_run(monkeypatch, services, fake)\n'],
   ['leak-global-subprocess-run module attribute setattr', sidecarTest, 'monkeypatch.setattr(worktree.subprocess, "run", fake)\n', 1, 'patch_subprocess_run(monkeypatch, worktree, fake)\n'],
   ['leak-global-subprocess-run mock patch', sidecarTest, "with patch('subprocess.run', fake):\n", 1, 'patch_subprocess_run(monkeypatch, mutation, fake)\n'],
-  ['clock-fixed-settle', hosted, 'stream.emit(.token(answer))\nsettle(0.5)\n', 2, 'try await awaitSettledTranscript(scroll, controller)\nsettle()\nsettle(window: window)\n'],
-  ['clock-fixed-settle a duration on the next line', hosted, 'settle(\n    0.5\n)\n', 1, 'settle(\n    window: window\n)\n'],
   ['hosted-stop-on-failure', hosted, '    func testOne() async throws {\n        continueAfterFailure = false\n', 2, '    func testOne() async throws {\n        try requireTrue(opened)\n'],
   ['hosted-stop-on-failure a value on the next line', hosted, 'continueAfterFailure =\n    false\n', 1, 'continueAfterFailure =\n    true\n'],
   ['clock-shell-sleep', 'app/scripts/test-demo', 'start &\n  sleep 2\n', 2, 'start &\nwait_until "the record" test -e record\n'],

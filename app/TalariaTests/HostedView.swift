@@ -419,7 +419,7 @@ extension XCTestCase {
             if scroll.contentOffset.y >= bottom - 1 { break }
             let visibleHeight = max(1, scroll.bounds.height - scroll.adjustedContentInset.top - scroll.adjustedContentInset.bottom)
             scroll.setContentOffset(CGPoint(x: 0, y: min(bottom, scroll.contentOffset.y + visibleHeight * 0.8)), animated: false)
-            settle(0.2)
+            commitDisplay(of: window)
         }
         let labels = HostedAccessibility.labels(in: window).joined(separator: "\n")
         return try XCTUnwrap(HostedAccessibility.elements(in: window).first(where: match), "\(message); on screen:\n\(labels)", file: file, line: line)
@@ -650,9 +650,9 @@ extension XCTestCase {
     /// Lets SwiftUI apply pending updates: a few run-loop turns, which is how long state changes and `.task` starts take
     /// to reach the hosted tree.
     @MainActor
-    func settle(_ seconds: TimeInterval = 0.05, window: UIWindow? = nil) {
+    func settle(window: UIWindow? = nil) {
         if let window { commitDisplay(of: window) }
-        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
     }
 
     /// Renders `window` and runs the main-actor work it queued until `current()` has stayed unchanged for three hops,
