@@ -156,15 +156,15 @@ final class WhatsNewHostedTests: XCTestCase {
             attachHostedScreenshot(window, name: "whats-new-pages-first-\(name)")
 
             HostedAccessibility.activate(next)
-            settle(0.3)
-            XCTAssertEqual(visibleRowTitles(in: window, of: nine), Array(titles[4..<8]), name)
-            XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Page 2 of 3"), "\(name): the current dot moved")
+            _ = try await requireElement(in: window, label: "Page 2 of 3", "\(name): the current dot moved")
+            let page2Ready = await awaitCondition { self.visibleRowTitles(in: window, of: nine) == Array(titles[4..<8]) }
+            XCTAssertTrue(page2Ready, "\(name): page 2 showed \(visibleRowTitles(in: window, of: nine))")
             XCTAssertEqual(headings().map(\.accessibilityFrame), [headingFrame], "\(name): the heading stays put as the rows turn")
 
             HostedAccessibility.activate(try XCTUnwrap(HostedAccessibility.element(in: window, label: "Next page"), name))
-            settle(0.3)
-            XCTAssertEqual(visibleRowTitles(in: window, of: nine), [titles[8]], name)
-            XCTAssertNotNil(HostedAccessibility.element(in: window, label: "Page 3 of 3"), name)
+            _ = try await requireElement(in: window, label: "Page 3 of 3", name)
+            let page3Ready = await awaitCondition { self.visibleRowTitles(in: window, of: nine) == [titles[8]] }
+            XCTAssertTrue(page3Ready, "\(name): page 3 showed \(visibleRowTitles(in: window, of: nine))")
             let last = try XCTUnwrap(HostedAccessibility.element(in: window, label: "Next page"), name)
             XCTAssertTrue(last.accessibilityTraits.contains(.notEnabled), "\(name): no page after the last")
             XCTAssertEqual(try XCTUnwrap(HostedAccessibility.element(in: window, label: "Continue"), name).accessibilityFrame,
@@ -255,7 +255,8 @@ final class WhatsNewHostedTests: XCTestCase {
     // MARK: - Launch queue
 
     func testPendingAnnouncementWaitsForAnotherPresentationToClose() async throws {
-        let presenter = WhatsNewPresenter(pending: announcement(), defaults: defaults)
+        let clock = ManualTestClock()
+        let presenter = WhatsNewPresenter(pending: announcement(), defaults: defaults, clock: clock)
         let host = WhatsNewHost(presenter: presenter)
         let window = try hostWindow(host)
         host.state.showsOther = true
@@ -263,35 +264,50 @@ final class WhatsNewHostedTests: XCTestCase {
 
         let offer = Task { await presenter.offerWhenNothingIsPresented(in: UUID(), interval: .milliseconds(50)) }
         addTeardownBlock { offer.cancel() }
-        settle(0.5)
+        let polling = await awaitCondition { clock.sleeperCount == 1 }
+        XCTAssertTrue(polling)
+        await clock.advance(by: .milliseconds(50))
+        let repolling = await awaitCondition { clock.sleeperCount == 1 }
+        XCTAssertTrue(repolling, "The offer must keep waiting while another presentation is up")
+        commitDisplay(of: window)
         XCTAssertNil(presenter.presented, "What's New never covers a sheet, alert or sign-in already up")
         XCTAssertNil(HostedAccessibility.element(in: window, label: WhatsNewSheet.title))
 
         host.state.showsOther = false
+        let closedOther = await awaitCondition { WhatsNewPresenter.nothingIsPresented() }
+        XCTAssertTrue(closedOther)
+        await clock.advance(by: .milliseconds(50))
         try await requireHeading(in: window, "Offered once the other presentation closed")
         HostedAccessibility.activate(try await requireElement(in: window, label: "Continue"))
         _ = await awaitNoElement(in: window) { $0.accessibilityLabel == WhatsNewSheet.title }
         await offer.value
-        settle(0.2)
+        XCTAssertEqual(clock.sleeperCount, 0)
+        commitDisplay(of: window)
         XCTAssertNil(presenter.presented, "It is offered once per launch")
     }
 
     func testAReplayWhileTheOfferWaitsCancelsIt() async throws {
+        let clock = ManualTestClock()
         let queued = announcement()
-        let presenter = WhatsNewPresenter(pending: queued, defaults: defaults)
+        let presenter = WhatsNewPresenter(pending: queued, defaults: defaults, clock: clock)
         let host = WhatsNewHost(presenter: presenter)
         let window = try hostWindow(host)
         host.state.showsOther = true
         _ = try await requireElement(in: window, label: "Synthetic dialog")
         let offer = Task { await presenter.offerWhenNothingIsPresented(in: UUID(), interval: .milliseconds(50)) }
         addTeardownBlock { offer.cancel() }
-        settle(0.2)
+        let polling = await awaitCondition { clock.sleeperCount == 1 }
+        XCTAssertTrue(polling)
 
         // Settings is open over the launch, and its About replay closes with every packaged row acknowledged.
         queued.acknowledge(defaults: defaults)
         host.state.showsOther = false
+        let closedOther = await awaitCondition { WhatsNewPresenter.nothingIsPresented() }
+        XCTAssertTrue(closedOther)
+        await clock.advance(by: .milliseconds(50))
         // The offer returns once the acknowledgement clears what it waited to present.
         await offer.value
+        commitDisplay(of: window)
         XCTAssertNil(presenter.presented, "Rows acknowledged by a replay are not offered again")
         XCTAssertNil(HostedAccessibility.element(in: window, label: WhatsNewSheet.title))
     }
