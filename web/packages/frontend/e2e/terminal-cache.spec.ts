@@ -28,14 +28,14 @@ for (const order of ['before', 'after'] as const) {
     done = true
     if (order === 'before') {
       const refreshed = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/sessions' && response.ok())
-      emit('/api/sessions/events', 'sessions_changed', { reason: 'session_done', session_id: sid })
+      emit('/api/sessions/events', 'sessions_changed', { reason: 'session_done', session_id: sid, stream_id: run })
       await refreshed
       expect(detailFetches).toBe(0)
     }
     emit('/api/chat/stream', 'done', { session: settled })
     await expect(page.locator('.live-turn')).toHaveCount(0)
     emit('/api/chat/stream', 'title', { title: settled.title })
-    if (order === 'after') emit('/api/sessions/events', 'sessions_changed', { reason: 'session_done', session_id: sid })
+    if (order === 'after') emit('/api/sessions/events', 'sessions_changed', { reason: 'session_done', session_id: sid, stream_id: run })
     emit('/api/chat/stream', 'stream_end', {})
     await expect(page.locator('[data-role="assistant"]')).toContainText('The final reply stays in place.')
     await page.screenshot({ path: info.outputPath('settled.png') })
